@@ -1,0 +1,37 @@
+---
+description: Core project rules for the retro social networking platform
+alwaysApply: true
+---
+
+# Project rules
+
+This repository builds a production-grade 16+ retro social network (MySpace/SpaceHey-era ethos, not a clone; not Instagram/Discord/X).
+
+## Source of truth
+
+- Read `docs/MASTER_SPECIFICATION.md` and linked docs before implementing features.
+- Track unset decisions only in `docs/DECISION_REGISTER.md` — never invent finals silently.
+- Update `docs/DEVELOPMENT_PROGRESS.md` and `docs/REQUIREMENTS_TRACEABILITY.md` when completing work.
+- Do not skip Phase 2 safety before public UGC, messaging, or communities.
+
+## Stack
+
+- TypeScript + Node.js modular monolith: Next.js (`apps/web`), NestJS (`apps/api`), workers (`apps/worker`), sandbox (`apps/sandbox-renderer`).
+- PostgreSQL + Drizzle, Redis, S3-compatible storage, Cloudflare WAF, Stripe.
+- HTML/CSS are presentation only; security is server-side.
+
+## Branding
+
+- Use `packages/branding` / `branding_config` only.
+- Do not hardcode placeholder platform names across the app.
+
+## Quality bar
+
+- No fake moderation, placeholder security buttons, or fabricated admin metrics presented as complete.
+- Every feature needs frontend, backend, authorization, validation, persistence, error handling, and tests before “done”.
+- Prefer small, phase-scoped PRs over generating the entire platform at once.
+
+## Design
+
+- Default chrome: clean early-2000s (blue nav, panels, tables). Creative expression lives on profiles.
+- Follow `docs/DESIGN_SYSTEM.md`. Reject busy Frutiger Aero / modern SaaS-with-retro-skin.

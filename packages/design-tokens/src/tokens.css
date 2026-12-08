@@ -1,0 +1,16 @@
+:root {
+  --color-bg: #ffffff;
+  --color-bg-muted: #f0f0f0;
+  --color-nav: #2f5aa0;
+  --color-header: #1e3a6e;
+  --color-link: #0000ee;
+  --color-link-visited: #551a8b;
+  --color-border: #999999;
+  --color-text: #111111;
+  --color-panel: #ffffff;
+  --color-gold: #c9a227;
+  --color-silver: #9aa0a6;
+  --color-bronze: #a97142;
+  --color-danger: #b00000;
+  --font-ui: Verdana, Tahoma, Arial, sans-serif;
+}

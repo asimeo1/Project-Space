@@ -1,0 +1,20 @@
+{
+  "name": "@retro-social/web",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo \"Next.js app scaffold — implement in Phase 1\"",
+    "build": "echo \"Next.js build — implement in Phase 1\"",
+    "lint": "echo \"lint placeholder\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"web tests — implement with features\""
+  },
+  "dependencies": {
+    "@retro-social/branding": "workspace:*",
+    "@retro-social/design-tokens": "workspace:*",
+    "@retro-social/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

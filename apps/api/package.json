@@ -1,0 +1,22 @@
+{
+  "name": "@retro-social/api",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo \"NestJS API scaffold — implement in Phase 1\"",
+    "build": "echo \"NestJS build — implement in Phase 1\"",
+    "lint": "echo \"lint placeholder\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"api tests — implement with features\""
+  },
+  "dependencies": {
+    "@retro-social/branding": "workspace:*",
+    "@retro-social/config": "workspace:*",
+    "@retro-social/db": "workspace:*",
+    "@retro-social/moderation": "workspace:*",
+    "@retro-social/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

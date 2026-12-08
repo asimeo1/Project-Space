@@ -1,0 +1,15 @@
+{
+  "name": "@retro-social/sandbox-renderer",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo \"Sandbox renderer — implement in Phase 4\"",
+    "build": "echo \"Sandbox build — implement in Phase 4\"",
+    "lint": "echo \"lint placeholder\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"sandbox escape tests — Phase 4\""
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

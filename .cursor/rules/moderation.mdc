@@ -1,0 +1,41 @@
+---
+description: Universal moderation, enforcement, and child-safety rules
+globs:
+  - apps/api/**/*
+  - apps/worker/**/*
+  - packages/moderation/**/*
+  - apps/web/**/admin/**/*
+alwaysApply: false
+---
+
+# Moderation rules
+
+## Architecture
+
+- One universal moderation + punishment path for all surfaces (messages, posts, profiles, layouts, forums, communities, assets, etc.).
+- AI may recommend only; deterministic Enforcement Service applies actions.
+- Content states: draft | pending | approved | published | quarantined | rejected | removed | restored.
+- Quarantine immediately on credible critical harm; preserve evidence separately.
+
+## Policy
+
+- Ordinary profanity allowed; context decides harassment/hate.
+- No NSFW communities or adult modes.
+- Strict link policy: validated Instagram/TikTok + approved platform pages; Discord handle only (no invite URLs).
+- Filter rules live in DB (versioned); support import, dry-run, rollback — do not hardcode owner dictionaries in source.
+- Pro Supporters get zero moderation immunity or safety bypass.
+
+## Child safety (16–17)
+
+- Minors are not ordinary adult accounts.
+- Protective privacy defaults; showcase restrictions; no public DOB/precise location.
+- Adult↔minor messaging policy is a launch blocker — do not enable unrestricted unsolicited adult→minor DMs.
+- Priority child-safety reports; specialist CSAM path.
+
+## Admin
+
+- No fake queues or simulated enforcement presented as complete.
+- Conversation investigation is case-based and audited.
+- Punishment durations come from config / Decision Register — do not invent permanent finals in code comments as approved.
+
+See `docs/MODERATION_POLICY.md`, `docs/PUNISHMENT_MATRIX.md`, `docs/CHILD_SAFETY.md`.

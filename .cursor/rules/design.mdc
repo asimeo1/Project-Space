@@ -1,0 +1,31 @@
+---
+description: Retro design system rules for public UI work
+globs:
+  - apps/web/**/*
+  - packages/design-tokens/**/*
+  - packages/branding/**/*
+alwaysApply: false
+---
+
+# Design rules
+
+## Do
+
+- Clean early-2000s social site chrome: white/light-grey, classic blue nav, darker headers, rectangular panels, thin borders, bevelled buttons, blue links, tables, numbered pagination.
+- Colourful small retro icons (not outline-only as the whole identity).
+- Typography: Verdana/Tahoma/Arial stacks; readable; no pixel fonts for body.
+- Desktop multi-column; mobile stacks intelligently while keeping retro identity.
+- Pull brand name/slogan/logo from branding config — never hardcode placeholders.
+- Preserve accessibility: focus, contrast, reduced motion, default-layout profile view.
+
+## Do not
+
+- Modern SaaS dashboard with a retro skin.
+- Busy Frutiger Aero / glitter / butterflies / giant logos / landscape behind every page.
+- Pill navigation everywhere, excessive cards, glassmorphism, neon, purple gradient AI-defaults.
+- Replace mobile UI with a generic Instagram-like shell.
+- Let profile CSS hide or overlay Report/Block or platform navigation.
+
+Admin UI may be denser/operational but must not ship fake metrics.
+
+See `docs/DESIGN_SYSTEM.md`.

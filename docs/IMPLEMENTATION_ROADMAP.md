@@ -1,0 +1,76 @@
+# Implementation Roadmap
+
+## Priority order
+
+1. Foundation & architecture  
+2. Security & moderation  
+3. Retro website & profiles  
+4. Creative ecosystem  
+5. Social networking  
+6. Progression & monetisation  
+7. Production readiness  
+
+## Phases & completion criteria
+
+### Phase 0 — Planning (current)
+**Deliverables:** `docs/*`, `.cursor/rules/*`, Decision Register, traceability, monorepo skeleton, git.  
+**Done when:** Docs reviewed; stack recorded; no Phase 1 feature coding until owner ACK.
+
+### Phase 1 — Foundation
+Monorepo apps wired, Postgres schema v1, Identity/Auth, RBAC, security events, basic admin shell, CI, staging.  
+**Done when:** Register/login/verify/reset works; staff MFA path; session revoke; migrations green in CI.
+
+### Phase 2 — Safety infrastructure
+Moderation engine, filter admin, content states, quarantine, reports, punishments, appeals, audit, anti-bot/rate limits.  
+**Done when:** Mute blocks API writes; quarantine hides media URLs; appeals work; staff actions audited. **No public UGC before this.**
+
+### Phase 3 — Public site & profiles
+Branding config, landing structure, nav, profiles, contact panel, friends, privacy, age gates.  
+**Done when:** Profile CRUD + friends/blocks; report/block unhideable; minor protective defaults enforced.
+
+### Phase 4 — Profile Studio
+Document model, visual+code editors, sandbox renderer, validation, versioning.  
+**Done when:** Unsafe JS/CSS blocked; draft ≠ public; visual↔code sync; sandbox escape tests pass.
+
+### Phase 5 — Creative ecosystem
+Asset library, layouts submit/review/list/apply, import layer, admin layout tools.  
+**Done when:** Compromised layout quarantine + notify path tested.
+
+### Phase 6 — Social content
+Chronological feed, posts, comments, reactions, hashtags, search, blogs, bulletins.  
+**Done when:** Privacy enforced across feed/search/API; moderation integrated.
+
+### Phase 7 — Forums
+Configurable categories, topics, replies, quotes, signatures, admin.  
+**Done when:** Quote redaction on removal works.
+
+### Phase 8 — Messaging & communities
+Realtime DM/groups, investigation UI, communities + unlocks, minor messaging policy.  
+**Done when:** Restriction events deny writes; adult→minor policy gated; investigation audited.
+
+### Phase 9 — Progression
+XP ledger, levels, ranks, achievements, general leaderboard, anti-farm.  
+**Done when:** Client cannot grant XP; idempotent events.
+
+### Phase 10 — Pro Supporters
+Stripe, entitlements, exclusive assets, supporter leaderboard, landing showcases.  
+**Done when:** Rank by level/XP only; ineligible excluded; free creative path intact.
+
+### Phase 11 — Admin expansion
+Full departments, analytics, SEO, billing views, logs.  
+**Done when:** Permission-scoped data; no fabricated metrics.
+
+### Phase 12 — Hardening
+WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.  
+**Done when:** Written go/no-go checklist signed.
+
+### Phase 13 — Controlled launch
+Internal → alpha → moderated beta → gradual public.  
+**Done when:** Safety eval passed; monitoring live.
+
+## Working agreements
+
+- Do not implement placeholder buttons as “complete” security/moderation.
+- Every feature needs FE + BE + authz + validation + persistence + errors + tests.
+- Update `DEVELOPMENT_PROGRESS.md` and traceability as phases complete.
+- Record decisions in `DECISION_REGISTER.md` — never silently finalize unset values.

@@ -1,0 +1,72 @@
+# Testing Strategy
+
+## Stack
+
+| Layer | Tool |
+|---|---|
+| Unit / integration | Vitest |
+| API contract | Supertest / Nest testing + OpenAPI |
+| E2E | Playwright |
+| A11y | axe + Playwright |
+| Load | k6 |
+| Security | targeted suites + dependency scanning |
+
+## Pyramid
+
+1. Unit: parsers, link policy, XP calc, entitlement checks, normalisation  
+2. Integration: DB + Redis + enforcement + moderation pipeline  
+3. E2E: critical user journeys on web  
+4. Load: auth, search, upload, realtime  
+5. Manual: T&S tooling UX, legal review checklists  
+
+## Mandatory safety scenarios (CI gates)
+
+A feature is not complete until relevant cases pass:
+
+1. Muted user cannot post via direct API  
+2. Suspended user cannot use existing session  
+3. Terminated user cannot access normal functionality  
+4. Punishments expire correctly  
+5. Admins can reverse wrongful punishments  
+6. Appeals remain accessible under restriction  
+7. Removed messages disappear from authorized views  
+8. Removed images not retrievable via ordinary media URLs  
+9. Quarantined content absent from search  
+10. Quoted harmful content removed/redacted  
+11. Profile CSS cannot hide report controls  
+12. Profile code cannot access authentication data  
+13. Malicious layout code cannot execute  
+14. Unapproved links rejected  
+15. Allowed domains cannot be impersonated via misleading URLs  
+16. Unauthorized users cannot access private conversations  
+17. Staff cannot access data outside permissions  
+18. Passwords never appear in logs or admin UI  
+19. AI moderation failure does not silently publish high-risk pending content  
+20. Duplicate moderation events do not duplicate punishments  
+21. XP cannot be assigned by the client  
+22. Subscription webhooks cannot be forged  
+23. Shared IP alone does not auto-terminate innocents  
+24. Minor protective defaults applied; adult→minor gates enforced when policy set  
+
+## Phase expectations
+
+| Phase | Minimum tests |
+|---|---|
+| 1 | Auth flows, session revoke, RBAC deny, migrations |
+| 2 | Enforcement matrix, quarantine URLs, filter dry-run |
+| 3 | Privacy matrix, block/friend rules, report visibility |
+| 4 | Parser allowlist, sandbox CSP, editor sync |
+| 5 | Layout apply backup, compromise revoke |
+| 6–8 | Visibility, realtime authz, redaction |
+| 9–10 | XP idempotency, Stripe signature, leaderboard eligibility |
+| 12 | Load + backup restore drill evidence |
+
+## Environments
+
+- Local: Docker dependencies  
+- CI: ephemeral Postgres/Redis  
+- Staging: production-like security headers and WAF monitor mode  
+
+## Definition of done
+
+Code + tests + docs/traceability update + no known open critical safety bugs for that surface.

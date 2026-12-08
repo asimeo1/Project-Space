@@ -1,0 +1,21 @@
+{
+  "name": "@retro-social/worker",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo \"Worker scaffold — implement in Phase 1/2\"",
+    "build": "echo \"Worker build — implement in Phase 1/2\"",
+    "lint": "echo \"lint placeholder\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"worker tests — implement with jobs\""
+  },
+  "dependencies": {
+    "@retro-social/config": "workspace:*",
+    "@retro-social/db": "workspace:*",
+    "@retro-social/moderation": "workspace:*",
+    "@retro-social/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}

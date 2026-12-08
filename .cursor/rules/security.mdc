@@ -1,0 +1,37 @@
+---
+description: Security and enforcement rules — apply when touching auth, sessions, UGC, admin, uploads, or APIs
+globs:
+  - apps/api/**/*
+  - apps/worker/**/*
+  - apps/sandbox-renderer/**/*
+  - packages/moderation/**/*
+  - packages/db/**/*
+alwaysApply: false
+---
+
+# Security rules
+
+## Never
+
+- Trust client-provided roles, XP, subscription status, or punishment state.
+- Store plaintext/reversible passwords; log passwords; show passwords in admin.
+- Render user HTML/CSS on a privileged origin with auth cookies.
+- Allow JS, event handlers, arbitrary iframes, or unsafe CSS imports in profiles/layouts.
+- Expose quarantine/unapproved media via public URLs.
+- Implement E2EE claims while performing server-side moderation.
+- Auto-ban entire households on shared IP alone.
+- Put secrets in frontend bundles.
+
+## Always
+
+- Enforce account status in backend guards (mute/suspend/terminate) on every relevant write.
+- Use Argon2id (or approved equivalent), HttpOnly Secure cookies, refresh rotation.
+- Require MFA for all staff roles.
+- Parse HTML/CSS with real parsers + allowlists (`parse5`, `csstree`) — not regex-only / AI-only.
+- Serve custom profiles from the sandbox origin with strict CSP.
+- Keep Report/Block/platform nav outside user CSS control; add tests.
+- Verify Stripe (and other) webhooks with signatures; idempotent processing.
+- Audit privileged admin reads/writes; purpose-limit conversation investigations.
+- Route suspected CSAM to specialist handling — not general-purpose AI.
+
+See `docs/SECURITY_ARCHITECTURE.md`, `docs/CHILD_SAFETY.md`, `docs/TESTING_STRATEGY.md`.

@@ -1,0 +1,75 @@
+# Security Architecture
+
+## Design stance
+
+This is a **TypeScript/Node.js** application. Presentation HTML/CSS are not a substitute for security controls. All authorization, enforcement, moderation, and session logic run on the server.
+
+## Threat model (summary)
+
+| Threat | Mitigations |
+|---|---|
+| XSS via profile HTML/CSS | Allowlist parsers, no JS, sandbox origin, CSP |
+| Session theft | HttpOnly Secure cookies, rotation, fixation protection |
+| CSRF | SameSite + CSRF tokens for state-changing cookie auth |
+| SQLi | Parameterized queries (Drizzle) |
+| SSRF | Block outbound from user URLs; allowlisted link destinations |
+| IDOR / broken access | Explicit authz per resource; tests |
+| Privilege escalation | Server RBAC; never trust client role claims |
+| Upload attacks | Type sniff, re-encode, SVG sanitise, quarantine |
+| Credential stuffing | Rate limits, lockouts, breach hygiene |
+| Webhook forgery | Stripe signature verification + idempotency |
+| Prompt injection | UGC untrusted; AI output advisory only |
+| Ban evasion | Multi-signal risk; no IP-only household bans |
+| DDoS | Cloudflare WAF/CDN, origin shield, limits |
+| Staff abuse | MFA, least privilege, audited access |
+
+## Authentication
+
+- Argon2id password hashing, unique salts
+- Email verification; single-use reset tokens
+- Optional user TOTP; **mandatory staff MFA**
+- Session + refresh token rotation
+- Device/session inventory + revoke
+- Immediate revocation on suspend/terminate
+- Passwords never logged, emailed, exported, or shown in admin
+
+## Authorization
+
+- NestJS guards: Auth → Enforcement → Permission
+- Community roles ≠ platform admin
+- Entitlements (Pro Supporter) never bypass safety
+- Admin routes `/v1/admin/*` extra audit + stricter authn
+
+## Enforcement
+
+Central account status checked on every relevant API and socket write. Redis pub/sub pushes restriction events to connected clients; server remains authoritative.
+
+## UGC isolation
+
+- `parse5` + `csstree` allowlists (not regex-only, not AI-only)
+- Sandbox renderer origin
+- Strict CSP; no privileged cookie jar
+- Resource budgets against CSS DoS
+- Protected chrome outside sandbox
+
+## Logging & privacy
+
+Log security events with trusted-proxy IPs only. Do not log passwords, raw tokens, card data, or unnecessary message bodies. Evidence access separately audited.
+
+## Rate limiting
+
+Distributed Redis limits by account, session, network, endpoint, action, trust score. Burst + sustained. Covers auth, social writes, reports, uploads, search, admin.
+
+## Secrets
+
+Environment / secret manager only. Never in frontend. Rotate-capable.
+
+## Dependency & SDLC
+
+- Lockfiles, Dependabot/renovate, SAST, secret scanning
+- Security tests in CI (see Testing Strategy)
+- Least-privilege cloud IAM
+
+## Incident response
+
+Runbooks for account compromise, UGC escape, data breach, CSAM, DDoS. Backup restore tested before launch.
