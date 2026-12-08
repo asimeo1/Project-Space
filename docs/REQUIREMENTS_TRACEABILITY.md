@@ -49,6 +49,7 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Privacy / GDPR readiness | Accounts, Legal | 12 | B | DECISION_REGISTER |
 | Tech architecture | all packages/apps | 0–1 | D | ARCHITECTURE |
 | Database design | packages/db | 0–1 | P | DATABASE_SCHEMA |
+| Phase 0 docs + scaffold | docs, .cursor/rules, monorepo | 0 | D | DEVELOPMENT_PROGRESS |
 | Realtime systems | Messaging, Notifications | 8 | P | ARCHITECTURE |
 | Performance / scale | all | 12 | P | ARCHITECTURE |
 | Accessibility | web, ProfileRendering | 3–4 | P | DESIGN_SYSTEM |
