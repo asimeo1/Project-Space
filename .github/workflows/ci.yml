@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase-1b-*"]
   pull_request:
 
 permissions:
@@ -11,7 +11,26 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: retrosocial_ci
+          POSTGRES_PASSWORD: local_ci_only_change_me
+          POSTGRES_DB: retrosocial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U retrosocial_ci -d retrosocial_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
+      DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,11 +61,16 @@ jobs:
       - name: Unit / smoke tests
         run: pnpm test
 
+      - name: Database migrate + integration tests
+        run: |
+          pnpm db:migrate
+          pnpm test:db:integration
+
       - name: Production build
         run: pnpm build
         env:
           APP_ENV: local
-          DATABASE_URL: postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev
+          DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
           REDIS_URL: redis://:local_dev_only_redis@127.0.0.1:6379
           SESSION_SECRET: local_dev_only_but_long_enough_secret_value_32
           PUBLIC_ORIGIN: http://app.project-space.local:3000
