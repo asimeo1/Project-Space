@@ -48,9 +48,21 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | MOD-FAIL-CLOSED | Mandatory moderation fail-closed | Accepted | Pending/quarantine on provider failure | Accepted | P0-07 |
 | CHILD-DEFAULTS-PROPOSED | Minor protective defaults table | Proposed | No showcase/index/unsolicited adult DM/etc. | | Not final law |
 
+
+| AUTH-COOKIE-HOST-ONLY | Host-only auth cookies / no shared Domain | Accepted | Host-only + __Host- in secure contexts; same-origin /api preferred | Accepted | No default Cookie Domain=.example.com |
+| AUTH-TOKEN-HASH | Session token storage | Accepted | ≥256-bit random; store hash only; separate DB id | Accepted | Mandatory hashing |
+| PUBLIC-REGISTRATION | Public registration enablement | Unset | Disabled until age-assurance/legal/defaults approved | | Synthetic accounts OK for local/restricted testing |
+| LOCAL-DEV-HOSTNAMES | Dev hostnames for cookie isolation | Accepted | app.project-space.local + sandbox.project-space.local | Accepted | Ports alone insufficient |
+
+
+| LOCAL-OBJECT-STORE | Local S3-compatible service | Accepted | adobe/s3mock:3.12.0 for local | adobe/s3mock:3.12.0 | MinIO pulls failed (denied/401); revisit when registry access restored |
+| PHASE0-APPROVAL | Phase 0 architecture approval | Accepted | Approved 2026-12-09 | Approved | Phase 1A authorized only |
+
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created; STACK-CORE, PAY-PROVIDER, CDN-WAF, SECURITY-HARDENING accepted |
+| 2026-12-09 | Phase 1A complete locally; LOCAL-OBJECT-STORE=s3mock; Phase 1B paused |
+| 2026-12-09 | Phase 0 approved; Phase 1A authorized; AUTH-COOKIE-HOST-ONLY, AUTH-TOKEN-HASH, LOCAL-DEV-HOSTNAMES accepted; PUBLIC-REGISTRATION unset |
 | 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

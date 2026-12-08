@@ -1,0 +1,54 @@
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  background: var(--color-bg-muted);
+  color: var(--color-text);
+}
+
+a {
+  color: var(--color-link);
+}
+
+.shell-header {
+  background: linear-gradient(to bottom, var(--color-nav), var(--color-header));
+  color: #fff;
+  padding: 10px 16px;
+  border-bottom: 2px solid #16305a;
+}
+
+.shell-header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.shell-main {
+  max-width: 880px;
+  margin: 16px auto;
+  background: var(--color-panel);
+  border: 1px solid var(--color-border);
+  padding: 16px;
+}
+
+.shell-panel {
+  border: 1px solid var(--color-border);
+  background: #fafafa;
+  padding: 12px;
+  margin-top: 12px;
+}
+
+.shell-btn {
+  border: 1px solid #6b6b6b;
+  background: linear-gradient(to bottom, #f7f7f7, #dcdcdc);
+  padding: 4px 10px;
+  font: inherit;
+  cursor: default;
+}

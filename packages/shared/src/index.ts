@@ -1,12 +1,7 @@
 /** Shared domain types — expand per phase. */
 
 export type AccountStatus =
-  | "pending_verification"
-  | "active"
-  | "restricted"
-  | "suspended"
-  | "terminated"
-  | "deleted";
+  "pending_verification" | "active" | "restricted" | "suspended" | "terminated" | "deleted";
 
 export type AgeBand = "adult" | "minor_16_17";
 

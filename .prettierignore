@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+dist
+.next
+coverage
+*.zip
+docs/**
+PHASE_0_REVIEW.md
+REPO_TREE.txt
+node_modules
+*.md

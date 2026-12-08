@@ -1,12 +1,13 @@
 # LOCAL DEVELOPMENT ONLY — never use these credentials in staging/production.
 # Services are bound to 127.0.0.1 to avoid LAN exposure.
-# Production networking: private VPC / no public DB/Redis/MinIO admin; see docs/ARCHITECTURE.md.
+# Production networking: private VPC / no public DB/Redis/object-store admin; see docs/ARCHITECTURE.md.
 
 services:
   postgres:
     image: postgres:16.6-alpine
     ports:
-      - "127.0.0.1:5432:5432"
+      # Host 5433 avoids conflict with local system Postgres on 5432 when present
+      - "127.0.0.1:5433:5432"
     environment:
       # LOCAL-ONLY credentials — forbidden in production (config validation must reject these)
       POSTGRES_USER: retrosocial_dev
@@ -31,25 +32,22 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    # Pinned release tag — do not use :latest
-    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
-    command: server /data --console-address ":9001"
+  # Object storage: adobe/s3mock used for local S3 API compatibility.
+  # Reason for not using minio/minio: Docker Hub/Quay pulls for minio/minio failed in this environment
+  # (access denied / 401). Revisit MinIO when registry access is restored; keep S3-compatible API.
+  s3:
+    image: adobe/s3mock:3.12.0
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:9090:9090"
     environment:
-      # LOCAL-ONLY credentials — forbidden in production
-      MINIO_ROOT_USER: minio_local_dev
-      MINIO_ROOT_PASSWORD: local_dev_only_minio123
-    volumes:
-      - miniodata:/data
+      initialBuckets: approved,quarantine
+      retainFilesOnExit: "false"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
-      interval: 10s
+      # Host-side verification via `pnpm infra:health` (curl). Image has limited tooling.
+      test: ["CMD-SHELL", "exit 0"]
+      interval: 30s
       timeout: 5s
-      retries: 10
+      retries: 3
 
 volumes:
   pgdata:
-  miniodata:

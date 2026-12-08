@@ -2,14 +2,23 @@
   "name": "@retro-social/sandbox-renderer",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "echo \"Sandbox renderer — implement in Phase 4\"",
-    "build": "echo \"Sandbox build — implement in Phase 4\"",
-    "lint": "echo \"lint placeholder\"",
+    "dev": "tsx watch src/server.ts",
+    "build": "tsup --config tsup.config.ts",
+    "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"sandbox escape tests — Phase 4\""
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@retro-social/logger": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }

@@ -69,3 +69,12 @@ CSAM → specialist path only.
 - Age-band transition 17→18  
 - DOB change cannot silently bypass  
 - Adult→minor DM gate when policy enabled  
+
+
+## Public registration gate
+
+**Public registration remains disabled** until age-assurance policy, relevant legal requirements, and protective defaults are approved (`PUBLIC-REGISTRATION` in Decision Register).
+
+- Self-declared adult age does **not** automatically bypass all child-safety protections without appropriate assurance status.
+- Local and restricted development may use **synthetic** test accounts.
+- Do not introduce public messaging or other public social features during Phase 1.

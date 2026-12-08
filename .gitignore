@@ -14,3 +14,7 @@ test-results
 .idea
 .vscode/*
 !.vscode/extensions.json
+*.tsbuildinfo
+apps/*/.next
+apps/*/dist
+packages/*/dist

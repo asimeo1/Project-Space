@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+
+      - name: Install dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit / smoke tests
+        run: pnpm test
+
+      - name: Production build
+        run: pnpm build
+        env:
+          APP_ENV: local
+          DATABASE_URL: postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev
+          REDIS_URL: redis://:local_dev_only_redis@127.0.0.1:6379
+          SESSION_SECRET: local_dev_only_but_long_enough_secret_value_32
+          PUBLIC_ORIGIN: http://app.project-space.local:3000
+          SANDBOX_ORIGIN: http://sandbox.project-space.local:3005
+          S3_ENDPOINT: http://127.0.0.1:9090
+          S3_ACCESS_KEY_ID: local_dev_only_s3
+          S3_SECRET_ACCESS_KEY: local_dev_only_s3_secret
+          CORS_ORIGINS: http://app.project-space.local:3000
+          NEXT_TELEMETRY_DISABLED: "1"
+
+      - name: Dependency vulnerability audit
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+
+      - name: Secret scan (gitleaks if available)
+        run: |
+          if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --source . --no-git -v
+          else
+            echo "gitleaks not installed on runner; running basic pattern scan"
+            ! rg -n --hidden -g '!.git' -g '!*.zip' -g '!pnpm-lock.yaml' -g '!docs/ORIGINAL_MASTER_SPECIFICATION.md' \
+              '(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |OPENSSH )?PRIVATE KEY-----|xox[baprs]-)' . \
+              || (echo "Potential secret pattern found" && exit 1)
+          fi

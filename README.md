@@ -1,74 +1,64 @@
-# Retro Social Network
+# Project Space (internal codename)
 
-Production-grade, 16+ retro social networking platform (TypeScript + Node.js).
+Production-oriented retro social platform foundation. **Public branding undecided.**
 
-**Phase 0 complete locally:** architecture docs, Cursor rules, and monorepo scaffold.  
-**Do not start Phase 1 feature work until the owner reviews and acknowledges the docs.**
+**Current milestone:** Phase **1A — Engineering Foundation** (complete pending owner ACK).  
+**Phase 1B+:** paused until explicit approval.
 
-## Stack
+## Prerequisites
 
-| Layer | Technology |
-|---|---|
-| Web / Admin | Next.js + React + TypeScript |
-| API | NestJS (Node.js) |
-| Workers | NestJS + BullMQ |
-| Database | PostgreSQL + Drizzle |
-| Cache / queues | Redis |
-| Object storage | S3-compatible (R2 / MinIO local) |
-| Edge | Cloudflare CDN + WAF |
-| Payments | Stripe Billing |
-
-Security is enforced in TypeScript/Node services. Profile HTML/CSS is sandboxed untrusted content — not the application security model.
-
-## Documentation
-
-Start here: [`docs/MASTER_SPECIFICATION.md`](docs/MASTER_SPECIFICATION.md)
-
-| Doc | Purpose |
-|---|---|
-| [PRODUCT_REQUIREMENTS.md](docs/PRODUCT_REQUIREMENTS.md) | PRD |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design |
-| [DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) | Schema plan |
-| [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) | Retro UI system |
-| [PROFILE_CUSTOMISATION.md](docs/PROFILE_CUSTOMISATION.md) | Studio + sandbox |
-| [MODERATION_POLICY.md](docs/MODERATION_POLICY.md) | Universal moderation |
-| [PUNISHMENT_MATRIX.md](docs/PUNISHMENT_MATRIX.md) | Enforcement (provisional) |
-| [CHILD_SAFETY.md](docs/CHILD_SAFETY.md) | 16–17 protections |
-| [SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) | Threat model & controls |
-| [ADMIN_PERMISSIONS.md](docs/ADMIN_PERMISSIONS.md) | RBAC |
-| [API_SPECIFICATION.md](docs/API_SPECIFICATION.md) | API outline |
-| [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) | Phases |
-| [TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) | Test gates |
-| [DECISION_REGISTER.md](docs/DECISION_REGISTER.md) | Unresolved decisions |
-| [DEVELOPMENT_PROGRESS.md](docs/DEVELOPMENT_PROGRESS.md) | Status board |
-| [REQUIREMENTS_TRACEABILITY.md](docs/REQUIREMENTS_TRACEABILITY.md) | Spec → phase map |
-
-## Repository layout
-
-```
-apps/web                 Next.js public site + admin UI
-apps/api                 NestJS modular monolith API
-apps/worker              Background jobs
-apps/sandbox-renderer    Untrusted profile/layout host
-packages/branding        Central branding config (no hardcoded names)
-packages/design-tokens   Retro design tokens
-packages/shared          Shared types
-packages/db              Drizzle schema (Phase 1)
-packages/moderation      Parsers / filters (Phase 2)
-packages/config          Env helpers
-docs/                    Persistent specifications
-.cursor/rules/           Cursor agent rules
-```
-
-## Local setup (after Phase 0 review)
+- Node.js `>=22.14.0 <23` (see `.nvmrc`)
+- pnpm `9.15.0` (via Corepack)
+- Docker + Docker Compose
 
 ```bash
-pnpm install
-docker compose up -d   # Postgres, Redis, MinIO
+nvm install 22.14.0 && nvm use
+corepack enable && corepack prepare pnpm@9.15.0 --activate
 ```
 
-Copy `.env.example` → `.env` and set branding env vars when the name is decided.
+## Setup
 
-## Branding
+```bash
+cp .env.example .env
+# Optional cookie-isolation hosts (ports alone are insufficient):
+#   127.0.0.1 app.project-space.local
+#   127.0.0.1 sandbox.project-space.local
 
-Never hardcode a temporary product name in components. Use `@retro-social/branding` / `BRAND_*` env vars / future `branding_config` table.
+pnpm install --frozen-lockfile
+pnpm infra:up
+pnpm infra:health
+```
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `pnpm dev` | Start web, api, worker, sandbox (parallel) |
+| `pnpm build` | Production builds |
+| `pnpm test` | Unit/smoke tests |
+| `pnpm typecheck` | TypeScript |
+| `pnpm lint` | ESLint |
+| `pnpm format:check` | Prettier |
+| `pnpm infra:up` / `infra:down` / `infra:logs` / `infra:health` | Docker services |
+| `pnpm infra:reset:destructive` | **DESTRUCTIVE** — deletes local Docker volumes |
+
+Default local ports (loopback only for datastores):
+
+| Service | Address |
+|---|---|
+| Web | `http://127.0.0.1:3000` (prefer `app.project-space.local:3000`) |
+| API | `http://127.0.0.1:3001` (also via web `/api` rewrite) |
+| Sandbox | `http://127.0.0.1:3005` (prefer `sandbox.project-space.local:3005`) |
+| Postgres | `127.0.0.1:5433` |
+| Redis | `127.0.0.1:6379` (password required) |
+| S3Mock | `127.0.0.1:9090` |
+
+## Architecture notes (1A)
+
+- Same-origin `/api` rewrite from Next.js → NestJS (host-only cookie ready)
+- Public registration **disabled**
+- Sandbox security **not** implemented (Phase 4)
+- Auth endpoints **not** implemented (Phase 1C)
+- Local object storage uses **adobe/s3mock** because `minio/minio` pulls failed in this environment (documented)
+
+See `docs/` especially `AUTHENTICATION_ARCHITECTURE.md`, `PACKAGE_BOUNDARIES.md`, `PHASE_1A_COMPLETION_REPORT.md`.

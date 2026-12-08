@@ -3,19 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "echo \"Worker scaffold — implement in Phase 1/2\"",
-    "build": "echo \"Worker build — implement in Phase 1/2\"",
-    "lint": "echo \"lint placeholder\"",
+    "dev": "tsx watch src/main.ts",
+    "build": "tsup --config tsup.config.ts",
+    "start": "node dist/main.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"worker tests — implement with jobs\""
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
   },
   "dependencies": {
     "@retro-social/config": "workspace:*",
-    "@retro-social/db": "workspace:*",
-    "@retro-social/moderation": "workspace:*",
-    "@retro-social/shared": "workspace:*"
+    "@retro-social/logger": "workspace:*",
+    "ioredis": "^5.4.2"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }

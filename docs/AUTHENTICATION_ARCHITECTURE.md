@@ -1,6 +1,6 @@
 # Authentication Architecture
 
-**Status:** Accepted for Phase 1 design (opaque server-managed sessions).  
+**Status:** Accepted design (Phase 1C implements auth; Phase 1A prepares config/infra only).  
 **Related:** `SECURITY_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_SPECIFICATION.md`, `CHILD_SAFETY.md`
 
 ## 1. Selected model
@@ -9,142 +9,108 @@
 
 | Choice | Decision |
 |---|---|
-| Session style | Opaque random session ID in HttpOnly cookie; server stores session row |
+| Session style | Opaque random session **token** in HttpOnly cookie; DB stores **hash only** |
 | Refresh tokens | **Not used** for browser clients in Phase 1 |
 | JWT access tokens | **Not used** for browser session auth |
-| Why | Simpler revocation, clearer CSRF model, matches recommended audit approach |
+| Cookie scope | **Host-only** (no `Domain` attribute). Prefer `__Host-` prefix in secure contexts |
+| API exposure | Prefer **same-origin** browser access via reverse proxy / Next.js rewrite to NestJS |
 
-If a future native/mobile client needs token auth, document a separate client credential flow — do not overload the browser cookie session model without a Decision Register entry.
-
-## 2. Trust boundary
+## 2. Request flow (preferred)
 
 ```mermaid
 flowchart LR
   browser[Browser] --> cf[Cloudflare]
-  cf --> web[Next.js_web]
-  cf --> api[NestJS_api]
-  web -->|"same-site cookie on API host or BFF"| api
+  cf --> web["Next.js_same_origin"]
+  web -->|"/api/* rewrite or gateway"| api[NestJS]
   api --> pg[(Postgres_sessions)]
 ```
 
-**Phase 1 approach**
+**Preferred production shape**
 
-- Authentication cookies are issued by the **API origin** (NestJS) on login/register/verify.
-- Next.js calls the API with `credentials: include` (same-site or configured cross-subdomain).
-- Prefer `app.example.com` (web) + `api.example.com` with shared parent `Cookie Domain=.example.com` **only** when TLS and SameSite policies are correct.
-- Local: `localhost` API on a dedicated port; document CORS allowlist.
-- Cloudflare terminates TLS; NestJS trusts `X-Forwarded-For` / `CF-Connecting-IP` **only** when `TRUSTED_PROXY` is configured.
-- Sandbox origin **never** receives auth cookies (different registrable domain in production).
+1. Browser talks only to the authenticated app origin (e.g. `https://www.example.com`).
+2. NestJS is reached via same-origin `/api` (Next.js rewrite, sidecar proxy, or edge route) — **not** a sibling subdomain sharing `Cookie Domain=.example.com`.
+3. Session cookie is **host-only**: `Secure`, `HttpOnly`, `Path=/`, **no Domain**, `SameSite=Lax` (Strict for admin where feasible).
+4. In HTTPS production, use cookie name prefix `__Host-session` (requires Secure + Path=/ + no Domain).
+5. Sandbox uses a **different registrable domain** and never receives auth cookies.
+6. Cloudflare terminates TLS; NestJS trusts forwarded client IP **only** when trusted-proxy config is valid.
+
+**Cross-origin API is not the default.** If ever selected, it requires an explicit Decision Register entry covering CORS allowlist (never `*` with credentials), CSRF, credentialed fetch, and origin restrictions.
+
+### Local development hostnames
+
+Different ports on `localhost` are **not** sufficient cookie isolation (cookies are not port-scoped).
+
+Use distinct hostnames via `/etc/hosts` (documented in README):
+
+| Host | Role |
+|---|---|
+| `app.project-space.local` | Authenticated Next.js + same-origin `/api` |
+| `sandbox.project-space.local` | Sandbox renderer (no auth cookies) |
+| `127.0.0.1` | Docker Postgres/Redis/MinIO only |
 
 ## 3. Password security
 
-- Argon2id with parameters documented in config (memory/time/parallelism reviewed before prod).
-- Unique per-password salt (library default).
+- Argon2id with reviewed parameters.
 - Never store plaintext/reversible passwords.
-- Never log, email, export, or display passwords or password hashes in admin UI.
-- Admin may see `password_changed_at` only.
+- Never log, email, export, or display passwords or hashes in admin UI.
 
-## 4. Session lifecycle
+## 4. Session token storage (mandatory)
 
 | Property | Spec |
 |---|---|
-| Session ID | Cryptographically secure random (≥256 bits entropy), only hash stored at rest optional absolute ID in cookie |
-| Storage | `sessions` table: `id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `last_seen_at`, `revoked_at`, `ip`, `user_agent`, `absolute_expires_at` |
-| Cookie | `HttpOnly`; `Secure` in staging/prod; `SameSite=Lax` (Strict for admin if feasible) |
-| Absolute TTL | Configurable (proposed default 14 days) — Decision Register if changed |
-| Idle TTL | Configurable (proposed default 7 days inactivity) |
-| Rotation | Rotate session ID on login and on privilege elevation (MFA complete, staff step-up) |
-| Revocation | Explicit logout; password change/reset; suspend/terminate; admin revoke; per-device revoke |
-| Fixation | New session ID after authentication; bind to user after login only |
+| Token entropy | Cryptographically secure random, **≥ 256 bits** |
+| Cookie value | Raw token (only transport to browser) |
+| Database | Store **only** `token_hash` (e.g. SHA-256 or keyed hash). Hashing is **mandatory**, never optional |
+| Internal ID | Separate `sessions.id` UUID — **not** the authentication credential |
+| Logs/admin | Never expose raw tokens |
+| Rotation | New token after authentication and privilege elevation (MFA, staff step-up) |
+| Revocation | Immediate on logout, password change/reset, suspend/terminate, admin revoke |
 
 **Password change / reset:** revoke **all** sessions for that user immediately.
 
-**Account restriction:** suspend/terminate → revoke all sessions + emit realtime `session:revoked`.
-
 ## 5. CSRF
 
-- Cookie session ⇒ CSRF protection required for state-changing requests.
-- Double-submit or synchronizer token pattern via `X-CSRF-Token` for `POST/PUT/PATCH/DELETE`.
-- Safe methods exempt; CORS never `*` with credentials.
+Required for cookie-authenticated state-changing requests. Synchronizer or double-submit token. Safe methods exempt. CORS never `*` with credentials.
 
 ## 6. Email verification & password reset tokens
 
-| Token | Storage | Rules |
-|---|---|---|
-| Email verification | `email_verification_tokens` — store **hash only** | Single-use; short TTL (e.g. 24h); invalidate prior unused |
-| Password reset | `password_reset_tokens` — store **hash only** | Single-use; short TTL (e.g. 1h); invalidate prior unused; revoke sessions on success |
-
-Raw tokens appear only in email links — never in logs/admin.
+Store **hashes only**; single-use; short TTL; never log raw tokens.
 
 ## 7. MFA
 
-| Audience | Requirement |
+Optional user TOTP; **mandatory staff MFA**; hashed recovery codes; encrypted secrets at rest; step-up for consequential admin actions.
+
+## 8. Account enumeration & abuse (timing)
+
+Phase **1A** prepares rate-limit / security-log **configuration and infrastructure**.  
+Phase **1C** applies limits, abuse protections, and security logging **when auth endpoints are introduced** — no unprotected auth endpoints.  
+Phase **1E** expands and validates (not first introduction).
+
+## 9. Owner bootstrap
+
+No public admin/owner registration. CLI/env bootstrap only; audited.
+
+## 10. Restricted appeals authentication
+
+Suspended/terminated users get restricted surface only; capabilities from effective restrictions.
+
+## 11. Age eligibility
+
+See `CHILD_SAFETY.md`. Distinguish self-declared DOB, calculated band, verified assurance, effective restrictions.  
+Unverified adult claims do **not** automatically bypass all child-safety protections.  
+**Public registration remains disabled** until age-assurance policy, legal requirements, and protective defaults are approved. Local/restricted testing may use synthetic accounts.
+
+## 12. Legal consent
+
+Store policy version acceptances at registration (when public registration is enabled).
+
+## 13. Phase ownership
+
+| Concern | Milestone |
 |---|---|
-| Regular users | Optional TOTP |
-| All staff roles | **Mandatory** TOTP before admin routes |
-| Recovery | Hashed single-use recovery codes (`mfa_recovery_codes`); regenerate invalidates old |
-
-MFA secrets encrypted at rest. Never exposed via API/admin.
-
-**Step-up auth:** re-verify MFA (or recent auth window) for consequential admin actions (terminate, evidence export, role assign, filter activate, billing).
-
-## 8. Account enumeration protection
-
-- Login, register, and reset endpoints return generic messages where feasible.
-- Constant-time password compare.
-- Identical response timing budgets as practical.
-- Do not reveal whether email/username exists on reset.
-
-## 9. Login abuse protection (Phase 1)
-
-- Per-IP and per-account rate limits on register/login/reset/verify.
-- Progressive delays / temporary lockout after repeated failures (`credentials.failed_login_count`, `locked_until`).
-- Security events logged with trusted-proxy IP.
-
-## 10. Owner bootstrap
-
-- **No public admin/owner registration endpoint.**
-- Bootstrap via one-time CLI/env bootstrap script in controlled environment, or invite created by existing Owner.
-- First owner created offline; subsequent staff via `staff_invites` only.
-- Bootstrap secret single-use and audited.
-
-## 11. Restricted appeals authentication
-
-- Suspended/terminated users authenticate to a **restricted** surface only (punishment notice + appeals).
-- Same session system with capability flags derived from effective restrictions (see punishment architecture).
-- Cannot access normal social APIs.
-
-## 12. Age eligibility (identity)
-
-At registration:
-
-1. Persist self-declared `date_of_birth`.
-2. Server calculates age; reject under 16.
-3. Persist `age_band` and `age_assurance_status` (`self_declared` initially).
-4. Apply minor protective defaults when band is `minor_16_17`.
-
-See `CHILD_SAFETY.md` for transitions and misrepresentation.
-
-## 13. Legal consent
-
-- Store `legal_consent_records`: user, policy type, version, accepted_at, IP/session ref.
-- Registration requires current Terms, Community Standards, Privacy versions.
-
-## 14. Phase 1 API surface (auth)
-
-Aligned with opaque sessions (no refresh endpoints):
-
-- `POST /v1/auth/register`
-- `POST /v1/auth/login`
-- `POST /v1/auth/logout`
-- `POST /v1/auth/verify-email`
-- `POST /v1/auth/password/forgot`
-- `POST /v1/auth/password/reset`
-- `GET /v1/auth/sessions`
-- `DELETE /v1/auth/sessions/:id`
-- `POST /v1/auth/mfa/setup` / `verify` / `recovery/redeem`
-- Bootstrap: CLI only — not HTTP public
-
-## 15. Acceptance criteria (auth)
-
-See `PHASE_1_IMPLEMENTATION_PLAN.md` milestones 1C–1E and `TESTING_STRATEGY.md` additions for token reuse, CSRF, enumeration, under-16 rejection, staff MFA, owner bootstrap.
+| Config schemas, rate-limit keys, logging redaction, proxy foundation | **1A** |
+| Identity schema / migrations | **1B** |
+| Register/login/sessions/CSRF/MFA implementation | **1C** (with rate limits from day one) |
+| RBAC / staff | **1D** |
+| Age gates expansion / validation | **1E** |
+| Admin shell / audit | **1F** |

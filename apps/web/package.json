@@ -3,18 +3,26 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "echo \"Next.js app scaffold — implement in Phase 1\"",
-    "build": "echo \"Next.js build — implement in Phase 1\"",
-    "lint": "echo \"lint placeholder\"",
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3000",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"web tests — implement with features\""
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
   },
   "dependencies": {
     "@retro-social/branding": "workspace:*",
     "@retro-social/design-tokens": "workspace:*",
-    "@retro-social/shared": "workspace:*"
+    "@retro-social/config": "workspace:*",
+    "next": "^15.1.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }

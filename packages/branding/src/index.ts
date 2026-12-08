@@ -1,36 +1,34 @@
 /**
- * Central branding configuration.
- * Platform name/domain/logo are unset — never hardcode placeholders in UI.
- * Values should ultimately load from branding_config / env in Phase 1+.
+ * Central branding configuration (public fields only).
+ * Never place secrets here — this package may be imported by the browser bundle.
  */
 
 export type BrandingConfig = {
-  /** Public product name. Empty until Decision Register BRAND-NAME is accepted. */
   displayName: string;
   slogan: string;
   logoUrl: string | null;
   faviconUrl: string | null;
   supportEmail: string | null;
-  /** Origins used for absolute links / Open Graph once domain is set */
   publicOrigin: string | null;
   sandboxOrigin: string | null;
 };
 
+function readPublic(name: string): string {
+  if (typeof process === "undefined") return "";
+  return process.env[name] ?? "";
+}
+
 export const brandingConfig: BrandingConfig = {
-  displayName: process.env.BRAND_DISPLAY_NAME ?? "",
-  slogan: process.env.BRAND_SLOGAN ?? "",
-  logoUrl: process.env.BRAND_LOGO_URL ?? null,
-  faviconUrl: process.env.BRAND_FAVICON_URL ?? null,
-  supportEmail: process.env.BRAND_SUPPORT_EMAIL ?? null,
-  publicOrigin: process.env.PUBLIC_ORIGIN ?? null,
-  sandboxOrigin: process.env.SANDBOX_ORIGIN ?? null,
+  displayName: readPublic("BRAND_DISPLAY_NAME") || readPublic("NEXT_PUBLIC_BRAND_DISPLAY_NAME"),
+  slogan: readPublic("BRAND_SLOGAN") || readPublic("NEXT_PUBLIC_BRAND_SLOGAN"),
+  logoUrl: readPublic("BRAND_LOGO_URL") || readPublic("NEXT_PUBLIC_BRAND_LOGO_URL") || null,
+  faviconUrl:
+    readPublic("BRAND_FAVICON_URL") || readPublic("NEXT_PUBLIC_BRAND_FAVICON_URL") || null,
+  supportEmail: readPublic("BRAND_SUPPORT_EMAIL") || null,
+  publicOrigin: readPublic("PUBLIC_ORIGIN") || readPublic("NEXT_PUBLIC_PUBLIC_ORIGIN") || null,
+  sandboxOrigin: readPublic("SANDBOX_ORIGIN") || readPublic("NEXT_PUBLIC_SANDBOX_ORIGIN") || null,
 };
 
-export function requireBrandDisplayName(): string {
-  if (!brandingConfig.displayName) {
-    throw new Error(
-      "BRAND_DISPLAY_NAME is not configured. Set branding via env/branding_config (Decision Register BRAND-NAME).",
-    );
-  }
-  return brandingConfig.displayName;
+export function getDisplayTitle(): string {
+  return brandingConfig.displayName || "Project Space";
 }

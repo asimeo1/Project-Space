@@ -1,16 +1,35 @@
 {
   "name": "retro-social",
   "private": true,
+  "type": "module",
   "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.14.0 <23",
+    "pnpm": "9.15.0"
+  },
   "scripts": {
-    "dev": "turbo run dev --parallel",
+    "dev": "turbo run dev --parallel --filter=@retro-social/web --filter=@retro-social/api --filter=@retro-social/worker --filter=@retro-social/sandbox-renderer",
     "build": "turbo run build",
     "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "typecheck": "turbo run typecheck"
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "infra:up": "docker compose up -d",
+    "infra:down": "docker compose down",
+    "infra:logs": "docker compose logs -f",
+    "infra:ps": "docker compose ps",
+    "infra:health": "docker compose ps && docker compose exec -T postgres pg_isready -U retrosocial_dev -d retrosocial_dev && docker compose exec -T redis redis-cli -a local_dev_only_redis ping && curl -sf -o /dev/null http://127.0.0.1:9090/",
+    "infra:reset:destructive": "echo 'DESTRUCTIVE: removes local docker volumes' && docker compose down -v"
   },
   "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
     "turbo": "^2.3.3",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.18.2",
+    "vitest": "^2.1.8"
   }
 }

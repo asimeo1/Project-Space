@@ -3,20 +3,32 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "dev": "echo \"NestJS API scaffold — implement in Phase 1\"",
-    "build": "echo \"NestJS build — implement in Phase 1\"",
-    "lint": "echo \"lint placeholder\"",
+    "dev": "tsx watch src/main.ts",
+    "build": "tsup --config tsup.config.ts",
+    "start": "node dist/main.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"api tests — implement with features\""
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@retro-social/branding": "workspace:*",
+    "@nestjs/common": "^10.4.15",
+    "@nestjs/core": "^10.4.15",
+    "@nestjs/platform-express": "^10.4.15",
     "@retro-social/config": "workspace:*",
-    "@retro-social/db": "workspace:*",
-    "@retro-social/moderation": "workspace:*",
-    "@retro-social/shared": "workspace:*"
+    "@retro-social/logger": "workspace:*",
+    "@retro-social/shared": "workspace:*",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "uuid": "^11.0.3"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.10.2",
+    "@types/supertest": "^6.0.2",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.2",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
   }
 }

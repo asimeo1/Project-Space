@@ -20,12 +20,12 @@ Do **not** mark complete merely because a feature category exists in docs.
 | ID | Spec § | Kind | Description | Module | Phase | Dependencies | Acceptance criteria | Status | Tests | Decisions |
 |---|---|---|---|---|---|---|---|---|---|---|
 | REQ-LAND-001 | 5.1-5.3 | Confirmed | Landing order: header/nav, Top Pro Supporters, welcome, New Members, info, footer | web | 3,10 | REQ-NAV-001 | DOM order matches spec on desktop | P | e2e-landing-order | — |
-| REQ-LAND-002 | 5.3 | Confirmed | Top Pro Supporters showcase exactly five eligible active subscribers | Leaderboards,Subscriptions,web | 10 | REQ-LEAD-002 | Shows ≤5; never fabricates; eligibility enforced | P | e2e-top5 | SHOWCASE-ELIG |
+| REQ-LAND-002 | 5.3 | Confirmed | Top Pro Supporters showcase exactly five eligible active subscribers | Leaderboards,Subscriptions,web | 10 | REQ-LEAD-002 | Must show exactly 5 when ≥5 eligible exist; fewer only if fewer eligible; never fabricate | P | e2e-top5 | SHOWCASE-ELIG |
 | REQ-LAND-003 | 5.3 | Confirmed | Top Pro Supporters appear immediately beneath header/navigation | web | 10 | REQ-LAND-002 | Visual position under nav | P | e2e-landing-order | — |
 | REQ-LAND-004 | 5.3 | Confirmed | Top5 ranked by level then XP with deterministic tie-break; not spend/duration | Leaderboards | 10 | REQ-LEAD-001 | Ranking function excludes payment metrics | P | unit-rank | — |
 | REQ-LAND-005 | 5.3 | Confirmed | Gold/silver/bronze metallic panels for positions 1-3; standard for 4-5 | web,design-tokens | 10 | REQ-LAND-002 | Visual treatment matches design system | P | visual | — |
 | REQ-LAND-006 | 5.3 | Confirmed | View More on Top Pro Supporters links to Pro Supporters leaderboard | web | 10 | REQ-LEAD-002 | CTA href correct | P | e2e | — |
-| REQ-LAND-007 | 5.5 | Confirmed | New Members showcase exactly three eligible members when enough exist | web,Accounts | 10 | REQ-LAND-008 | Shows ≤3; no fabrication | P | e2e | NEW-MEMBER-WINDOW |
+| REQ-LAND-007 | 5.5 | Confirmed | New Members showcase exactly three eligible members when enough exist | web,Accounts | 10 | REQ-LAND-008 | Must show exactly 3 when ≥3 eligible exist; fewer only if fewer eligible; never fabricate | P | e2e | NEW-MEMBER-WINDOW |
 | REQ-LAND-008 | 5.5 | Confirmed | New Members eligibility: recent, verified email, non-default avatar, bio, configured profile, approved, anti-bot, no disqualifying punishment, privacy/consent | Accounts,Moderation | 10 | Phase2 | Eligibility predicate unit-tested | P | unit | NEW-MEMBER-WINDOW,SHOWCASE-ELIG |
 | REQ-LAND-009 | 5.5 | Confirmed | New Members section must NOT include a View More button | web | 10 | REQ-LAND-007 | No View More control in section | P | e2e | — |
 | REQ-LAND-010 | 5.5 | Confirmed | Fair rotation for new-member exposure; window/interval admin-configurable | Administration | 10,11 | — | Config keys exist; rotation fair | P | unit | NEW-MEMBER-ROTATION |
