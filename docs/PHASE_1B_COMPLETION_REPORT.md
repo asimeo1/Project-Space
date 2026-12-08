@@ -69,7 +69,8 @@ Unique normalized username/email; unique token/session hashes; partial unique ac
 
 ## 10. Remote CI
 
-Recorded after push — see section “Git / CI” below (update with workflow URL).
+https://github.com/asimeo1/Project-Space/actions/runs/48162239515 — `completed` / `success` on `phase-1b-database-foundation` @ `3cd738d`  
+Includes frozen install, format, typecheck, lint, unit tests, **DB migrate + integration tests**, production build, audit (continue-on-error), secret scan.
 
 ## 11. Dependency advisory status
 
@@ -95,8 +96,8 @@ Auth endpoints, session service, email delivery, RBAC enforcement, owner bootstr
 | Item | Value |
 |---|---|
 | Branch | `phase-1b-database-foundation` |
-| Commit | _(filled on push)_ |
-| Remote CI | _(filled after Actions run)_ |
+| Commit | `3cd738dfd10e6e721a0281ae523f589cf28f2d9e` (docs tip may advance) |
+| Remote CI | https://github.com/asimeo1/Project-Space/actions/runs/48162239515 |
 
 ## 16. Phase 1C readiness
 
