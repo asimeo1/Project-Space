@@ -2,14 +2,14 @@
 
 ## Current phase
 
-**Phase 0 — Planning** (scaffold complete → **awaiting owner review ACK**)
+**Phase 0 — Planning** (review package prepared → **awaiting external architecture review ACK**)
 
 ## Status board
 
 | Phase | Status | Notes |
 |---|---|---|
-| 0 Planning | Awaiting review | Docs + rules + scaffold landed |
-| 1 Foundation | Not started | Blocked on Phase 0 review ACK |
+| 0 Planning | External review | Docs + scaffold + `project-space-phase-0-review.zip` |
+| 1 Foundation | **Paused** | Blocked on external review / owner ACK |
 | 2 Safety | Not started | |
 | 3 Public site & profiles | Not started | |
 | 4 Profile Studio | Not started | |
@@ -43,7 +43,8 @@
 - [x] Requirements traceability
 - [x] Cursor rules
 - [x] Monorepo scaffold + git init
-- [ ] Owner review ACK → unlock Phase 1
+- [x] `PHASE_0_REVIEW.md` + review ZIP for external audit
+- [ ] Owner / external review ACK → unlock Phase 1
 
 ## Session log
 
@@ -51,8 +52,9 @@
 |---|---|
 | 2026-12-09 | Phase 0 documentation set authored; TypeScript/Node security stance confirmed |
 | 2026-12-09 | Cursor rules + Turborepo skeleton + branding stub + docker-compose; awaiting owner ACK |
+| 2026-12-09 | Phase 0 review package created (`PHASE_0_REVIEW.md`, `REPO_TREE.txt`, `project-space-phase-0-review.zip`); Phase 1 remains paused |
 
 ## Blockers
 
-- Owner review of architecture docs
+- External architectural audit of Phase 0 docs against the original master specification
 - Unset launch-blocker decisions: punishment durations, adult↔minor messaging, legal docs, age-assurance vendor (as needed)
