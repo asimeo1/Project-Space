@@ -12,7 +12,9 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | PAY-PROVIDER | Payments | Accepted | Stripe Billing | Stripe Billing | |
 | PAY-PRICE | Subscription pricing | Unset | — | | |
 | EMAIL-PROVIDER | Transactional email | Proposed | Postmark | | Alternative vendors require Decision Register update |
-| STORAGE | Object storage | Proposed | Cloudflare R2 | | MinIO local |
+| STORAGE | Object storage (production) | Proposed | Cloudflare R2 | | Evaluate later; app must use S3-compatible abstraction |
+| STORAGE-LOCALSTACK | Optional LocalStack for AWS emulation | Accepted | Optional only; never mandatory | Optional | Not required for local Compose |
+| STORAGE-ABSTRACTION | Provider-independent S3 API client | Accepted | S3-compatible endpoint/creds/buckets | Accepted | S3Mock tests ≠ production certification |
 | CDN-WAF | Edge security | Accepted | Cloudflare | Cloudflare | |
 | XP-AMOUNTS | XP reward amounts | Unset | — | | Server config |
 | XP-LEVELS | Level thresholds | Unset | — | | |
@@ -55,7 +57,7 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | LOCAL-DEV-HOSTNAMES | Dev hostnames for cookie isolation | Accepted | app.project-space.local + sandbox.project-space.local | Accepted | Ports alone insufficient |
 
 
-| LOCAL-OBJECT-STORE | Local S3-compatible service | Accepted | adobe/s3mock:3.12.0 for local | adobe/s3mock:3.12.0 | MinIO pulls failed (denied/401); revisit when registry access restored |
+| LOCAL-OBJECT-STORE | Local S3-compatible service | Accepted | adobe/s3mock:3.12.0 for local | adobe/s3mock:3.12.0 | Owner accepted for local; MinIO not currently necessary; revisit if needed |
 | PHASE0-APPROVAL | Phase 0 architecture approval | Accepted | Approved 2026-12-09 | Approved | Phase 1A authorized only |
 
 ## Change log
@@ -64,5 +66,6 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 |---|---|
 | 2026-12-09 | Register created; STACK-CORE, PAY-PROVIDER, CDN-WAF, SECURITY-HARDENING accepted |
 | 2026-12-09 | Phase 1A complete locally; LOCAL-OBJECT-STORE=s3mock; Phase 1B paused |
+| 2026-12-09 | Phase 1A final verification: security overrides; STORAGE-ABSTRACTION / STORAGE-LOCALSTACK; S3Mock owner-accepted; Blogs addendum gap noted |
 | 2026-12-09 | Phase 0 approved; Phase 1A authorized; AUTH-COOKIE-HOST-ONLY, AUTH-TOKEN-HASH, LOCAL-DEV-HOSTNAMES accepted; PUBLIC-REGISTRATION unset |
 | 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

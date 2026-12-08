@@ -7,4 +7,5 @@ docs/**
 PHASE_0_REVIEW.md
 REPO_TREE.txt
 node_modules
+.pnpm-store
 *.md

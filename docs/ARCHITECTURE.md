@@ -147,6 +147,18 @@ DB membership and message visibility remain authoritative. Use **transactional o
 - Privacy-conscious analytics (no private message bodies)  
 - Backup/restore, incident response, queue health, provider outage runbooks, deployment rollback  
 
+## Object storage environments
+
+Application code must talk to an **S3-compatible API** through a provider-independent client abstraction (endpoint, region, credentials, buckets, path-style). Do **not** couple features to S3Mock, MinIO, LocalStack, or a single production vendor SDK behaviour beyond the S3 API.
+
+| Environment | Technology | Role | Mandatory? |
+|---|---|---|---|
+| Local development | **adobe/s3mock** (`127.0.0.1:9090`) | Lightweight S3 API stand-in for Compose | Yes for default local Compose |
+| Optional integration | **LocalStack** (S3 subset) | Broader AWS emulation when needed | **No** — never require for day-to-day dev |
+| Production (future) | S3-compatible provider (proposed: Cloudflare R2; Decision `STORAGE` still Proposed) | Approved + quarantine buckets; CDN for approved assets | Chosen before staging media |
+
+**Limits:** Passing tests against S3Mock does **not** certify production object-storage compatibility. When `STORAGE` is accepted, add provider-specific integration tests (presign, ACL/public URL policy, multipart if used, quarantine isolation).
+
 ## Infrastructure cost model (estimates — verify before purchase)
 
 Assumptions: single primary region; managed Postgres; managed Redis; R2/S3; Cloudflare; transactional email; moderation/AI variable.

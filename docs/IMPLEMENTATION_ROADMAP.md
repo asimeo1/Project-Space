@@ -40,7 +40,8 @@ Asset library, layouts submit/review/list/apply, import layer, admin layout tool
 
 ### Phase 6 — Social content
 Chronological feed, posts, comments, reactions, hashtags, search, blogs, bulletins.  
-**Done when:** Privacy enforced across feed/search/API; moderation integrated.
+**Done when:** Privacy enforced across feed/search/API; moderation integrated.  
+**Blogs note:** A full Blogs requirements addendum (`BLOGS_SPECIFICATION.md`, Blog Quality Engine, ranking/AI decisions, blog spam/fraud, Blogs admin department) was **not** supplied as a standalone package during Phase 0/1A. Catalogue still has `REQ-BLOG-001` only. Do **not** implement Blogs in Phase 1A/1B; incorporate the addendum into docs before Phase 6 work starts.
 
 ### Phase 7 — Forums
 Configurable categories, topics, replies, quotes, signatures, admin.  

@@ -59,6 +59,7 @@ Default local ports (loopback only for datastores):
 - Public registration **disabled**
 - Sandbox security **not** implemented (Phase 4)
 - Auth endpoints **not** implemented (Phase 1C)
-- Local object storage uses **adobe/s3mock** because `minio/minio` pulls failed in this environment (documented)
+- Local object storage uses **adobe/s3mock** (accepted for local Compose). LocalStack remains optional. Production provider (`STORAGE`) still Proposed — use an S3-compatible abstraction; S3Mock tests do not certify production storage.
+- Dependency security review: `docs/PHASE_1A_SECURITY_REVIEW.md`
 
 See `docs/` especially `AUTHENTICATION_ARCHITECTURE.md`, `PACKAGE_BOUNDARIES.md`, `PHASE_1A_COMPLETION_REPORT.md`.
