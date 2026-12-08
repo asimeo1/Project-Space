@@ -58,6 +58,7 @@ Do **not** mark complete merely because a feature category exists in docs.
 | REQ-LAY-004 | 12.4-12.6 | Confirmed | Submission review, admin management, compromised layout quarantine/notify/restore innocents unpunished | Layouts,Moderation,Administration | 5,11 | REQ-MOD-001 | Compromise path tested | P | integration | — |
 | REQ-FEED-001 | 13 | Confirmed | Chronological feed default; posts/images/GIFs/captions/hashtags/comments/replies/reactions/favorites/edit/delete/report | Feed,Posts | 6 | REQ-MOD-001 | No engagement algo default | P | e2e | — |
 | REQ-BLOG-001 | 14.1 | Confirmed | Personal blogs with rich text, images, categories, tags, comments, reactions, privacy | Posts | 6 | REQ-MOD-001 | CRUD + moderation | P | e2e | — |
+| REQ-BLOG-002+ | 14.x | **Blocked** | Expanded blog surfaces (Top/Recent/For You/Rising/Subscriptions/Friends/Saved), Quality Engine, fraud, admin — **awaiting owner Blogs addendum** | Posts,Admin | 6,11 | REQ-BLOG-001 | See `BLOGS_SPECIFICATION.md` | D | doc | — |
 | REQ-BULL-001 | 14.2 | Confirmed | Bulletins short friend announcements with optional expiry | Posts | 6 | REQ-MOD-001 | Friend visibility | P | e2e | — |
 | REQ-FORUM-CAT-001 | 15.1 | Confirmed | Forum category seed: Community and Everyday Life / General Discussion | Forums | 7 | — | Present and admin-configurable; no SpaceHey category | P | seed | — |
 | REQ-FORUM-CAT-002 | 15.1 | Confirmed | Forum category seed: Community and Everyday Life / Introductions and Friends | Forums | 7 | — | Present and admin-configurable; no SpaceHey category | P | seed | — |

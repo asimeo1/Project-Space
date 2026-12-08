@@ -2,8 +2,8 @@
 
 Production-oriented retro social platform foundation. **Public branding undecided.**
 
-**Current milestone:** Phase **1A — Engineering Foundation** (complete pending owner ACK).  
-**Phase 1B+:** paused until explicit approval.
+**Current milestone:** Phase **1B — Database Foundation** (feature branch).  
+**Phase 1A:** approved. **Phase 1C+:** require explicit owner approval.
 
 ## Prerequisites
 
@@ -27,6 +27,10 @@ cp .env.example .env
 pnpm install --frozen-lockfile
 pnpm infra:up
 pnpm infra:health
+# Optional: apply migrations to local Postgres
+export DATABASE_URL=postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev
+pnpm db:migrate
+pnpm db:seed:dev
 ```
 
 ## Commands
@@ -36,6 +40,9 @@ pnpm infra:health
 | `pnpm dev` | Start web, api, worker, sandbox (parallel) |
 | `pnpm build` | Production builds |
 | `pnpm test` | Unit/smoke tests |
+| `pnpm test:db:integration` | Postgres integration tests (test DB URL required) |
+| `pnpm db:generate` / `db:migrate` / `db:status` / `db:seed:dev` | Database tooling |
+| `pnpm db:reset:test:destructive` | **DESTRUCTIVE** — reset disposable test DB |
 | `pnpm typecheck` | TypeScript |
 | `pnpm lint` | ESLint |
 | `pnpm format:check` | Prettier |
@@ -53,13 +60,15 @@ Default local ports (loopback only for datastores):
 | Redis | `127.0.0.1:6379` (password required) |
 | S3Mock | `127.0.0.1:9090` |
 
-## Architecture notes (1A)
+## Architecture notes
 
 - Same-origin `/api` rewrite from Next.js → NestJS (host-only cookie ready)
-- Public registration **disabled**
+- Public registration **disabled**; public deployment **not** authorised
 - Sandbox security **not** implemented (Phase 4)
-- Auth endpoints **not** implemented (Phase 1C)
-- Local object storage uses **adobe/s3mock** (accepted for local Compose). LocalStack remains optional. Production provider (`STORAGE`) still Proposed — use an S3-compatible abstraction; S3Mock tests do not certify production storage.
-- Dependency security review: `docs/PHASE_1A_SECURITY_REVIEW.md`
+- Auth endpoints **not** implemented (Phase 1C) — schemas only in 1B
+- Database: Drizzle + PostgreSQL in `@retro-social/db` — see `docs/DATABASE_OPERATIONS.md`
+- Local object storage: **adobe/s3mock** (dev). Production `STORAGE` still Proposed
+- Dependency security: `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`
+- Blogs: `docs/BLOGS_SPECIFICATION.md` awaits owner addendum (do not invent)
 
-See `docs/` especially `AUTHENTICATION_ARCHITECTURE.md`, `PACKAGE_BOUNDARIES.md`, `PHASE_1A_COMPLETION_REPORT.md`.
+See `docs/` especially `DATABASE_SCHEMA.md`, `AUTHENTICATION_ARCHITECTURE.md`, `PACKAGE_BOUNDARIES.md`.

@@ -67,5 +67,6 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | 2026-12-09 | Register created; STACK-CORE, PAY-PROVIDER, CDN-WAF, SECURITY-HARDENING accepted |
 | 2026-12-09 | Phase 1A complete locally; LOCAL-OBJECT-STORE=s3mock; Phase 1B paused |
 | 2026-12-09 | Phase 1A final verification: security overrides; STORAGE-ABSTRACTION / STORAGE-LOCALSTACK; S3Mock owner-accepted; Blogs addendum gap noted |
+| 2026-12-09 | Phase 1A closed; Phase 1B authorised; DEPENDENCY_SECURITY_REMEDIATION_REGISTER gates; BLOGS_SPECIFICATION awaiting owner addendum |
 | 2026-12-09 | Phase 0 approved; Phase 1A authorized; AUTH-COOKIE-HOST-ONLY, AUTH-TOKEN-HASH, LOCAL-DEV-HOSTNAMES accepted; PUBLIC-REGISTRATION unset |
 | 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

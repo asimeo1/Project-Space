@@ -25,13 +25,20 @@ This is a **TypeScript/Node.js** application. Presentation HTML/CSS are not a su
 
 ## Authentication
 
-- Argon2id password hashing, unique salts
-- Email verification; single-use reset tokens
-- Optional user TOTP; **mandatory staff MFA**
-- Session + refresh token rotation
+- Argon2id password hashing (PHC in `credentials` only; Phase 1C endpoints)
+- Email verification / recovery: hashed single-use `account_tokens` (schema in 1B)
+- Optional user TOTP; **mandatory staff MFA** (schema foundations in 1B; KMS required before enablement)
+- Opaque server sessions — **no** browser refresh tokens in Phase 1; token **hashes** only in DB
 - Device/session inventory + revoke
-- Immediate revocation on suspend/terminate
+- Immediate revocation on suspend/terminate / password change (service in 1C)
 - Passwords never logged, emailed, exported, or shown in admin
+
+## Audit vs security events
+
+- `security_events`: account/auth security stream  
+- `audit_logs`: privileged administrative actions  
+- Ordinary Postgres rows are **not** claimed tamper-proof; future WORM/hash-chain design remains planned  
+- Dependency advisories tracked in `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md` (dev vulns are not “harmless by default”)
 
 ## Authorization
 

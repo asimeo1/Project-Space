@@ -11,7 +11,9 @@ Modular monolith on **TypeScript + Node.js**, split into deployable processes th
 | Worker | `apps/worker` | BullMQ jobs (moderation, media, email, XP) |
 | Sandbox | `apps/sandbox-renderer` | Untrusted profile/layout HTML host |
 
-Shared packages: `packages/shared` (types), `packages/db` (Drizzle schema), `packages/moderation` (parsers/filters), `packages/design-tokens`, `packages/branding`, `packages/config`.
+Shared packages: `packages/shared` (types), `packages/db` (Drizzle schema + migrations + server client), `packages/moderation` (parsers/filters), `packages/design-tokens`, `packages/branding`, `packages/config`, `packages/logger`.
+
+Phase **1B** delivers the identity/security schema foundation in `packages/db` (users, credentials, sessions, tokens, MFA, age, consent, RBAC, audit, outbox). Auth **endpoints** remain Phase 1C. Social/blog/forum tables are **not** created early.
 
 ## High-level diagram
 

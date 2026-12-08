@@ -1,7 +1,7 @@
 # Authentication Architecture
 
-**Status:** Accepted design (Phase 1C implements auth; Phase 1A prepares config/infra only).  
-**Related:** `SECURITY_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_SPECIFICATION.md`, `CHILD_SAFETY.md`
+**Status:** Accepted design (Phase 1B implements identity/session/token **schemas**; Phase 1C implements auth **services/endpoints**).  
+**Related:** `SECURITY_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DATABASE_OPERATIONS.md`, `API_SPECIFICATION.md`, `CHILD_SAFETY.md`
 
 ## 1. Selected model
 
@@ -109,7 +109,7 @@ Store policy version acceptances at registration (when public registration is en
 | Concern | Milestone |
 |---|---|
 | Config schemas, rate-limit keys, logging redaction, proxy foundation | **1A** |
-| Identity schema / migrations | **1B** |
+| Identity / credentials / sessions / tokens / MFA / age / RBAC / audit / outbox schemas | **1B** |
 | Register/login/sessions/CSRF/MFA implementation | **1C** (with rate limits from day one) |
 | RBAC / staff | **1D** |
 | Age gates expansion / validation | **1E** |
