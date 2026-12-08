@@ -46,7 +46,7 @@ Runnable monorepo foundation:
 | Secret pattern scan | tracked files + local `rg` | Pass (no secret-like tracked files) |
 | Dependency audit (prod) | `pnpm audit --prod` | **6** findings remaining (3 high, 3 moderate) — see `PHASE_1A_SECURITY_REVIEW.md` |
 | Dependency audit (full) | `pnpm audit` | **22** findings (3 critical **dev-only**, 4 high, 13 moderate, 2 low) |
-| Remote CI | GitHub Actions | Recorded in final push section below |
+| Remote CI | GitHub Actions | **Pass** — [run 48156437399](https://github.com/asimeo1/Project-Space/actions/runs/48156437399) on `d0a781a` (note: audit step uses `continue-on-error: true`; findings remain documented) |
 
 ## Infrastructure status
 
@@ -62,7 +62,9 @@ Runnable monorepo foundation:
 
 - Workflow file: `.github/workflows/ci.yml`
 - Local equivalent checks: executed and green after security overrides
-- Remote CI: see workflow URL after push (do not claim pass without a successful remote run)
+- Remote CI: **https://github.com/asimeo1/Project-Space/actions/runs/48156437399** — `completed` / `success` on branch `main`, SHA `d0a781a`
+- Remote steps verified: frozen install, format, typecheck, lint, unit/smoke tests, production build, dependency audit (continues on findings), secret scan
+- Dependency audit in CI is **not** a clean bill of health: remaining highs are tracked in `PHASE_1A_SECURITY_REVIEW.md`
 
 ## Security status
 
@@ -104,24 +106,32 @@ Runnable monorepo foundation:
 | Secret redaction tests | Confirmed |
 | Working tree | Clean after verification commit |
 
+## Milestone identifiers
+
+| Item | Value |
+|---|---|
+| Final commit | `d0a781af719ed85c894e853d2e75d01ad20eecc0` |
+| Branch | `main` |
+| Remote | https://github.com/asimeo1/Project-Space |
+| Remote CI | https://github.com/asimeo1/Project-Space/actions/runs/48156437399 |
+| Unit tests | 13 passed |
+| Prod audit remaining | 3 high, 3 moderate (0 critical) |
+| Full audit remaining | 3 critical (dev), 4 high, 13 moderate, 2 low |
+
 ## Outstanding blockers / limitations
 
-1. Remote CI must show a successful Actions run URL before claiming CI green
-2. Production PostCSS (Next-pinned) and Zod 3 highs remain — accepted temporarily per security review
-3. Nest 11 / Vitest 3+ upgrades deferred (breaking)
-4. Blogs addendum not incorporated (documentation gap only)
-5. Public registration / age-assurance policy still unresolved (correctly)
-6. Host Postgres may occupy 5432 — Compose uses 5433
+1. Production PostCSS (Next-pinned) and Zod 3 highs remain — temporary acceptance per security review required before public exposure
+2. Nest 11 / Vitest 3+ upgrades deferred (breaking)
+3. Blogs addendum not incorporated (documentation gap only)
+4. Public registration / age-assurance policy still unresolved (correctly)
+5. Host Postgres may occupy 5432 — Compose uses 5433
+6. `gh` CLI not authenticated locally (public Actions API used for verification)
 
 ## Phase 1B readiness assessment
 
-**Conditionally ready** after owner ACK of:
+**Ready for owner approval to start Phase 1B**, with explicit temporary acceptance of remaining production PostCSS/Zod advisories under documented mitigations.
 
-1. This final verification package (`PHASE_1A_SECURITY_REVIEW.md` + this report + remote CI result)
-2. Temporary acceptance of remaining production PostCSS/Zod findings under documented mitigations
-3. Explicit approval to begin Phase 1B database foundation only
-
-**Not ready to claim full Phase 1A closed** until remote CI URL is recorded as success or an exact permission/config blocker is documented.
+Paused until that ACK. Do not begin Phase 1B automatically.
 
 ## Explicit stop
 
