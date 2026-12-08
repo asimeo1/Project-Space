@@ -2,64 +2,70 @@
 
 ## Scope
 
-Platform is **16+**. Users aged **16–17 are minors**. There is no under-16 product mode. There is no NSFW/adult section.
+Platform is **16+**. Users aged **16–17 are minors**. No under-16 product. No NSFW/adult sections.  
+Child safety is a launch blocker for public social features.
 
-Child safety is a launch blocker, not a post-launch enhancement.
+## Age data model (P0-05)
 
-## Age assurance
+Separate fields — never collapse into one mutable flag:
 
-- Collect date of birth at registration
-- Server-side eligibility calculation (not client checkbox alone)
-- Store `age_band`: `adult` | `minor_16_17`
-- Additional assurance provider: **unset** (Decision Register `AGE-ASSURANCE-PROVIDER`)
-- Misrepresentation signals feed risk/ban-evasion systems
+| Field | Meaning |
+|---|---|
+| `date_of_birth` | Self-declared DOB (restricted write) |
+| `age_eligibility` | Server-calculated eligibility (`eligible_16_plus` / `rejected_underage`) |
+| `age_band` | Current band: `minor_16_17` \| `adult` — **derived**, refreshed by job + on auth |
+| `age_assurance_status` | `self_declared` \| `pending_vendor` \| `verified` \| `failed` \| `manual_review` |
+| `age_assurance_confidence` | Optional numeric/qualitative |
+| `age_restrictions` JSON/flags | Effective capability gates |
 
-## Protective defaults for minors
+### Authoritative calculation
 
-Applied at account creation and enforced server-side:
+- Age band is computed from DOB + **server date** (not client).
+- Nightly (and on login) reconciliation updates `age_band` when a minor turns 18.
+- Stale band must not indefinitely keep an 18+ user as minor, nor allow DOB tampering to escape minors controls without review.
 
-- Stronger profile privacy defaults
-- Restricted search-engine indexing
-- No public exact birth date
-- No public precise location
-- Restricted public social-handle visibility
-- Default exclusion from public promotional showcases (landing Top Supporters / New Members): **provisional default = consenting adults only**
-- More restrictive messaging defaults
+### DOB modification
+
+- Users cannot freely change DOB after verification without triggering review.
+- Staff DOB corrections require permission + audit + possible re-assurance.
+- Suspected misrepresentation → risk queue + protective defaults until resolved.
+
+### Unverified claims
+
+- Until assurance policy says otherwise, `self_declared` minors still receive **minor protective defaults**.
+- Underage detection at register rejects account creation.
+
+## Proposed protective defaults (NOT final product law)
+
+Recorded as **Proposed** in Decision Register (`SHOWCASE-ELIG`, `MSG-ADULT-MINOR`, etc.):
+
+| Capability | Users 16–17 |
+|---|---|
+| Public landing page promotion | Disabled |
+| Search-engine profile indexing | Disabled |
+| Exact age or birth date display | Disabled |
+| Unsolicited adult messages | Blocked |
+| Public external social handles | Restricted |
+| Age-targeted user search | Disabled |
+| Child-safety reports | Priority handling |
+
+Identity schema and permission checks in **Phase 1** must support these flags even if messaging policy remains unresolved.
 
 ## Adult ↔ minor communication
 
-**Policy unset — launch blocker.** Provisional engineering stance until owner+legal approve:
+**Unresolved** (`MSG-ADULT-MINOR`) — Phase 8 launch blocker.  
+Engineering stance until approved: no unrestricted unsolicited adult→minor messaging.
 
-- No unrestricted unsolicited adult → minor messaging by default
-- Friend requirement and/or explicit minor opt-in gates for adult contact
-- Off-platform contact solicitation (Instagram/TikTok/Discord) more restricted for minors
-- Rate limits + priority reporting for grooming indicators
+## Serious incidents
 
-Final policy must be recorded in Decision Register before Phase 8 public messaging launch.
+Protect user → quarantine → critical incident → authorized T&S → lawful evidence → authority reporting when required.  
+No auto-send of unverified AI accusations.  
+CSAM → specialist path only.
 
-## Discovery & promotion
+## Testing
 
-- Age-targeted discovery protections
-- Showcase eligibility excludes minors by default (provisional)
-- Layout/profile public promotion respects privacy + age band
-
-## Reporting & incidents
-
-- Priority child-safety report category
-- Critical incident pathway for grooming/exploitation
-- Immediate protect + quarantine + restrict harmful actors
-- Preserve evidence lawfully
-- Escalate to competent authorities where legally required
-- Do **not** auto-send unverified AI accusations to authorities
-- Suspected CSAM: specialist detection/reporting — not general-purpose AI
-
-## Product prohibitions
-
-- No sexual content involving minors (zero tolerance)
-- No features that incentivise contacting strangers/minors for XP
-- No adult content communities
-- Safety, privacy, and reporting never locked behind levels or Pro Supporter
-
-## Testing requirements
-
-See [`TESTING_STRATEGY.md`](TESTING_STRATEGY.md) — minor default privacy, adult→minor DM gates, showcase exclusion, report priority.
+- Under-16 rejection  
+- Minor defaults on create  
+- Age-band transition 17→18  
+- DOB change cannot silently bypass  
+- Adult→minor DM gate when policy enabled  

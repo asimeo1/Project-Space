@@ -17,8 +17,10 @@
 **Done when:** Docs reviewed; stack recorded; no Phase 1 feature coding until owner ACK.
 
 ### Phase 1 — Foundation
-Monorepo apps wired, Postgres schema v1, Identity/Auth, RBAC, security events, basic admin shell, CI, staging.  
-**Done when:** Register/login/verify/reset works; staff MFA path; session revoke; migrations green in CI.
+See detailed plan: [`PHASE_1_IMPLEMENTATION_PLAN.md`](PHASE_1_IMPLEMENTATION_PLAN.md) (milestones **1A–1G**).  
+Includes: lockfile+CI first, opaque sessions, age eligibility, minor defaults, auth rate limits, deny-by-default RBAC, owner bootstrap CLI, admin shell, security logging.  
+**Done when:** All Phase 1 acceptance criteria in that plan pass; owner ACK.  
+**Paused** until Phase 0 revision-1 audit ACK.
 
 ### Phase 2 — Safety infrastructure
 Moderation engine, filter admin, content states, quarantine, reports, punishments, appeals, audit, anti-bot/rate limits.  

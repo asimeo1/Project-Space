@@ -6,25 +6,26 @@ Base path: `/v1`. JSON. OpenAPI generated from NestJS decorators; this doc track
 
 | Concern | Behaviour |
 |---|---|
-| Auth | Session cookie (+ CSRF for cookie writes) |
+| Auth | Opaque server session cookie (+ CSRF for cookie writes). See `AUTHENTICATION_ARCHITECTURE.md`. No browser refresh-token endpoints in Phase 1. |
 | Errors | Problem+JSON style `{ code, message, details? }` |
 | Idempotency | `Idempotency-Key` on critical writes |
-| Rate limits | `429` + `Retry-After` |
-| Enforcement | Muted/suspended/terminated → structured deny codes |
+| Rate limits | `429` + `Retry-After` (Phase 1: auth endpoints mandatory) |
+| Enforcement | Effective restrictions → structured deny codes |
 | Pagination | Cursor or page/limit; never unbounded lists |
-| Admin | `/v1/admin/*` + permission + audit |
+| Admin | `/v1/admin/*` + granular permission keys + audit; no public admin register |
 
 ## Phase 1 — Identity
 
-- `POST /auth/register`
-- `POST /auth/login`
-- `POST /auth/logout`
-- `POST /auth/verify-email`
-- `POST /auth/password/forgot`
-- `POST /auth/password/reset`
-- `GET /auth/sessions`
-- `DELETE /auth/sessions/:id`
-- `POST /auth/mfa/setup` / `verify` (staff mandatory)
+- `POST /v1/auth/register`
+- `POST /v1/auth/login`
+- `POST /v1/auth/logout`
+- `POST /v1/auth/verify-email`
+- `POST /v1/auth/password/forgot`
+- `POST /v1/auth/password/reset`
+- `GET /v1/auth/sessions`
+- `DELETE /v1/auth/sessions/:id`
+- `POST /v1/auth/mfa/setup` / `verify` / recovery redeem (staff mandatory)
+- Owner bootstrap: **CLI only** — not an HTTP public endpoint
 
 ## Phase 2 — Safety
 

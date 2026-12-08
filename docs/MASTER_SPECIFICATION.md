@@ -1,6 +1,11 @@
-# Master Specification — Retro Social Networking Platform
+# Master Specification — Retro Social Networking Platform (Curated Overview)
 
-This document is the curated product source of truth. Detailed department docs live alongside it in `docs/`. Unresolved items are tracked only in [`DECISION_REGISTER.md`](DECISION_REGISTER.md). Progress is tracked in [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md). Requirements mapping is in [`REQUIREMENTS_TRACEABILITY.md`](REQUIREMENTS_TRACEABILITY.md).
+**This is a curated high-level overview only.**  
+**Immutable verbatim requirements:** [`ORIGINAL_MASTER_SPECIFICATION.md`](ORIGINAL_MASTER_SPECIFICATION.md) (full original 58-section owner prompt).  
+**Stable requirement IDs:** [`REQUIREMENTS_CATALOGUE.md`](REQUIREMENTS_CATALOGUE.md).  
+Unresolved items: [`DECISION_REGISTER.md`](DECISION_REGISTER.md). Progress: [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md).  
+
+Do not treat this curated file as complete requirements preservation.
 
 ## 1. Product objective
 

@@ -1,5 +1,8 @@
 # Requirements Traceability Checklist
 
+**Prefer atomic IDs in [`REQUIREMENTS_CATALOGUE.md`](REQUIREMENTS_CATALOGUE.md).**  
+Immutable source: [`ORIGINAL_MASTER_SPECIFICATION.md`](ORIGINAL_MASTER_SPECIFICATION.md).  
+
 Map master-spec themes → modules → phases. Update status as work lands. `P` = planned, `I` = in progress, `D` = done, `B` = blocked on decision.
 
 | Spec area | Modules | Phase | Status | Doc |

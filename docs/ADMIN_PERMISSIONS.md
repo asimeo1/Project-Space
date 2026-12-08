@@ -1,55 +1,115 @@
 # Admin Permissions Model
 
-**Status:** Proposed matrix — refine in Decision Register before production staff invites.
+**Status:** Expanded after Phase 0 audit (P0-04). Final role bundles still refinable (`STAFF-MATRIX`).
 
-## Roles
+## Principles
 
-| Role | Purpose |
+1. **Deny by default** — missing permission ⇒ deny.
+2. Roles are **permission bundles**, never hardcoded `if (role === 'Owner')` bypasses in feature code (Owner still receives a full bundle explicitly).
+3. Higher organisational authority does **not** imply unrestricted private evidence browsing.
+4. Investigations are **case-based** with documented purpose — including for Owner/SuperAdmin.
+5. **Step-up authentication** (recent MFA) for consequential actions.
+6. Support **dual approval** hooks for exceptionally sensitive actions without blocking solo-owner ops (auto-approve when only one Owner exists; require second approver when configured).
+7. Tamper-evident **audit logging** for sensitive privileged operations.
+8. Immediate effect on **role/permission revocation** (sessions may require re-auth for admin).
+
+## Roles (bundles)
+
+Owner · SuperAdmin · Admin · TrustSafetyLead · Moderator · SupportAgent · BusinessAnalyst · ContentManager · OfficialCreator · User  
+
+Pro Supporter is an **entitlement**, not a staff role.
+
+## Granular permission keys
+
+| Key | Description |
 |---|---|
-| Owner | Full control including billing, staff, destructive config |
-| SuperAdmin | Near-full operational control |
-| Admin | Broad ops excluding some owner-only actions |
-| TrustSafetyLead | Incidents, evidence, investigations, filter activation, legal escalate |
-| Moderator | Reports, content removal, warns/mutes |
-| SupportAgent | Limited user lookup, appeals intake, session revoke with reason |
-| BusinessAnalyst | Aggregated analytics only |
-| ContentManager | Assets, SEO, landing copy, achievements — no message investigation |
-| OfficialCreator | Creator badge + campaign tools — no moderation/PII |
-| User | Standard member |
-| Pro Supporter | Entitlement only — **zero** staff power |
+| `users.lookup.basic` | Username/id/status/level |
+| `users.lookup.pii` | Email and sensitive profile fields |
+| `users.security.ip_history` | Raw IP history |
+| `users.security.device_history` | Device/session security signals |
+| `users.edit.limited` | Non-privileged profile corrections |
+| `users.sessions.revoke` | Revoke user sessions |
+| `users.password.require_reset` | Force reset |
+| `punishments.create.warning` | Warn |
+| `punishments.create.mute` | Mute |
+| `punishments.create.suspend` | Suspend |
+| `punishments.create.terminate` | Terminate |
+| `punishments.create.emergency` | Emergency restriction |
+| `punishments.reverse` | Reverse/lift |
+| `punishments.restore_account` | Restore terminated |
+| `reports.queue` | Handle reports |
+| `investigations.conversation` | Case-granted conversation access |
+| `evidence.view` | View evidence in case |
+| `evidence.export` | Export evidence (step-up + audit) |
+| `incidents.manage` | Critical incidents |
+| `filters.dry_run` | Test filters |
+| `filters.activate` | Activate/rollback filter versions |
+| `layouts.review` | Approve/reject layouts |
+| `content.remove` | Quarantine/remove content |
+| `staff.invite` | Invite staff |
+| `staff.roles.assign` | Assign roles |
+| `staff.permissions.delegate` | Delegate permissions ≤ own set |
+| `billing.read` | Billing analytics |
+| `billing.manage` | Billing operations |
+| `analytics.aggregated` | Aggregated business metrics |
+| `platform.config` | Platform settings |
+| `seo.manage` | SEO department |
+| `assets.manage` | Creative asset library admin |
+| `audit.read` | Read audit logs |
 
-## Capability matrix (summary)
+### Proposed role bundles (summary)
 
-| Capability | Owner | SuperAdmin | T&S Lead | Moderator | Support | Analyst | Content | Creator |
-|---|---|---|---|---|---|---|---|---|
-| View aggregated analytics | Y | Y | Y | limited | limited | Y | limited | N |
-| User PII lookup | Y | Y | Y | limited | limited | N | N | N |
-| Raw IP / device history | Y | Y | Y | N | N | N | N | N |
-| Apply mute/warn | Y | Y | Y | Y | N | N | N | N |
-| Suspend | Y | Y | Y | lead-approve | N | N | N | N |
-| Terminate | Y | Y | Y | N | N | N | N | N |
-| Conversation investigation | Y | Y | Y | case-assigned | N | N | N | N |
-| Evidence access | Y | Y | Y | N | N | N | N | N |
-| Filter rule activate | Y | Y | Y | dry-run only | N | N | N | N |
-| Layout approve/reject | Y | Y | Y | Y | N | N | Y | N |
-| Staff invite / roles | Y | Y | N | N | N | N | N | N |
-| Billing / Stripe | Y | Y | N | N | N | read | N | N |
-| Platform config | Y | Y | limited | N | N | N | limited | N |
-| MFA required | Y | Y | Y | Y | Y | Y | Y | Y* |
+| Role | Bundle highlights |
+|---|---|
+| Owner | Full explicit grant of all keys + dual-approval bypass when sole owner |
+| SuperAdmin | All except optional owner-only destructive org controls as configured |
+| TrustSafetyLead | reports, punishments (incl terminate), investigations, evidence view/export, filters activate, incidents |
+| Moderator | reports, content.remove, warn/mute; suspend only with lead policy; no IP export; no evidence export |
+| SupportAgent | users.lookup.basic (+ limited pii), appeals intake, sessions.revoke |
+| BusinessAnalyst | analytics.aggregated only |
+| ContentManager | layouts.review, assets, seo, landing copy — no investigations |
+| OfficialCreator | No moderation/PII permissions |
 
-\*Creator accounts that are also staff follow staff MFA. Pure creator: strong auth; MFA strongly recommended.
+## Hard prohibitions
 
-## Rules
+- Self-promotion to a higher role
+- Granting permissions the actor does not hold
+- Assigning Owner role without emergency/owner procedure
+- Removing/demoting the **last remaining Owner**
+- Unrestricted conversation browsing without `investigation_access_grants` row
+- Using revoked permissions (enforced every request)
 
-1. Consequential actions require confirmation + reason.
-2. Every privileged read/write writes `audit_logs`.
-3. Investigation access is purpose-limited and case-based — no casual inbox browsing.
-4. Sensitive incident alerts must not paste harmful content into email/push.
-5. Staff accounts created via invite — no shared permanent passwords.
-6. Community moderator ≠ platform moderator.
+## Case-based investigations
 
-## Admin departments (target)
+1. Open/link a moderation case or incident  
+2. Record purpose  
+3. Create time-boxed `investigation_access_grants`  
+4. Access only granted conversations/evidence  
+5. Every view/export writes `evidence_access_history`  
+6. Grant expiry or revoke ends access even for Owner  
 
-Overview, Users, Staff, Creators, Moderation, Reports, Critical Incidents, Punishments, Appeals, Conversation Investigations, Filtering, AI Moderation, Forums, Groups, Layouts, Assets, Posts, Achievements, Levels/XP, Leaderboards, Pro Supporters, Landing, Analytics, User Tracking/Security, SEO, Business, Billing, Notifications, Platform Config, Central Logs.
+## Step-up & dual approval
 
-Ship incrementally; never fake metrics.
+| Action | Step-up MFA | Dual approval when ≥2 owners/leads configured |
+|---|---|---|
+| Terminate | Yes | Recommended |
+| Evidence export | Yes | Recommended |
+| Filter activate (punitive) | Yes | Optional |
+| Role assign (Admin+) | Yes | Recommended |
+| Platform config destructive | Yes | Recommended |
+
+Solo-owner mode: dual approval skipped with audit note `sole_owner_auto_approve`.
+
+## Emergency administrator recovery
+
+- Documented offline recovery using break-glass credentials stored separately
+- Break-glass use: immediate alert + mandatory post-incident review
+- Cannot silently create public `/admin/register`
+
+## MFA
+
+Mandatory for every staff role before admin route access.
+
+## Audit
+
+Append-only `audit_logs` with hash-chaining or WORM storage target for sensitive classes (`evidence.*`, `punishments.*`, `staff.*`, `filters.activate`).

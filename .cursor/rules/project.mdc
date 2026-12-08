@@ -1,37 +1,32 @@
 ---
-description: Core project rules for the retro social networking platform
+description: Core project rules for Project Space retro social platform
 alwaysApply: true
 ---
 
 # Project rules
 
-This repository builds a production-grade 16+ retro social network (MySpace/SpaceHey-era ethos, not a clone; not Instagram/Discord/X).
+Internal codename: **Project Space**. Public product name/domain/branding remain unset — use `@retro-social/branding` / env only.
 
-## Source of truth
+## Requirements preservation
 
-- Read `docs/MASTER_SPECIFICATION.md` and linked docs before implementing features.
-- Track unset decisions only in `docs/DECISION_REGISTER.md` — never invent finals silently.
-- Update `docs/DEVELOPMENT_PROGRESS.md` and `docs/REQUIREMENTS_TRACEABILITY.md` when completing work.
-- Do not skip Phase 2 safety before public UGC, messaging, or communities.
+- Immutable source: `docs/ORIGINAL_MASTER_SPECIFICATION.md` (verbatim 58-section owner prompt).
+- Curated overview only: `docs/MASTER_SPECIFICATION.md` — never treat as complete.
+- Track work against `docs/REQUIREMENTS_CATALOGUE.md` IDs. Do not mark complete because a category exists.
+- Unresolved items only in `docs/DECISION_REGISTER.md` — never invent finals.
+- Update `docs/DEVELOPMENT_PROGRESS.md` when completing work.
 
 ## Stack
 
-- TypeScript + Node.js modular monolith: Next.js (`apps/web`), NestJS (`apps/api`), workers (`apps/worker`), sandbox (`apps/sandbox-renderer`).
-- PostgreSQL + Drizzle, Redis, S3-compatible storage, Cloudflare WAF, Stripe.
-- HTML/CSS are presentation only; security is server-side.
+- TypeScript + Node modular monolith: Next.js web, NestJS API, workers, separate sandbox renderer.
+- Opaque server-managed sessions (see `docs/AUTHENTICATION_ARCHITECTURE.md`).
+- Do not replace stack without Decision Register entry.
 
-## Branding
+## Safety order
 
-- Use `packages/branding` / `branding_config` only.
-- Do not hardcode placeholder platform names across the app.
-
-## Quality bar
-
-- No fake moderation, placeholder security buttons, or fabricated admin metrics presented as complete.
-- Every feature needs frontend, backend, authorization, validation, persistence, error handling, and tests before “done”.
-- Prefer small, phase-scoped PRs over generating the entire platform at once.
+- Phase 2 safety before public UGC/messaging/communities.
+- Phase 1 remains paused until owner ACK after audit revisions.
+- No fake moderation, placeholder security, or fabricated admin metrics.
 
 ## Design
 
-- Default chrome: clean early-2000s (blue nav, panels, tables). Creative expression lives on profiles.
-- Follow `docs/DESIGN_SYSTEM.md`. Reject busy Frutiger Aero / modern SaaS-with-retro-skin.
+- Clean early-2000s chrome; creative expression on profiles. Follow `docs/DESIGN_SYSTEM.md`.

@@ -1,37 +1,40 @@
 ---
-description: Security and enforcement rules — apply when touching auth, sessions, UGC, admin, uploads, or APIs
+description: Security rules for auth, sessions, UGC, admin, uploads, infrastructure
 globs:
-  - apps/api/**/*
-  - apps/worker/**/*
-  - apps/sandbox-renderer/**/*
-  - packages/moderation/**/*
-  - packages/db/**/*
+  - apps/**/*
+  - packages/**/*
+  - docker-compose.yml
+  - .env.example
 alwaysApply: false
 ---
 
 # Security rules
 
-## Never
+## Auth
 
-- Trust client-provided roles, XP, subscription status, or punishment state.
-- Store plaintext/reversible passwords; log passwords; show passwords in admin.
-- Render user HTML/CSS on a privileged origin with auth cookies.
-- Allow JS, event handlers, arbitrary iframes, or unsafe CSS imports in profiles/layouts.
-- Expose quarantine/unapproved media via public URLs.
-- Implement E2EE claims while performing server-side moderation.
-- Auto-ban entire households on shared IP alone.
-- Put secrets in frontend bundles.
+- Opaque server sessions only for browser (Phase 1) — see `docs/AUTHENTICATION_ARCHITECTURE.md`.
+- Argon2id; hash tokens at rest; never log passwords/raw tokens/MFA secrets.
+- CSRF on cookie-authenticated writes; session revoke on password change and suspend/terminate.
+- No public owner/admin registration; CLI bootstrap only.
+- Staff MFA mandatory; step-up for consequential admin actions.
 
-## Always
+## Enforcement & realtime
 
-- Enforce account status in backend guards (mute/suspend/terminate) on every relevant write.
-- Use Argon2id (or approved equivalent), HttpOnly Secure cookies, refresh rotation.
-- Require MFA for all staff roles.
-- Parse HTML/CSS with real parsers + allowlists (`parse5`, `csstree`) — not regex-only / AI-only.
-- Serve custom profiles from the sandbox origin with strict CSP.
-- Keep Report/Block/platform nav outside user CSS control; add tests.
-- Verify Stripe (and other) webhooks with signatures; idempotent processing.
-- Audit privileged admin reads/writes; purpose-limit conversation investigations.
-- Route suspected CSAM to specialist handling — not general-purpose AI.
+- Effective restrictions from overlapping punishments with precedence — reversing one must not clear others.
+- Authorize Socket.IO on connect, join, send, and reconnect; kick on revocation.
+
+## UGC
+
+- Sandbox on separate origin/domain; no auth cookies; iframe sandbox + strict CSP; allowlist parsers.
+- Report/Block/nav outside user CSS control.
+
+## Moderation
+
+- Fail-closed on provider/worker failure; AI advisory only; CSAM specialist path.
+
+## Infra
+
+- Local docker services bound to 127.0.0.1; reject `local_dev_only_*` in production.
+- Phase 1 includes auth rate limits; do not defer foundational security to Phase 12.
 
 See `docs/SECURITY_ARCHITECTURE.md`, `docs/CHILD_SAFETY.md`, `docs/TESTING_STRATEGY.md`.

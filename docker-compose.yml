@@ -1,32 +1,54 @@
-# Local dependencies for Phase 1+. Not required to read docs.
+# LOCAL DEVELOPMENT ONLY — never use these credentials in staging/production.
+# Services are bound to 127.0.0.1 to avoid LAN exposure.
+# Production networking: private VPC / no public DB/Redis/MinIO admin; see docs/ARCHITECTURE.md.
+
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.6-alpine
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     environment:
-      POSTGRES_USER: retrosocial
-      POSTGRES_PASSWORD: retrosocial
-      POSTGRES_DB: retrosocial
+      # LOCAL-ONLY credentials — forbidden in production (config validation must reject these)
+      POSTGRES_USER: retrosocial_dev
+      POSTGRES_PASSWORD: local_dev_only_change_me
+      POSTGRES_DB: retrosocial_dev
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retrosocial_dev -d retrosocial_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4.1-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--requirepass", "local_dev_only_redis"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "local_dev_only_redis", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   minio:
-    image: minio/minio:latest
+    # Pinned release tag — do not use :latest
+    image: minio/minio:RELEASE.2024-12-18T13-15-44Z
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: minio12345
+      # LOCAL-ONLY credentials — forbidden in production
+      MINIO_ROOT_USER: minio_local_dev
+      MINIO_ROOT_PASSWORD: local_dev_only_minio123
     volumes:
       - miniodata:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
 volumes:
   pgdata:

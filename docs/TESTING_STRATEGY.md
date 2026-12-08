@@ -70,3 +70,35 @@ A feature is not complete until relevant cases pass:
 ## Definition of done
 
 Code + tests + docs/traceability update + no known open critical safety bugs for that surface.
+
+## Phase 1 CI requirements (P0-12)
+
+CI must exist **before** substantial auth implementation completes (milestone 1A first):
+
+- Committed lockfile + frozen install  
+- Typecheck, lint  
+- Unit + integration tests  
+- Database migration tests  
+- Authorization tests  
+- Dependency vulnerability scanning  
+- Secret scanning  
+- Production build verification  
+
+### Additional Phase 1 acceptance tests
+
+- Invalid authentication attempts  
+- Expired sessions  
+- Revoked sessions  
+- Password reset token reuse rejected  
+- Email verification token reuse rejected  
+- CSRF protection on state-changing cookie auth  
+- Account enumeration resistance  
+- Unauthorized role assignment denied  
+- Staff MFA enforcement  
+- Owner bootstrap security (no public admin register)  
+- Under-16 registration rejection  
+- Protective minor account defaults  
+- Trusted proxy IP handling  
+- Sensitive information redaction from logs  
+
+Do not claim tests passed unless executed.

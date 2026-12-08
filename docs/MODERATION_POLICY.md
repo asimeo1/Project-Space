@@ -87,3 +87,39 @@ Configurable categories; reporter identity protected; anti-mass-report controls;
 ## Human review
 
 Required for uncertain cases and consequential permanent actions. Critical suspected content may quarantine before review completes.
+
+## Reliability & failure handling (P0-07)
+
+Mandatory moderation checks are **fail-closed**.
+
+| Failure | Behaviour |
+|---|---|
+| Primary image/text provider down/timeout | Content stays `pending` or `quarantined`; **not** published |
+| Secondary AI down when escalation criteria met | Hold for human review; do not auto-approve |
+| Worker crash mid-job | At-least-once redelivery; idempotent decision keys |
+| Duplicate job delivery | Idempotent upsert on `moderation_decisions.dedupe_key` |
+| Redis unavailable | Degrade writes that require queue: reject or pending; alert; do not silently skip checks |
+| Filter rule config error | Block activation; keep prior active version; dry-run required |
+| Previously approved content later prohibited | Quarantine, revoke URLs, recompute affected profiles/layouts, notify innocents |
+
+### Controls
+
+- Retry with exponential backoff + max attempts  
+- Dead-letter queues for exhausted jobs  
+- Circuit breakers per provider  
+- Explicit provider timeouts  
+- Moderation queue depth/age monitoring + alerts  
+- Decision + filter **rule version** stamped on each decision  
+- Human review fallback queues  
+- Emergency publication restrictions (platform config kill-switch)  
+- Documented recovery runbooks after outages  
+
+### Secondary AI
+
+Invoked for **defined escalation criteria** (uncertain primary result, user reports on missed content, critical categories needing context).  
+AI output is advisory structured JSON only. Deterministic Enforcement Service applies actions.  
+**Never** send suspected CSAM to general-purpose AI — specialist handling + lawful reporting dependencies.
+
+## Compromised approved assets
+
+Immediate unpublish from discovery; revoke assets; identify versions/profiles; quarantine; restore safe versions; notify; preserve evidence; no automatic punishment of innocent appliers.

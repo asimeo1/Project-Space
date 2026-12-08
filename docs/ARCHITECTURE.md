@@ -108,3 +108,61 @@ Stripe Billing → verified webhooks → idempotent `payment_events` → `entitl
 - Mandatory staff MFA
 - Tamper-evident audit for consequential admin actions
 - Secrets never in frontend bundles
+
+## Real-time authorization (P0-10)
+
+Socket.IO is a transport, not an authorization store.
+
+Authorization checks occur at:
+
+1. Connection authenticate (valid session; not revoked)  
+2. Room join (conversation membership / permission)  
+3. Every outbound send attempt  
+4. History fetch APIs  
+5. Reconnect (re-validate session + membership)  
+
+Immediate revocation / room kick when:
+
+- Suspension, termination, emergency restriction  
+- Session revoke  
+- Removed from conversation/group  
+- Block relationship changes affecting the conversation  
+- Relevant privacy or age-restriction changes  
+
+Clients with an old socket **must not** continue receiving privileged events after revocation — server leaves rooms and may force disconnect.  
+DB membership and message visibility remain authoritative. Use **transactional outbox** (`outbox_events`) for events that must commit with DB state (message create/delete, restriction updates).
+
+## Security implementation timing (P0-11)
+
+| Phase | Required protection |
+|---|---|
+| 1 | Auth rate limits; secure config validation; secrets; trusted proxy; security events; basic anti-abuse; monitoring skeleton |
+| 2 | Distributed social rate limits; moderation queues; abuse detection |
+| 3+ | Secure each new endpoint as introduced |
+| 12 | Production WAF tuning, DDoS validation, load tests — **not** first introduction of fundamentals |
+
+## Data protection & ops (cross-cutting)
+
+- Data minimisation; retention categories; legal holds; deletion/export lifecycle  
+- Privacy-conscious analytics (no private message bodies)  
+- Backup/restore, incident response, queue health, provider outage runbooks, deployment rollback  
+
+## Infrastructure cost model (estimates — verify before purchase)
+
+Assumptions: single primary region; managed Postgres; managed Redis; R2/S3; Cloudflare; transactional email; moderation/AI variable.
+
+| Component | Early (~1k DAU) | Growth (~10k DAU) | Notes |
+|---|---|---|---|
+| Compute (web+api+worker) | $40–120 | $200–800 | Verify host pricing |
+| PostgreSQL | $20–80 | $100–400 | HA increases cost |
+| Redis | $10–40 | $50–200 | |
+| Object storage + egress | $5–30 | $50–400 | Media heavy |
+| CDN/WAF | $0–20 | $20–200 | CF plans vary |
+| Transactional email | $0–20 | $20–150 | |
+| Moderation APIs | $20–200+ | $200–2k+ | Dominant variable |
+| AI moderation | $0–100+ | $100–1k+ | Escalation volume |
+| Age assurance | $0–TBD | TBD | Vendor unset |
+| Monitoring | $0–30 | $30–150 | |
+| Stripe fees | % of revenue | % of revenue | Not hosting |
+
+**Totals (order-of-magnitude, unverified):** early $150–400; growth $800–2.5k; scale much higher with moderation/media. Mark all figures as **requiring verification** — do not treat as quotes.

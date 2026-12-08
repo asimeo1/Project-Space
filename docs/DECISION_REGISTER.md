@@ -8,10 +8,10 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | BRAND-DOMAIN | Domain | Unset | — | | |
 | BRAND-LOGO | Logo / visual identity | Unset | — | | |
 | STACK-CORE | TS/Node Nest+Next monorepo | Accepted | NestJS + Next.js + PG + Redis | NestJS + Next.js + PG + Redis | Owner confirmed TypeScript/Node direction |
-| HOST-PROVIDER | Hosting | Unset | Fly.io or Render + CF | | |
+| HOST-PROVIDER | Hosting | Unset | — | | Choose before staging prod-like deploy |
 | PAY-PROVIDER | Payments | Accepted | Stripe Billing | Stripe Billing | |
 | PAY-PRICE | Subscription pricing | Unset | — | | |
-| EMAIL-PROVIDER | Transactional email | Proposed | Postmark | | Resend alternative |
+| EMAIL-PROVIDER | Transactional email | Proposed | Postmark | | Alternative vendors require Decision Register update |
 | STORAGE | Object storage | Proposed | Cloudflare R2 | | MinIO local |
 | CDN-WAF | Edge security | Accepted | Cloudflare | Cloudflare | |
 | XP-AMOUNTS | XP reward amounts | Unset | — | | Server config |
@@ -40,8 +40,17 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | INFRA-BUDGET | Infrastructure budget | Unset | See ARCHITECTURE cost bands | | |
 | SECURITY-HARDENING | Extra security emphasis | Accepted | Server-authoritative TS/Node; sandbox UGC; staff MFA; EnforcementGuard all writes | Accepted | Owner request 2026-12-09 |
 
+
+| AUTH-SESSION-MODEL | Browser session architecture | Accepted | Opaque server-managed sessions | Opaque server-managed sessions | No browser JWT/refresh in Phase 1 |
+| SANDBOX-DOMAIN | Sandbox on separate registrable domain | Proposed | Separate eTLD+1 from auth app | | P0-06 |
+| PUNISH-PRECEDENCE | Punishment precedence model | Accepted | Terminate>Suspend>Emergency>Mute>Warn>Normal | Accepted | Overlaps + independent reversal |
+| ADMIN-DENY-DEFAULT | Deny-by-default granular permissions | Accepted | Permission keys + bundles | Accepted | P0-04 |
+| MOD-FAIL-CLOSED | Mandatory moderation fail-closed | Accepted | Pending/quarantine on provider failure | Accepted | P0-07 |
+| CHILD-DEFAULTS-PROPOSED | Minor protective defaults table | Proposed | No showcase/index/unsolicited adult DM/etc. | | Not final law |
+
 ## Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created; STACK-CORE, PAY-PROVIDER, CDN-WAF, SECURITY-HARDENING accepted |
+| 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

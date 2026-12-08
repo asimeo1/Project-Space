@@ -33,15 +33,21 @@ A production-grade, independent retro social network: creative personal profiles
 
 ## Functional requirements (summary)
 
+### Landing (confirmed detail — see REQ-LAND-*)
+- Section order: header/nav → Top Pro Supporters → welcome → New Members → additional info → footer
+- Top Pro Supporters: exactly five eligible active subscribers; immediately under nav; level+XP ranking (not spend/duration); gold/silver/bronze for 1–3; View More → supporter leaderboard; never fabricate
+- New Members: exactly three when eligible pool allows; eligibility rules (verified, non-default avatar, bio, configured, approved, anti-bot, standing, consent); fair rotation; admin-configurable window; **no View More button**
+- Proposed default: adult-only showcases (Decision Register)
+
 ### Identity & accounts
 - Registration with DOB age gate (16+), email verification, terms acceptance
-- Login/logout, password reset, recovery, session/device management
-- Optional user 2FA; mandatory staff MFA
+- Login/logout, password reset, recovery, opaque server sessions/device management
+- Optional user 2FA; mandatory staff MFA; MFA recovery codes
 - Suspension, termination, restoration, appeals access
-- Secure deletion with retention policy
+- Secure deletion with retention policy; reinstatement restores eligible profile/friends/XP/layouts/entitlements
 
 ### Profiles
-- Core fields, interests, mood, quote, badges, guestbook, featured friends
+- Full core fields per original §7.1, interests, mood, quote, badges, guestbook, featured friends
 - Contact panel: friends, favorites, message, IM, share, invite, block, report
 - Privacy controls; no public email/IP/DOB/exact location
 - Social fields: Instagram, TikTok (validated), Discord handle only

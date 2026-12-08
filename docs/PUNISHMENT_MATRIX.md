@@ -1,60 +1,65 @@
-# Punishment Matrix
+# Punishment Matrix & Enforcement Consistency
 
-**Status:** PROVISIONAL — owner must approve durations and escalation thresholds before production enforcement goes live. Do not treat numbers below as final product decisions.
-
-See [`DECISION_REGISTER.md`](DECISION_REGISTER.md) items `PUNISH-*`.
+**Status:** Architecture expanded (P0-08). **Durations/escalation still Unresolved** (`PUNISH-DURATIONS`, `PUNISH-ESCALATION`).
 
 ## Punishment types
 
-| Type | Effect |
+Warning · Temporary mute · Extended mute · Emergency restriction · Temporary suspension · Permanent termination · Restoration / reversal
+
+## Mute behaviour
+
+Muted users cannot perform social writes (messages, posts, comments, forums, blogs, bulletins, profile publish, layouts, communities, invitations, etc.).  
+Retain read (where permitted), punishment info, safety controls, appeals.
+
+## Suspension / termination
+
+- Revoke sessions immediately; backend EnforcementGuard denies normal APIs  
+- Restricted appeals authentication surface only  
+- Termination = controlled state; retain data for appeal/retention — not instant wipe  
+
+## Effective restriction model (P0-08)
+
+**Authoritative source:** compute `effective_restrictions` from **all active punishment records** + user status, inside a transaction.
+
+Do **not** treat a single `users.status` flag as sufficient without reconciling active punishments.
+
+### Precedence (highest wins for account access class)
+
+1. Permanent termination  
+2. Temporary suspension  
+3. Emergency restriction (may also set **capability-specific** flags independent of mute)  
+4. Extended / temporary mute  
+5. Warning (no access class change)  
+6. Normal access  
+
+### Overlapping punishments
+
+- Multiple active rows allowed.  
+- Reversing punishment A **must not** clear punishment B.  
+- After any reverse/expire, **recompute** effective restrictions and user status.  
+- Example: mute + later suspension; reversing mute ⇒ still suspended.
+
+### Emergency restrictions
+
+May include independent capability bits (e.g. block messaging but allow appeals) stored on the punishment `capabilities` JSON — not only a single rank enum.
+
+## Enforcement operations
+
+| Requirement | Spec |
 |---|---|
-| Warning | Notice only; recorded |
-| Temporary mute | Block social writes; read + appeals retained |
-| Extended mute | Longer mute |
-| Emergency restriction | Immediate tight restrictions pending review |
-| Temporary suspension | No normal access; restricted appeals UI; sessions revoked |
-| Permanent termination | No normal access; controlled terminated state; retention for appeals |
-| Restoration / reversal | Lift with audit reason |
+| Apply | Idempotent by `(case_id, punishment_type, dedupe_key)` |
+| Reverse | Independent per punishment row; reason required |
+| Expire | Scheduler/worker reconciles `ends_at`; authoritative server time |
+| Concurrency | Row locks / transactional updates on user+punishments |
+| Sessions | Invalidate on suspend/terminate/emergency as configured |
+| Sockets | Emit `account:restriction` + disconnect writers |
+| Notify | Single consistent notice per apply/reverse (no contradictions) |
+| Audit | Full history immutable |
 
-## Mute blocks (all services)
+## Provisional escalation
 
-Cannot: DM/group messages, posts, comments, replies, forum topics/replies, blogs, bulletins, publish profile changes, submit layouts, create communities, send invitations, other restricted social writes.
+Durations **unset**. Do not hardcode finals. Config-driven matrix only.
 
-May: read permitted content; view punishment info; use safety controls; submit appeals.
+## Pro Supporters
 
-## Suspension
-
-- Revoke all sessions immediately
-- Backend EnforcementGuard denies normal APIs
-- Auto-restore when eligible expiry reached
-- Admins may lift/adjust with reason
-
-## Termination
-
-- Controlled state (not instant total wipe)
-- Preserve approved designs/data for appeal/retention window
-- Do not retain indefinitely without lawful purpose
-
-## Provisional escalation (REQUIRES OWNER APPROVAL)
-
-| Class | 1st | 2nd | 3rd+ |
-|---|---|---|---|
-| Moderate harassment | Warning or short mute | Longer mute | Extended mute / suspend |
-| Critical (non-exploit) | Long mute or suspend + quarantine | Suspend | Terminate possible |
-| Confirmed severe exploitation / doxx / extortion / CSAM-related | Immediate emergency restriction + incident + lawful reporting path | Terminate as policy directs | — |
-
-Exact hours/days: **unset**. Tracked in Decision Register.
-
-## Consistency requirements
-
-- Central source of truth for account status
-- Every write API checks Enforcement
-- Realtime propagation to sockets
-- Idempotent apply/reverse
-- Authoritative server timestamps
-- Duplicate moderation events must not double-punish
-- Pro Supporters: no immunity
-
-## Notifications
-
-Email + in-platform (+ restricted notice). Include type, policy category, reason, start/end, affected features, appeal availability, case reference. Never attach illegal imagery or raw sensitive evidence to email.
+Zero moderation immunity.

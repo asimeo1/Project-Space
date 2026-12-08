@@ -1,133 +1,138 @@
 # Database Schema
 
-PostgreSQL 16 + Drizzle ORM. UUIDv7 (or UUID) primary keys unless noted. Timestamps `timestamptz`. Soft-delete / tombstone where appeals/retention require it.
-
-Schema versioned via Drizzle migrations in `packages/db`.
+PostgreSQL 16 + Drizzle ORM. UUIDv7 (or UUID) PKs unless noted. `timestamptz`. Migrations in `packages/db`.
 
 ## Conventions
 
-- Money never stored as float
-- Passwords only as Argon2id hashes in `credentials`
-- Message bodies and evidence encrypted at application layer where required
-- Profile documents: versioned JSONB with `schemaVersion`
-- Enums as Postgres enums or checked text columns
-- Partial indexes for hot paths (active punishments, leaderboard XP)
+- Money: integer minor units — never float  
+- Passwords: Argon2id in `credentials` only  
+- Tokens at rest: **hashes only**  
+- Messages/evidence: app-layer encryption + KMS  
+- Profile docs: versioned JSONB + `schemaVersion`  
+- `date_of_birth` and `age_band` reconciled by server jobs — check constraints + app invariants  
+- Every module implementation must declare FKs, uniques, checks, indexes, deletion behaviour, transactions  
 
-## Identity & security
+## Phase tagging
+
+| Tag | Meaning |
+|---|---|
+| **P1** | Implement in Phase 1 |
+| **P2+** | Designed now; implement with safety/social phases |
+
+---
+
+## Identity & security (**P1**)
 
 ### users
-`id`, `username` (unique, citext), `display_name`, `date_of_birth`, `age_band` (`adult`|`minor_16_17`), `status` (`pending_verification`|`active`|`restricted`|`suspended`|`terminated`|`deleted`), `email_verified_at`, `created_at`, `updated_at`, `deleted_at`
+`id`, `username` (unique citext), `display_name`, `date_of_birth`, `age_eligibility`, `age_band`, `status`, `email_verified_at`, `created_at`, `updated_at`, `deleted_at`  
+**Invariant:** `age_band` must match server calculation from DOB unless `manual_age_lock` review flag set.
 
-### user_emails
+### age_assurance_records (**P1**)
+`id`, `user_id`, `status`, `confidence`, `provider`, `evidence_meta`, `created_at`, `updated_at`
+
+### user_emails (**P1**)
 `id`, `user_id`, `email` (unique citext), `is_primary`, `verified_at`
 
-### credentials
+### credentials (**P1**)
 `user_id` PK, `password_hash`, `password_changed_at`, `failed_login_count`, `locked_until`
 
-### sessions
-`id`, `user_id`, `refresh_token_hash`, `expires_at`, `revoked_at`, `created_at`, `last_seen_at`, `ip`, `user_agent`
+### sessions (**P1**) — opaque server sessions (no browser refresh tokens)
+`id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `absolute_expires_at`, `last_seen_at`, `revoked_at`, `revoked_reason`, `ip`, `user_agent`
 
-### device_sessions
+### device_sessions (**P1**)
 `id`, `user_id`, `device_token_hash`, `label`, `last_seen_at`, `revoked_at`
 
-### mfa_factors
-`id`, `user_id`, `type` (`totp`), `secret_encrypted`, `verified_at`, `required` (staff always true)
+### email_verification_tokens (**P1**)
+`id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`
 
-### security_events
-`id`, `user_id` nullable, `session_id` nullable, `type`, `ip`, `country_approx`, `request_id`, `outcome`, `meta` jsonb, `created_at`
+### password_reset_tokens (**P1**)
+`id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`
 
-### roles / permissions / role_permissions / user_roles
-RBAC tables. Staff invites: `staff_invites` (`email`, `role`, `token_hash`, `expires_at`, `accepted_at`)
+### mfa_factors (**P1**)
+`id`, `user_id`, `type`, `secret_encrypted`, `verified_at`, `required`
 
-## Profiles & social graph
+### mfa_recovery_codes (**P1**)
+`id`, `user_id`, `code_hash`, `used_at`, `created_at`
 
-### profiles
-`user_id` PK, `bio`, `mood`, `quote`, `interests` jsonb, `avatar_asset_id`, `banner_asset_id`, `view_count` (if enabled), `showcase_opt_in`, `created_at`, `updated_at`
+### legal_consent_records (**P1**)
+`id`, `user_id`, `policy_type`, `policy_version`, `accepted_at`, `ip`, `session_id`
 
-### privacy_settings
-`user_id` PK, flags for online status, last online, messaging, friend requests, search indexing, social handle visibility, etc. Minors get protective defaults at insert.
+### security_events (**P1**)
+`id`, `user_id`, `session_id`, `type`, `ip`, `country_approx`, `request_id`, `outcome`, `meta`, `created_at`
 
-### profile_documents / profile_versions
-Document head + immutable versions: `id`, `user_id`, `version`, `state` (`draft`|`pending`|`approved`|`published`|`quarantined`|`rejected`), `document` jsonb, `html_sanitized`, `css_sanitized`, `moderation_case_id`, `created_at`
+### roles / permissions / role_permissions / user_roles (**P1**)
+Permission-key based RBAC.
 
-### friend_requests / friendships / blocks / favorites / featured_friends
-Standard social graph with unique pair constraints and rate-limit support via security_events / Redis.
+### role_assignment_history (**P1**)
+`id`, `actor_id`, `subject_id`, `role`, `action` (grant/revoke), `reason`, `created_at`
 
-## Content
+### staff_invites (**P1**)
+`email`, `role`, `token_hash`, `expires_at`, `accepted_at`, `invited_by`
 
-`posts`, `comments`, `reactions`, `hashtags`, `post_hashtags`, `blogs`, `bulletins` — each with `visibility`, `content_state`, `author_id`, moderation FKs.
+### branding_config / platform_settings / audit_logs (**P1**)
 
-## Forums
+### privacy_settings (**P1** stub; expand P3)
+Includes minor protective defaults: indexing, showcase, social handle visibility, messaging gates flags.
 
-`forum_categories` (configurable, admin-managed), `forum_topics`, `forum_replies`, `forum_subscriptions`, `forum_signatures` — edit history tables where required; quote references must support redaction.
+---
 
-## Communities
+## Profiles & social (**P3+**)
 
-`communities`, `community_members`, `community_roles`, `community_invitations`, `community_posts` — platform punishments override community roles.
+`profiles`, `profile_documents`, `profile_versions`, **`profile_publications`** (pointer: `user_id` → `approved_version_id` currently public), `friend_requests`, `friendships`, `blocks`, `favorites`, `featured_friends`, **`social_handles`** (validated Instagram/TikTok URLs; Discord handle; moderation state)
 
-## Messaging
+---
 
-`conversations` (`type` dm|group), `conversation_members`, `messages` (ciphertext/body + `moderation_state`), `message_attachments` (quarantine refs).
+## Content / forums / communities / messaging (**P6–P8**)
 
-## Creative
+As previously listed, plus membership authoritative tables for realtime authz.
 
-`creative_assets`, `asset_collections` (`free`|`supporter_exclusive`), `layouts`, `layout_versions`, `layout_submissions`, `layout_applications`
+---
 
-## Progression & billing
+## Creative (**P5**)
 
-### xp_events
-`id`, `user_id`, `event_key` (unique idempotency), `amount`, `source`, `created_at` — clients cannot insert freely; service only.
+`creative_assets`, `asset_collections`, `layouts`, `layout_versions`, `layout_submissions`, `layout_applications`
 
-### user_progression
-`user_id`, `total_xp`, `level`, `rank_key`, `updated_at`
+---
 
-### achievements / user_achievements
-Configurable definitions + unlocks.
+## Progression & billing (**P9–P10**)
 
-### subscriptions / entitlements / payment_events
-Stripe IDs, status, period end, entitlement keys (`pro_supporter`), webhook idempotency keys.
+`xp_events`, `user_progression`, `achievements`, `user_achievements`, `subscriptions`, `entitlements`, `payment_events`
 
-## Safety
+---
 
-### filter_rules / filter_rule_versions
-Versioned patterns, severity, enforcement recommendation, enabled flag, audit.
+## Safety (**P2+**)
 
-### reports / moderation_cases / moderation_decisions
-Central queue entities.
+`filter_rules`, `filter_rule_versions`, **`moderation_policy_versions`**, `moderation_cases`, `moderation_decisions` (incl `dedupe_key`, `rule_version_id`), `reports`, `punishments` (overlapping allowed; `capabilities` jsonb; `active`), `appeals`, `critical_incidents`, `evidence_references`, **`investigation_access_grants`**, **`evidence_access_history`**, **`legal_holds`**, content state indexes
 
-### punishments
-`id`, `user_id`, `type`, `reason_category`, `starts_at`, `ends_at`, `active`, `applied_by`, `case_id`, `reversed_at`, `meta`
+---
 
-### appeals / critical_incidents / evidence_references
-Appeals link to punishments/cases. Incidents distinct from ordinary reports. Evidence: restricted storage pointers, not public media URLs.
+## Privacy & reliability cross-cutting
 
-### content_states (optional central index)
-Polymorphic content reference + state for fast quarantine propagation.
+| Entity | Phase | Purpose |
+|---|---|---|
+| `data_deletion_requests` | P1 stub / P12 | Account deletion lifecycle |
+| `data_export_requests` | P12 | Privacy export |
+| `outbox_events` | P1/P2 | Transactional outbox for reliable realtime/domain events |
+| `legal_holds` | P2 | Block inappropriate evidence deletion |
 
-## Platform
+---
 
-`notifications`, `audit_logs` (append-oriented), `platform_settings`, `branding_config`, `seo_settings`
+## Punishments vs user.status
 
-### branding_config
-Single-row or keyed config: `display_name`, `slogan`, `logo_url`, `favicon_url`, `support_email` — consumed by web/api; never sprinkle literals.
+- `punishments` rows are source facts.  
+- `users.status` is a **cached projection** of effective restrictions, updated transactionally with punishment apply/reverse/expire (see `PUNISHMENT_MATRIX.md`).  
 
-## Indexing priorities
+## Indexing priorities (initial)
 
-- `users(username)`, `users(status)`
-- `sessions(user_id)` where revoked_at is null
-- `punishments(user_id)` where active
-- `user_progression(level desc, total_xp desc)` for leaderboards
-- `subscriptions(status, current_period_end)`
-- `reports(status, created_at)`
-- `messages(conversation_id, created_at)`
+- `users(username)`, `users(status)`, `sessions(user_id)` where revoked null  
+- `punishments(user_id)` where active  
+- token tables by `token_hash`  
+- `outbox_events(created_at)` where unpublished  
 
-## Deletion & retention
+## Encryption / KMS
 
-- User delete → scheduled anonymisation job respecting legal holds
-- Terminated accounts retained for appeal window (Decision Register)
-- Evidence retention separate policy
-- Audit logs longer retention; immutable for staff
+Document key IDs for: MFA secrets, message bodies, evidence blobs. Rotate-capable. App never logs plaintext.
 
-## Migration policy
+## Deletion behaviour
 
-All changes via migrations. No silent production schema edits. Migration tests required in CI from Phase 1.
+User delete → scheduled anonymisation respecting legal holds. Audit logs longer retention. Evidence separate policy.

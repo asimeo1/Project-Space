@@ -96,3 +96,50 @@ Apply layout → backup current → copy into editor → preserve identity/frien
 - Lossless for supported components
 - Custom code islands round-trip as opaque safe markup
 - Never string-replace HTML as source of truth
+
+## Sandbox trust boundary (P0-06)
+
+A separate application folder is **not** sufficient isolation. Security is enforced by **origin, cookies, CSP, iframe flags, and credential-free content delivery**.
+
+### Deployment target
+
+- Production: host sandbox on a **separate registrable domain** (e.g. `profile-assets.example.net`) — not merely a sibling subdomain that shares the site’s cookie parent if that would expose auth cookies.
+- Local: distinct origin (`SANDBOX_ORIGIN`) with no auth cookies set for that host.
+
+### Browser controls
+
+| Control | Requirement |
+|---|---|
+| Cookies | No authentication cookies on sandbox domain |
+| iframe | `sandbox` attributes: no scripts, no forms, no top-nav, no pointer-lock as applicable; allow only needed flags |
+| CSP | Default deny; no `script-src` execution; restrict `connect-src`/`img-src`/`font-src`/`style-src` to approved asset CDN |
+| Network | No arbitrary user-driven fetches; no tracking pixels |
+| APIs | Sandbox cannot call privileged API; no DB credentials in renderer |
+| Content feed | Renderer receives **pre-approved sanitized HTML/CSS** via signed short-lived URLs or server-side inject of static files — not a privileged DB session |
+
+### Allowlists & budgets
+
+- HTML element/attribute allowlists (`parse5`)  
+- CSS property allowlists (`csstree`); block imports, expression, behavior, etc.  
+- Document size, nesting depth, animation, selector complexity budgets  
+- Approved asset hosts only  
+
+### Anti-phishing / anti-impersonation
+
+- Block fake login forms and credential fields  
+- Official badges only from trusted platform components outside UGC  
+- Platform nav, Report, Block, account controls **outside** the iframe  
+
+### Supported styling of protected sections
+
+Protected sections may expose a limited style API (colors/borders within bounds) applied by the **platform**, not by unconstrained absolute positioning over chrome.
+
+### Admin previews
+
+Admin dashboard previews use the **same or stricter** sandbox isolation — never `dangerouslySetInnerHTML` in the privileged origin.
+
+### Security tests (Phase 4)
+
+Script execution attempts, cookie theft, overlay of Report/Block, exfil via CSS/attr, nested iframe breakout, CSP bypass, large CSS DoS, phishing form injection, badge impersonation.
+
+**Do not implement full Profile Studio during Phase 0 corrections.**

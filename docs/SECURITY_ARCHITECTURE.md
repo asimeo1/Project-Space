@@ -73,3 +73,17 @@ Environment / secret manager only. Never in frontend. Rotate-capable.
 ## Incident response
 
 Runbooks for account compromise, UGC escape, data breach, CSAM, DDoS. Backup restore tested before launch.
+
+## Authentication model pointer (P0-02)
+
+Canonical session design: **opaque server-managed sessions** — see [`AUTHENTICATION_ARCHITECTURE.md`](AUTHENTICATION_ARCHITECTURE.md).  
+Browser clients do not use JWT access/refresh pairs in Phase 1.
+
+## Sandbox pointer (P0-06)
+
+See Profile Customisation sandbox trust boundary. Prefer separate registrable domain; no auth cookies; iframe sandbox + CSP; credential-free content delivery.
+
+## Local vs production config (P0-03)
+
+`docker-compose.yml` binds datastores to `127.0.0.1` with local-only credentials.  
+Production config validation **must reject** `local_dev_only_*` secrets and public DB/Redis exposure.
