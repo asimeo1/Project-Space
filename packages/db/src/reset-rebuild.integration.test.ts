@@ -53,13 +53,13 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       );
       expect(publicTablesRes.rows[0]?.n).toBe(0);
 
-      // Drizzle migration metadata is consistent (0000, 0001, 0002, and 0003 applied)
+      // Drizzle migration metadata is consistent (0000, 0001, 0002, 0003, and 0004 applied)
       const migRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migRes.rows[0]?.n).toBe(4);
+      expect(migRes.rows[0]?.n).toBe(6);
 
-      // Key constraints and indexes remain present (including Revision 2 REV1-01/REV1-05 checks)
+      // Key constraints and indexes remain present (including Revision 2 REV1-01/REV1-05 and 0004 session checks)
       const chkRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_constraint WHERE conname IN (
           'user_age_state_consistency_chk',
@@ -67,16 +67,20 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
           'user_age_state_verified_assurance_fk',
           'account_tokens_email_binding_chk',
           'sessions_expiry_order_chk',
+          'sessions_scope_chk',
+          'sessions_reauth_chk',
+          'sessions_device_summary_chk',
+          'sessions_country_approx_chk',
           'outbox_events_lifecycle_chk',
           'audit_logs_source_context_chk'
         )`,
       );
-      expect(chkRes.rows[0]?.n).toBe(7);
+      expect(chkRes.rows[0]?.n).toBe(11);
 
       const idxRes = await afterHandle.pool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'user_emails_one_primary_per_user_uidx'`,
+        `SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname = 'app' AND indexname IN ('user_emails_one_primary_per_user_uidx', 'sessions_user_active_created_idx')`,
       );
-      expect(idxRes.rows[0]?.n).toBe(1);
+      expect(idxRes.rows[0]?.n).toBe(2);
 
       // PUBLIC no longer has CREATE privilege on schema public or schema app
       const publicPriv = await afterHandle.pool.query<{

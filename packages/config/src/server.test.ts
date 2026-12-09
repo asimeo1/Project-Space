@@ -7,6 +7,7 @@ const localEnv = {
     "postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev",
   REDIS_URL: "redis://:local_dev_only_redis@127.0.0.1:6379",
   SESSION_SECRET: "local_dev_only_but_long_enough_secret_value_32",
+  RATE_LIMIT_KEY_SECRET: "local_dev_only_distinct_rate_limit_hmac_key_32",
   PUBLIC_ORIGIN: "http://app.project-space.local:3000",
   SANDBOX_ORIGIN: "http://sandbox.project-space.local:3005",
   S3_ENDPOINT: "http://127.0.0.1:9090",
@@ -98,6 +99,7 @@ describe("loadServerConfig", () => {
       ...localEnv,
       APP_ENV: "production",
       SESSION_SECRET: "a".repeat(48),
+      RATE_LIMIT_KEY_SECRET: "b".repeat(48),
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",
@@ -129,6 +131,22 @@ describe("loadServerConfig", () => {
         `Should reject ${badDbUrl}`,
       ).toThrow(/sslmode=verify-full/i);
     }
+
+    // Reject admin/migrator roles in production runtime DATABASE_URL
+    expect(() =>
+      loadServerConfig({
+        ...validProdEnv,
+        DATABASE_URL:
+          "postgresql://postgres.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+      }),
+    ).toThrow(/least-privilege runtime role/i);
+    expect(() =>
+      loadServerConfig({
+        ...validProdEnv,
+        DATABASE_URL:
+          "postgresql://retro_migrator.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+      }),
+    ).toThrow(/least-privilege runtime role/i);
   });
 
   it("rejects malformed PUBLIC_ORIGIN or SANDBOX_ORIGIN under Zod v4 validation", () => {
@@ -136,6 +154,121 @@ describe("loadServerConfig", () => {
       loadServerConfig({
         ...localEnv,
         PUBLIC_ORIGIN: "not-a-valid-url",
+      }),
+    ).toThrow();
+  });
+
+  it("rejects local/test anti-bot, email, and age-assurance adapters in staging and production", () => {
+    const validProdEnv = {
+      ...localEnv,
+      APP_ENV: "production",
+      SESSION_SECRET: "a".repeat(48),
+      RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+      COOKIE_SECURE: "true",
+      PUBLIC_ORIGIN: "https://www.example.com",
+      SANDBOX_ORIGIN: "https://sandbox.example.net",
+      CORS_ORIGINS: "https://www.example.com",
+      DATABASE_URL:
+        "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+      REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+      S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
+      S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
+    };
+
+    expect(() => loadServerConfig({ ...validProdEnv, ANTIBOT_PROVIDER: "local_test" })).toThrow(
+      /ANTIBOT_PROVIDER=local_test/i,
+    );
+
+    expect(() =>
+      loadServerConfig({ ...validProdEnv, AGE_ASSURANCE_PROVIDER: "local_test_stub" }),
+    ).toThrow(/AGE_ASSURANCE_PROVIDER=local_test_stub/i);
+
+    expect(() => loadServerConfig({ ...validProdEnv, EMAIL_PROVIDER: "local_mailpit" })).toThrow(
+      /EMAIL_PROVIDER=local_mailpit/i,
+    );
+
+    expect(() => loadServerConfig({ ...validProdEnv, COOKIE_SAMESITE: "none" })).toThrow(
+      /SameSite=None/i,
+    );
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        ANTIBOT_PROVIDER: "local_test",
+      }),
+    ).toThrow(/Unsafe staging configuration/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        PUBLIC_REGISTRATION_ENABLED: "true",
+      }),
+    ).toThrow(/PUBLIC_REGISTRATION_ENABLED/i);
+  });
+
+  it("requires a dedicated RATE_LIMIT_KEY_SECRET distinct from SESSION_SECRET and rejects placeholders in staging/prod without leaking", () => {
+    // Reusing SESSION_SECRET is rejected even locally
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        RATE_LIMIT_KEY_SECRET: localEnv.SESSION_SECRET,
+      }),
+    ).toThrow(/distinct from SESSION_SECRET/i);
+
+    // Missing or short RATE_LIMIT_KEY_SECRET rejected
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        RATE_LIMIT_KEY_SECRET: "too-short",
+      }),
+    ).toThrow();
+
+    // Placeholder RATE_LIMIT_KEY_SECRET rejected in staging without leaking the secret value
+    const badSecret = "change-me-rate-limit-placeholder-secret-32chars";
+    try {
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: badSecret,
+      });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigValidationError);
+      expect(String(err)).not.toContain(badSecret);
+      expect(String(err)).toMatch(/RATE_LIMIT_KEY_SECRET/i);
+    }
+  });
+
+  it("enforces 15-char password minimum, Argon2id verification bounds, and session TTL ordering", () => {
+    const defaults = loadServerConfig(localEnv);
+    expect(defaults.auth.argon2.minPasswordLength).toBe(15);
+    expect(defaults.auth.argon2.maxVerifyMemoryKiB).toBe(131_072);
+    expect(defaults.auth.argon2.maxVerifyTimeCost).toBe(6);
+    expect(defaults.auth.argon2.maxVerifyParallelism).toBe(4);
+    expect(defaults.auth.argon2.maxQueueWaitMs).toBe(5_000);
+    expect(defaults.trustCloudflareHeaders).toBe(false);
+
+    expect(() => loadServerConfig({ ...localEnv, AUTH_MIN_PASSWORD_LENGTH: "12" })).toThrow();
+    expect(() => loadServerConfig({ ...localEnv, ARGON2_MEMORY_KIB: "4096" })).toThrow();
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        ARGON2_MEMORY_KIB: "65536",
+        ARGON2_MAX_VERIFY_MEMORY_KIB: "32768",
+      }),
+    ).toThrow(/maxVerifyMemoryKiB/i);
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        SESSION_IDLE_TTL_SECONDS: "86400",
+        SESSION_ABSOLUTE_TTL_SECONDS: "3600",
       }),
     ).toThrow();
   });

@@ -52,6 +52,7 @@ jobs:
           DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
           REDIS_URL: redis://:local_dev_only_redis@127.0.0.1:6379
           SESSION_SECRET: local_dev_only_but_long_enough_secret_value_32
+          RATE_LIMIT_KEY_SECRET: local_dev_only_distinct_rate_limit_hmac_key_32
           PUBLIC_ORIGIN: http://app.project-space.local:3000
           SANDBOX_ORIGIN: http://sandbox.project-space.local:3005
           S3_ENDPOINT: http://127.0.0.1:9090
@@ -146,3 +147,112 @@ jobs:
         run: |
           pnpm db:migrate
           pnpm test:db:integration
+
+  api-auth-integration:
+    name: API & Worker Auth Integration (${{ matrix.pg_label }} + Redis 7.4 + Mailpit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg_label: PostgreSQL 16.6
+            postgres_image: postgres:16.6-alpine
+          - pg_label: PostgreSQL 17.12
+            postgres_image: postgres:17.12-alpine
+
+    services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_USER: retrosocial_ci
+          POSTGRES_PASSWORD: local_ci_only_change_me
+          POSTGRES_DB: retrosocial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U retrosocial_ci -d retrosocial_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.4.1-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.22
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: "1"
+          MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+          MP_MAX_MESSAGES: "500"
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8025/api/v1/info >/dev/null 2>&1 || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      CI_BOOTSTRAP_DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
+      TEST_DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
+      DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
+      REDIS_URL: redis://127.0.0.1:6379
+      MAILPIT_SMTP_HOST: 127.0.0.1
+      MAILPIT_SMTP_PORT: "1025"
+      MAILPIT_API_URL: http://127.0.0.1:8025
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+
+      - name: Install dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Bootstrap dedicated non-superuser test role in disposable CI Postgres
+        run: |
+          node -e '
+            const { Client } = require("./packages/db/node_modules/pg");
+            (async () => {
+              const client = new Client({ connectionString: process.env.CI_BOOTSTRAP_DATABASE_URL });
+              await client.connect();
+              const ver = await client.query("SELECT version()");
+              console.log("Target PostgreSQL:", ver.rows[0].version);
+              await client.query(`
+                DO $$
+                BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '\''retrosocial_test'\'') THEN
+                    CREATE ROLE retrosocial_test LOGIN CREATEROLE NOSUPERUSER NOCREATEDB PASSWORD '\''local_test_only_change_me'\'';
+                  END IF;
+                END $$;
+              `);
+              await client.query(`ALTER DATABASE retrosocial_test OWNER TO retrosocial_test`);
+              await client.query(`ALTER SCHEMA public OWNER TO retrosocial_test`);
+              await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
+              await client.end();
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
+      - name: Run real PostgreSQL + Mailpit worker outbox integration tests
+        run: pnpm test:worker:integration
+
+      - name: Run real PostgreSQL + Redis + Mailpit + HTTP API authentication integration tests
+        run: pnpm test:api:integration

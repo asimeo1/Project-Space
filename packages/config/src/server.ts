@@ -24,33 +24,130 @@ const PLACEHOLDER_SECRETS = [
   "local_dev_only",
 ];
 
-export const serverConfigSchema = z.object({
-  public: z.custom<PublicConfig>(),
-  databaseUrl: z.string().min(1),
-  redisUrl: z.string().min(1),
-  sessionSecret: z.string().min(32),
-  cookieSecure: z.boolean(),
-  cookieSameSite: z.enum(["lax", "strict", "none"]),
-  trustedProxyHops: z.number().int().min(0).max(5),
-  corsOrigins: z.array(z.string()),
-  s3: z.object({
-    endpoint: z.string().min(1),
-    region: z.string().min(1),
-    accessKeyId: z.string().min(1),
-    secretAccessKey: z.string().min(1),
-    bucketApproved: z.string().min(1),
-    bucketQuarantine: z.string().min(1),
-    forcePathStyle: z.boolean(),
-  }),
-  rateLimits: z.object({
-    registerPerIpHour: z.number().int().positive(),
-    loginPerIpHour: z.number().int().positive(),
-    passwordResetPerIpHour: z.number().int().positive(),
-    emailVerifyPerIpHour: z.number().int().positive(),
-  }),
-  logLevel: z.enum(["debug", "info", "warn", "error"]),
-  publicRegistrationEnabled: z.boolean(),
-});
+export const authConfigSchema = z
+  .object({
+    argon2: z
+      .object({
+        /** Memory cost in KiB (OWASP minimum 19456 KiB; proposed default 65536 KiB = 64 MiB). */
+        memoryKiB: z.number().int().min(19_456).max(262_144),
+        timeCost: z.number().int().min(2).max(10),
+        parallelism: z.number().int().min(1).max(4),
+        /** Bounded concurrency cap to prevent Argon2id computational/memory DoS. */
+        maxConcurrency: z.number().int().min(1).max(32),
+        /** Maximum time (ms) a queued password-hash request waits before failing with overload. */
+        maxQueueWaitMs: z.number().int().min(100).max(30_000),
+        /** Explicit upper resource bounds accepted when verifying stored PHC hashes. */
+        maxVerifyMemoryKiB: z.number().int().min(19_456).max(262_144),
+        maxVerifyTimeCost: z.number().int().min(2).max(10),
+        maxVerifyParallelism: z.number().int().min(1).max(4),
+        /** Proposed default: 15 Unicode codepoints for new password-only credentials. */
+        minPasswordLength: z.number().int().min(15).max(64),
+        maxPasswordLength: z.number().int().min(64).max(256),
+        maxPasswordBytes: z.number().int().min(128).max(4096),
+      })
+      .refine((a) => a.maxPasswordLength >= a.minPasswordLength, {
+        message: "maxPasswordLength must be >= minPasswordLength",
+      })
+      .refine((a) => a.maxVerifyMemoryKiB >= a.memoryKiB, {
+        message: "maxVerifyMemoryKiB must be >= memoryKiB",
+      })
+      .refine((a) => a.maxVerifyTimeCost >= a.timeCost, {
+        message: "maxVerifyTimeCost must be >= timeCost",
+      })
+      .refine((a) => a.maxVerifyParallelism >= a.parallelism, {
+        message: "maxVerifyParallelism must be >= parallelism",
+      }),
+    sessions: z
+      .object({
+        idleTtlSeconds: z.number().int().min(300).max(2_592_000),
+        absoluteTtlSeconds: z.number().int().min(900).max(7_776_000),
+        restrictedIdleTtlSeconds: z.number().int().min(300).max(86_400),
+        restrictedAbsoluteTtlSeconds: z.number().int().min(900).max(604_800),
+        stepUpWindowSeconds: z.number().int().min(60).max(3_600),
+        lastSeenUpdateThrottleSeconds: z.number().int().min(30).max(3_600),
+      })
+      .refine((s) => s.absoluteTtlSeconds >= s.idleTtlSeconds, {
+        message: "absoluteTtlSeconds must be >= idleTtlSeconds",
+      })
+      .refine((s) => s.restrictedAbsoluteTtlSeconds >= s.restrictedIdleTtlSeconds, {
+        message: "restrictedAbsoluteTtlSeconds must be >= restrictedIdleTtlSeconds",
+      }),
+    tokens: z.object({
+      emailVerifyTtlSeconds: z.number().int().min(300).max(172_800),
+      passwordResetTtlSeconds: z.number().int().min(300).max(7_200),
+      emailChangeTtlSeconds: z.number().int().min(300).max(7_200),
+    }),
+    antiBot: z.object({
+      provider: z.enum(["unconfigured", "local_test", "turnstile"]),
+      siteKey: z.string(),
+      secretKey: z.string(),
+      expectedHostname: z.string(),
+    }),
+    email: z.object({
+      provider: z.enum(["unconfigured", "in_memory_test", "local_mailpit", "postmark"]),
+      fromAddress: z.string().min(3),
+      smtpHost: z.string(),
+      smtpPort: z.number().int().min(1).max(65_535),
+      mailpitApiUrl: z.string(),
+    }),
+    breachedPassword: z.object({
+      mode: z.enum(["disabled_local", "hibp_k_anonymity"]),
+    }),
+    ageAssurance: z.object({
+      provider: z.enum(["dob_only_unverified", "local_test_stub"]),
+    }),
+  })
+  .strict();
+
+export type AuthConfig = z.infer<typeof authConfigSchema>;
+
+export const serverConfigSchema = z
+  .object({
+    public: z.custom<PublicConfig>(),
+    databaseUrl: z.string().min(1),
+    databaseSslCa: z.string().optional(),
+    databaseSslCaPath: z.string().optional(),
+    redisUrl: z.string().min(1),
+    sessionSecret: z.string().min(32),
+    /** Dedicated HMAC secret for pseudonymising Redis rate-limit identifiers (never reuse SESSION_SECRET). */
+    rateLimitKeySecret: z.string().min(32),
+    cookieSecure: z.boolean(),
+    cookieSameSite: z.enum(["lax", "strict", "none"]),
+    trustedProxyHops: z.number().int().min(0).max(5),
+    /** True only when Cloudflare is directly in front of the trusted proxy chain. */
+    trustCloudflareHeaders: z.boolean(),
+    corsOrigins: z.array(z.string()),
+    s3: z.object({
+      endpoint: z.string().min(1),
+      region: z.string().min(1),
+      accessKeyId: z.string().min(1),
+      secretAccessKey: z.string().min(1),
+      bucketApproved: z.string().min(1),
+      bucketQuarantine: z.string().min(1),
+      forcePathStyle: z.boolean(),
+    }),
+    rateLimits: z.object({
+      registerPerIpHour: z.number().int().positive(),
+      loginPerIpHour: z.number().int().positive(),
+      loginPerIdentifier15m: z.number().int().positive(),
+      failedPasswordPerIdentifier15m: z.number().int().positive(),
+      passwordResetPerIpHour: z.number().int().positive(),
+      passwordResetPerIdentifierHour: z.number().int().positive(),
+      passwordResetSubmitPerIpHour: z.number().int().positive(),
+      emailVerifyPerIpHour: z.number().int().positive(),
+      emailVerifySubmitPerIpHour: z.number().int().positive(),
+      sessionCreatePerIpHour: z.number().int().positive(),
+      sensitiveChangePerAccountHour: z.number().int().positive(),
+      globalAuthPerMinute: z.number().int().positive(),
+    }),
+    auth: authConfigSchema,
+    logLevel: z.enum(["debug", "info", "warn", "error"]),
+    publicRegistrationEnabled: z.boolean(),
+  })
+  .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
+    message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
+    path: ["rateLimitKeySecret"],
+  });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
 
@@ -66,74 +163,133 @@ function includesAny(value: string, markers: string[]): boolean {
   return markers.some((m) => lower.includes(m.toLowerCase()));
 }
 
-function assertSafeProduction(cfg: ServerConfig): void {
-  if (cfg.public.appEnv !== "production") return;
+function assertSafeNonLocalConfig(cfg: ServerConfig): void {
+  const env = cfg.public.appEnv;
 
-  const failures: string[] = [];
-
-  if (includesAny(cfg.databaseUrl, DEV_DB_MARKERS)) {
-    failures.push("DATABASE_URL looks like a development credential");
-  }
-  if (includesAny(cfg.redisUrl, DEV_REDIS_MARKERS)) {
-    failures.push("REDIS_URL looks like a development credential");
-  }
-  if (
-    includesAny(cfg.s3.accessKeyId, DEV_S3_MARKERS) ||
-    includesAny(cfg.s3.secretAccessKey, DEV_S3_MARKERS)
-  ) {
-    failures.push("Object storage credentials look like development values");
-  }
-  if (includesAny(cfg.sessionSecret, PLACEHOLDER_SECRETS) || cfg.sessionSecret.length < 32) {
-    failures.push("SESSION_SECRET is missing, placeholder, or inadequately generated");
-  }
-  if (cfg.corsOrigins.includes("*")) {
-    failures.push("Wildcard CORS origin is forbidden with credentialed auth");
-  }
-  if (!cfg.cookieSecure) {
-    failures.push("Authentication cookies must be Secure in production");
-  }
-  if (!cfg.public.publicOrigin.startsWith("https://")) {
-    failures.push("PUBLIC_ORIGIN must be https in production");
-  }
-  if (!cfg.public.sandboxOrigin.startsWith("https://")) {
-    failures.push("SANDBOX_ORIGIN must be https in production");
-  }
-  try {
-    const pub = new URL(cfg.public.publicOrigin);
-    const sand = new URL(cfg.public.sandboxOrigin);
-    if (pub.hostname === sand.hostname) {
-      failures.push("SANDBOX_ORIGIN must not share the authenticated app hostname");
+  if (env === "staging" || env === "production") {
+    const nonLocalFailures: string[] = [];
+    if (cfg.auth.antiBot.provider === "local_test") {
+      nonLocalFailures.push("ANTIBOT_PROVIDER=local_test is forbidden in staging/production");
     }
-  } catch {
-    failures.push("PUBLIC_ORIGIN or SANDBOX_ORIGIN is not a valid URL");
-  }
-  try {
-    const dbUrl = new URL(cfg.databaseUrl);
-    if (dbUrl.protocol !== "postgres:" && dbUrl.protocol !== "postgresql:") {
-      failures.push("DATABASE_URL must use postgres:// or postgresql:// protocol in production");
-    } else {
-      const sslMode = dbUrl.searchParams.get("sslmode")?.trim().toLowerCase();
-      if (sslMode !== "verify-full") {
-        failures.push("DATABASE_URL must enforce verified TLS (sslmode=verify-full) in production");
+    if (cfg.auth.ageAssurance.provider === "local_test_stub") {
+      nonLocalFailures.push(
+        "AGE_ASSURANCE_PROVIDER=local_test_stub is forbidden in staging/production",
+      );
+    }
+    if (
+      cfg.auth.email.provider === "in_memory_test" ||
+      cfg.auth.email.provider === "local_mailpit"
+    ) {
+      nonLocalFailures.push(
+        `EMAIL_PROVIDER=${cfg.auth.email.provider} is forbidden in staging/production`,
+      );
+    }
+    if (
+      cfg.auth.antiBot.provider === "turnstile" &&
+      (!cfg.auth.antiBot.secretKey || !cfg.auth.antiBot.expectedHostname)
+    ) {
+      nonLocalFailures.push(
+        "ANTIBOT_PROVIDER=turnstile requires ANTIBOT_SECRET_KEY and ANTIBOT_EXPECTED_HOSTNAME",
+      );
+    }
+    if (
+      includesAny(cfg.rateLimitKeySecret, PLACEHOLDER_SECRETS) ||
+      cfg.rateLimitKeySecret.length < 32
+    ) {
+      nonLocalFailures.push(
+        "RATE_LIMIT_KEY_SECRET is missing, placeholder, or inadequately generated",
+      );
+    }
+    if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
+      nonLocalFailures.push("RATE_LIMIT_KEY_SECRET must not reuse SESSION_SECRET");
+    }
+    if (cfg.publicRegistrationEnabled) {
+      nonLocalFailures.push(
+        "PUBLIC_REGISTRATION_ENABLED must remain false in staging/production until age-assurance/legal approval",
+      );
+    }
+    if (nonLocalFailures.length > 0 && env === "staging") {
+      throw new ConfigValidationError(
+        `Unsafe staging configuration:\n- ${nonLocalFailures.join("\n- ")}`,
+      );
+    }
+    if (env !== "production") return;
+
+    const failures: string[] = [...nonLocalFailures];
+
+    if (includesAny(cfg.databaseUrl, DEV_DB_MARKERS)) {
+      failures.push("DATABASE_URL looks like a development credential");
+    }
+    if (includesAny(cfg.redisUrl, DEV_REDIS_MARKERS)) {
+      failures.push("REDIS_URL looks like a development credential");
+    }
+    if (
+      includesAny(cfg.s3.accessKeyId, DEV_S3_MARKERS) ||
+      includesAny(cfg.s3.secretAccessKey, DEV_S3_MARKERS)
+    ) {
+      failures.push("Object storage credentials look like development values");
+    }
+    if (includesAny(cfg.sessionSecret, PLACEHOLDER_SECRETS) || cfg.sessionSecret.length < 32) {
+      failures.push("SESSION_SECRET is missing, placeholder, or inadequately generated");
+    }
+    if (cfg.corsOrigins.includes("*")) {
+      failures.push("Wildcard CORS origin is forbidden with credentialed auth");
+    }
+    if (!cfg.cookieSecure) {
+      failures.push("Authentication cookies must be Secure in production");
+    }
+    if (cfg.cookieSameSite === "none") {
+      failures.push("SameSite=None cookies are forbidden for first-party same-origin auth");
+    }
+    if (!cfg.public.publicOrigin.startsWith("https://")) {
+      failures.push("PUBLIC_ORIGIN must be https in production");
+    }
+    if (!cfg.public.sandboxOrigin.startsWith("https://")) {
+      failures.push("SANDBOX_ORIGIN must be https in production");
+    }
+    try {
+      const pub = new URL(cfg.public.publicOrigin);
+      const sand = new URL(cfg.public.sandboxOrigin);
+      if (pub.hostname === sand.hostname) {
+        failures.push("SANDBOX_ORIGIN must not share the authenticated app hostname");
       }
+    } catch {
+      failures.push("PUBLIC_ORIGIN or SANDBOX_ORIGIN is not a valid URL");
     }
-  } catch {
-    failures.push("DATABASE_URL is not a valid URL");
-  }
-  if (cfg.publicRegistrationEnabled) {
-    failures.push(
-      "PUBLIC_REGISTRATION_ENABLED must remain false until age-assurance/legal approval",
-    );
-  }
-
-  if (failures.length > 0) {
-    // Never include secret values in the error message
-    throw new ConfigValidationError(`Unsafe production configuration:\n- ${failures.join("\n- ")}`);
+    try {
+      const dbUrl = new URL(cfg.databaseUrl);
+      if (dbUrl.protocol !== "postgres:" && dbUrl.protocol !== "postgresql:") {
+        failures.push("DATABASE_URL must use postgres:// or postgresql:// protocol in production");
+      } else {
+        const sslMode = dbUrl.searchParams.get("sslmode")?.trim().toLowerCase();
+        if (sslMode !== "verify-full") {
+          failures.push(
+            "DATABASE_URL must enforce verified TLS (sslmode=verify-full) in production",
+          );
+        }
+        const dbUser = decodeURIComponent(dbUrl.username).trim().toLowerCase();
+        const baseRole = dbUser.split(".")[0] ?? "";
+        if (baseRole === "postgres" || baseRole === "retro_migrator") {
+          failures.push(
+            "DATABASE_URL in runtime config must use a least-privilege runtime role, not postgres or retro_migrator",
+          );
+        }
+      }
+    } catch {
+      failures.push("DATABASE_URL is not a valid URL");
+    }
+    if (failures.length > 0) {
+      // Never include secret values in the error message
+      throw new ConfigValidationError(
+        `Unsafe production configuration:\n- ${failures.join("\n- ")}`,
+      );
+    }
   }
 }
 
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const publicConfig = loadPublicConfig(env);
+  const isLocal = publicConfig.appEnv === "local";
   const corsRaw = env.CORS_ORIGINS ?? env.PUBLIC_ORIGIN ?? "";
   const corsOrigins = corsRaw
     .split(",")
@@ -143,12 +299,15 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const cfg = serverConfigSchema.parse({
     public: publicConfig,
     databaseUrl: env.DATABASE_URL ?? "",
+    databaseSslCa: env.DATABASE_SSL_CA?.trim() || undefined,
+    databaseSslCaPath: env.DATABASE_SSL_CA_PATH?.trim() || undefined,
     redisUrl: env.REDIS_URL ?? "",
     sessionSecret: env.SESSION_SECRET ?? "",
-    cookieSecure:
-      (env.COOKIE_SECURE ?? (publicConfig.appEnv === "production" ? "true" : "false")) === "true",
+    rateLimitKeySecret: env.RATE_LIMIT_KEY_SECRET ?? "",
+    cookieSecure: (env.COOKIE_SECURE ?? (isLocal ? "false" : "true")) === "true",
     cookieSameSite: (env.COOKIE_SAMESITE ?? "lax") as "lax" | "strict" | "none",
     trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? "0"),
+    trustCloudflareHeaders: (env.TRUST_CLOUDFLARE_HEADERS ?? "false") === "true",
     corsOrigins,
     s3: {
       endpoint: env.S3_ENDPOINT ?? "",
@@ -162,14 +321,85 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     rateLimits: {
       registerPerIpHour: Number(env.RATE_LIMIT_REGISTER_PER_IP_HOUR ?? "10"),
       loginPerIpHour: Number(env.RATE_LIMIT_LOGIN_PER_IP_HOUR ?? "30"),
+      loginPerIdentifier15m: Number(env.RATE_LIMIT_LOGIN_PER_IDENTIFIER_15M ?? "10"),
+      failedPasswordPerIdentifier15m: Number(
+        env.RATE_LIMIT_FAILED_PASSWORD_PER_IDENTIFIER_15M ?? "8",
+      ),
       passwordResetPerIpHour: Number(env.RATE_LIMIT_PASSWORD_RESET_PER_IP_HOUR ?? "5"),
+      passwordResetPerIdentifierHour: Number(
+        env.RATE_LIMIT_PASSWORD_RESET_PER_IDENTIFIER_HOUR ?? "3",
+      ),
+      passwordResetSubmitPerIpHour: Number(
+        env.RATE_LIMIT_PASSWORD_RESET_SUBMIT_PER_IP_HOUR ?? "20",
+      ),
       emailVerifyPerIpHour: Number(env.RATE_LIMIT_EMAIL_VERIFY_PER_IP_HOUR ?? "20"),
+      emailVerifySubmitPerIpHour: Number(env.RATE_LIMIT_EMAIL_VERIFY_SUBMIT_PER_IP_HOUR ?? "20"),
+      sessionCreatePerIpHour: Number(env.RATE_LIMIT_SESSION_CREATE_PER_IP_HOUR ?? "30"),
+      sensitiveChangePerAccountHour: Number(
+        env.RATE_LIMIT_SENSITIVE_CHANGE_PER_ACCOUNT_HOUR ?? "5",
+      ),
+      globalAuthPerMinute: Number(env.RATE_LIMIT_GLOBAL_AUTH_PER_MINUTE ?? "600"),
+    },
+    auth: {
+      argon2: {
+        memoryKiB: Number(env.ARGON2_MEMORY_KIB ?? "65536"),
+        timeCost: Number(env.ARGON2_TIME_COST ?? "3"),
+        parallelism: Number(env.ARGON2_PARALLELISM ?? "1"),
+        maxConcurrency: Number(env.ARGON2_MAX_CONCURRENCY ?? "4"),
+        maxQueueWaitMs: Number(env.ARGON2_MAX_QUEUE_WAIT_MS ?? "5000"),
+        maxVerifyMemoryKiB: Number(env.ARGON2_MAX_VERIFY_MEMORY_KIB ?? "131072"),
+        maxVerifyTimeCost: Number(env.ARGON2_MAX_VERIFY_TIME_COST ?? "6"),
+        maxVerifyParallelism: Number(env.ARGON2_MAX_VERIFY_PARALLELISM ?? "4"),
+        minPasswordLength: Number(env.AUTH_MIN_PASSWORD_LENGTH ?? "15"),
+        maxPasswordLength: Number(env.AUTH_MAX_PASSWORD_LENGTH ?? "128"),
+        maxPasswordBytes: Number(env.AUTH_MAX_PASSWORD_BYTES ?? "1024"),
+      },
+      sessions: {
+        idleTtlSeconds: Number(env.SESSION_IDLE_TTL_SECONDS ?? "604800"),
+        absoluteTtlSeconds: Number(env.SESSION_ABSOLUTE_TTL_SECONDS ?? "2592000"),
+        restrictedIdleTtlSeconds: Number(env.SESSION_RESTRICTED_IDLE_TTL_SECONDS ?? "7200"),
+        restrictedAbsoluteTtlSeconds: Number(
+          env.SESSION_RESTRICTED_ABSOLUTE_TTL_SECONDS ?? "86400",
+        ),
+        stepUpWindowSeconds: Number(env.SESSION_STEP_UP_WINDOW_SECONDS ?? "900"),
+        lastSeenUpdateThrottleSeconds: Number(
+          env.SESSION_LAST_SEEN_UPDATE_THROTTLE_SECONDS ?? "300",
+        ),
+      },
+      tokens: {
+        emailVerifyTtlSeconds: Number(env.EMAIL_VERIFY_TOKEN_TTL_SECONDS ?? "86400"),
+        passwordResetTtlSeconds: Number(env.PASSWORD_RESET_TOKEN_TTL_SECONDS ?? "3600"),
+        emailChangeTtlSeconds: Number(env.EMAIL_CHANGE_TOKEN_TTL_SECONDS ?? "3600"),
+      },
+      antiBot: {
+        provider: (env.ANTIBOT_PROVIDER ?? (isLocal ? "local_test" : "unconfigured")) as
+          "unconfigured" | "local_test" | "turnstile",
+        siteKey: env.ANTIBOT_SITE_KEY ?? "",
+        secretKey: env.ANTIBOT_SECRET_KEY ?? "",
+        expectedHostname: env.ANTIBOT_EXPECTED_HOSTNAME ?? "",
+      },
+      email: {
+        provider: (env.EMAIL_PROVIDER ?? (isLocal ? "local_mailpit" : "unconfigured")) as
+          "unconfigured" | "in_memory_test" | "local_mailpit" | "postmark",
+        fromAddress: env.EMAIL_FROM_ADDRESS ?? "no-reply@project-space.local",
+        smtpHost: env.LOCAL_SMTP_HOST ?? "127.0.0.1",
+        smtpPort: Number(env.LOCAL_SMTP_PORT ?? "1025"),
+        mailpitApiUrl: env.LOCAL_MAILPIT_API_URL ?? "http://127.0.0.1:8025",
+      },
+      breachedPassword: {
+        mode: (env.BREACHED_PASSWORD_CHECK_MODE ?? "disabled_local") as
+          "disabled_local" | "hibp_k_anonymity",
+      },
+      ageAssurance: {
+        provider: (env.AGE_ASSURANCE_PROVIDER ?? "dob_only_unverified") as
+          "dob_only_unverified" | "local_test_stub",
+      },
     },
     logLevel: (env.LOG_LEVEL ?? "info") as ServerConfig["logLevel"],
     publicRegistrationEnabled: (env.PUBLIC_REGISTRATION_ENABLED ?? "false") === "true",
   });
 
-  assertSafeProduction(cfg);
+  assertSafeNonLocalConfig(cfg);
   return cfg;
 }
 

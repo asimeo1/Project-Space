@@ -35,7 +35,7 @@ export const accountTokens = appSchema.table(
     index("account_tokens_expires_at_idx").on(t.expiresAt),
     check(
       "account_tokens_purpose_chk",
-      sql`${t.purpose} in ('email_verification','password_recovery','account_recovery')`,
+      sql`${t.purpose} in ('email_verification','email_change_verification','password_recovery','account_recovery')`,
     ),
     check("account_tokens_hash_sha256_chk", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
     check(
@@ -44,7 +44,7 @@ export const accountTokens = appSchema.table(
     ),
     check(
       "account_tokens_email_binding_chk",
-      sql`${t.purpose} <> 'email_verification' or (${t.targetEmailId} is not null and ${t.targetEmailNormalized} is not null and ${t.targetEmailNormalized} = lower(btrim(${t.targetEmailNormalized})) and position('@' in ${t.targetEmailNormalized}) > 1)`,
+      sql`${t.purpose} not in ('email_verification','email_change_verification') or (${t.targetEmailId} is not null and ${t.targetEmailNormalized} is not null and ${t.targetEmailNormalized} = lower(btrim(${t.targetEmailNormalized})) and position('@' in ${t.targetEmailNormalized}) > 1)`,
     ),
   ],
 );

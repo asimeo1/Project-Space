@@ -56,6 +56,7 @@ export function createDb(options: CreateDbOptions): DbHandle {
 
 export { checkDatabaseHealth } from "./health.js";
 export { withTransaction, type Tx } from "./tx.js";
+export { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 export {
   consumeAccountToken,
   type AccountTokenPurpose,
@@ -63,6 +64,19 @@ export {
   type ConsumeAccountTokenOptions,
 } from "./tokens.js";
 export { recordAuditLog, recordSecurityEvent, enqueueOutboxEvent } from "./events.js";
+export {
+  buildEmailChangeConfirmContent,
+  buildPasswordRecoveryEmailContent,
+  buildSecurityNoticeEmailContent,
+  buildVerificationEmailContent,
+  maskEmailAddress,
+  sealAuthOutboxEmailPayload,
+  unsealAuthOutboxEmailPayload,
+  type AuthOutboxEmailContent,
+  type AuthOutboxEmailEventType,
+  type AuthOutboxEmailTemplate,
+  type SealedOutboxEmailPayload,
+} from "./outbox-email.js";
 export {
   buildPostgresPoolConfig,
   resolvePostgresTlsConfig,

@@ -3,9 +3,10 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 export type LogFields = Record<string, unknown>;
 
 const SENSITIVE_KEY =
-  /(password|passwd|secret|token|authorization|cookie|api[_-]?key|database_url|redis_url|session|mfa|recovery|credential)/i;
+  /(password|passwd|secret|token|authorization|cookie|api[_-]?key|database_url|redis_url|session|mfa|recovery|credential|dateofbirth|^dob$)/i;
 
-const SENSITIVE_VALUE = /(bearer\s+[a-z0-9\-._~+/]+=*|postgres(ql)?:\/\/\S+|redis(s)?:\/\/\S+)/i;
+const SENSITIVE_VALUE =
+  /(bearer\s+[a-z0-9\-._~+/]+=*|postgres(ql)?:\/\/\S+|redis(s)?:\/\/\S+|\$argon2(?:id|i|d)\$\S+|__Host-[a-z0-9_-]+=[^\s;]+|ps_session_dev=[^\s;]+|[?&#](?:token|code|reset_token|verify_token)=[^\s&#]+)/i;
 
 export function redactValue(value: unknown): unknown {
   if (value == null) return value;

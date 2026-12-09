@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  mapAuthErrorToRestrictedState,
+  RESTRICTED_ERROR_CODE_TO_STATE,
+  sanitizeClientRedirectPath,
+} from "./lib/auth-api";
+import { RESTRICTED_ACCOUNT_STATES } from "./lib/restricted-states";
+
+const WEB_SRC_FILES = [
+  "app/page.tsx",
+  "app/login/page.tsx",
+  "app/register/page.tsx",
+  "app/verify-email/page.tsx",
+  "app/forgot-password/page.tsx",
+  "app/reset-password/page.tsx",
+  "app/account/security/page.tsx",
+  "components/LoginForm.tsx",
+  "components/RestrictedStatePanel.tsx",
+  "components/RetroChrome.tsx",
+  "lib/auth-api.ts",
+];
+
+describe("Stage 1C.4 retro auth frontend invariants", () => {
+  it("maps all 7 restricted account error codes accurately and defines non-fake copy", () => {
+    const expectedStates = [
+      "pending_verification",
+      "age_assurance_pending",
+      "age_restricted",
+      "suspended",
+      "terminated",
+      "mfa_required",
+      "registration_disabled",
+    ] as const;
+
+    expect(Object.keys(RESTRICTED_ACCOUNT_STATES).sort()).toEqual([...expectedStates].sort());
+
+    for (const [code, state] of Object.entries(RESTRICTED_ERROR_CODE_TO_STATE)) {
+      expect(mapAuthErrorToRestrictedState(code)).toBe(state);
+      const copy = RESTRICTED_ACCOUNT_STATES[state];
+      expect(copy.heading.length).toBeGreaterThan(5);
+      expect(copy.summary.length).toBeGreaterThan(10);
+      expect(copy.guidance.length).toBeGreaterThan(10);
+    }
+
+    expect(mapAuthErrorToRestrictedState("INVALID_CREDENTIALS")).toBeNull();
+    expect(mapAuthErrorToRestrictedState(undefined)).toBeNull();
+  });
+
+  it("blocks open redirects while permitting safe relative paths", () => {
+    expect(sanitizeClientRedirectPath("/account/security")).toBe("/account/security");
+    expect(sanitizeClientRedirectPath("/verify-email?token=abc_123")).toBe(
+      "/verify-email?token=abc_123",
+    );
+    expect(sanitizeClientRedirectPath("https://evil.example/phish", "/login")).toBe("/login");
+    expect(sanitizeClientRedirectPath("//evil.example/phish", "/login")).toBe("/login");
+    expect(sanitizeClientRedirectPath("/\\evil.example", "/login")).toBe("/login");
+    expect(sanitizeClientRedirectPath("javascript:alert(1)", "/login")).toBe("/login");
+    expect(sanitizeClientRedirectPath(null, "/account/security")).toBe("/account/security");
+  });
+
+  it("never stores tokens in localStorage or sessionStorage and never imports server-only secrets", () => {
+    for (const relPath of WEB_SRC_FILES) {
+      const content = readFileSync(join(__dirname, relPath), "utf8");
+      const codeWithoutComments = content.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      expect(codeWithoutComments, `${relPath} must not use localStorage`).not.toMatch(
+        /\blocalStorage\b/,
+      );
+      expect(codeWithoutComments, `${relPath} must not use sessionStorage`).not.toMatch(
+        /\bsessionStorage\b/,
+      );
+      expect(codeWithoutComments, `${relPath} must not reference server config`).not.toMatch(
+        /loadServerConfig|SESSION_SECRET|DATABASE_URL/,
+      );
+    }
+  });
+
+  it("includes explicit POST confirmation UX on verify-email and reset-password with no auto-GET consumption", () => {
+    const verifyPage = readFileSync(join(__dirname, "app/verify-email/page.tsx"), "utf8");
+    expect(verifyPage).toContain('"/email/verify"');
+    expect(verifyPage).toContain('method: "POST"');
+    expect(verifyPage).toContain("Confirm Email Address");
+    expect(verifyPage).toContain("window.history.replaceState");
+    expect(verifyPage).not.toMatch(/useEffect\([^)]*email\/verify/);
+
+    const resetPage = readFileSync(join(__dirname, "app/reset-password/page.tsx"), "utf8");
+    expect(resetPage).toContain('"/password/reset"');
+    expect(resetPage).toContain('method: "POST"');
+    expect(resetPage).toContain("not automatically logged in");
+    expect(resetPage).toContain("window.history.replaceState");
+
+    const securityPage = readFileSync(join(__dirname, "app/account/security/page.tsx"), "utf8");
+    expect(securityPage).toContain('"/email/change/confirm"');
+    expect(securityPage).toContain('"/password/change"');
+    expect(securityPage).toContain('"/logout-all"');
+    expect(securityPage).toContain('method: "DELETE"');
+    expect(securityPage).toContain("window.history.replaceState");
+
+    const nextCfg = readFileSync(join(__dirname, "../next.config.ts"), "utf8");
+    expect(nextCfg).toContain("Referrer-Policy");
+    expect(nextCfg).toContain("no-referrer");
+  });
+
+  it("preserves semantic landmarks, skip link, focus-visible styling, and @retro-social/branding usage", () => {
+    const chrome = readFileSync(join(__dirname, "components/RetroChrome.tsx"), "utf8");
+    expect(chrome).toContain("getDisplayTitle");
+    expect(chrome).toContain('href="#main-content"');
+    expect(chrome).toContain("<header");
+    expect(chrome).toContain("<nav");
+    expect(chrome).toContain("<main");
+    expect(chrome).toContain("<footer");
+
+    const css = readFileSync(join(__dirname, "app/globals.css"), "utf8");
+    expect(css).toContain(":focus-visible");
+    expect(css).toContain("prefers-reduced-motion");
+  });
+});

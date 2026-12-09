@@ -33,6 +33,9 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 | `0000_famous_mongoose.sql` | Initial Phase 1B 26-table foundation (preserved unmodified) |
 | `0001_phase1b_rev1_hardening.sql` | Phase 1B Revision 1 forward corrective hardening: age-state consistency & fail-closed defaults, canonical SHA-256 token digests, primary-email uniqueness, email-verification target binding, credential/session/token/MFA/staff-invite lifecycle CHECKs, audit/security/outbox structural & size CHECKs, and safe upgrade of legacy `0000` rows |
 | `0002_phase1b_rev2_hardening.sql` | Phase 1B Revision 2 final targeted hardening (`REV1-01`, `REV1-05`): null-safe boolean & exact-key `age_restrictions` CHECK, policy CHECK rejecting permissive flags for minors/underage/unresolved/unverified-adult/manual-locked accounts, `failed`/`manual_review` eligibility CHECK, `verified_assurance_record_id` composite FK to `age_assurance_records(id,user_id,status)`, and bounded format CHECKs on `request_id`, `source_context`, `ip`, `country_approx`, and `idempotency_key` |
+| `0003_phase1bs_app_schema.sql` | Phase 1B-S Stage A dedicated PostgreSQL `app` schema isolation (relocates all 26 tables, constraints, indexes, and sequences out of `public` into `app`) |
+| `0004_phase1c2_auth_sessions.sql` | Phase 1C Stage 1C.2 local-only forward migration (never executed against hosted Supabase): adds `session_scope`, `last_reauthenticated_at`, `device_summary`, and `country_approx` columns with explicit CHECK constraints (`sessions_scope_chk`, `sessions_reauth_chk`, `sessions_device_summary_chk`, `sessions_country_approx_chk`) and partial index `sessions_user_active_created_idx` on `app.sessions`. Requires **zero** runtime role privilege changes (`retro_api_runtime` already holds table-level DML on `app.sessions`; `retro_worker_runtime` column-level grants remain strictly restricted to the original 4 non-sensitive columns; `retro_ops_readonly` remains denied). |
+| `0005_phase1c3_email_change_tokens.sql` | Phase 1C Stage 1C.3 local-only forward migration (never executed against hosted Supabase): extends `account_tokens_purpose_chk` and `account_tokens_email_binding_chk` on `app.account_tokens` so `'email_change_verification'` is strictly isolated from `'email_verification'` and `'password_recovery'` while enforcing immutable `(target_email_id, target_email_normalized)` binding for both email token purposes. Requires **zero** runtime role privilege changes. |
 
 ### Identity & Foundation Tables (26)
 
@@ -143,3 +146,15 @@ Document key IDs for: MFA secrets, message bodies, evidence blobs. Rotate-capabl
 ## Deletion behaviour
 
 User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ lawful erasure. Audit/security retention separate. Uncontrolled cascading deletes of security/audit rows are avoided.
+
+## Phase 1C Forward Migrations (`0004` & `0005` Implemented Locally Only)
+
+- **Stage 1C.1:** **Zero** database migrations; reuses the approved 26-table `app` schema (`0000`–`0003`) unmodified.
+- **Stage 1C.2 local forward migration (`0004_phase1c2_auth_sessions.sql`, local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0003` verbatim and operates strictly within dedicated schema `app`.
+  - Adds `session_scope` (`'standard' | 'restricted_appeals'`, default `'standard'`), nullable `last_reauthenticated_at` (`>= created_at` when non-null, backfilled to `created_at` for existing rows), `device_summary` (`1..128` chars when non-null), `country_approx` (`^[A-Z]{2}$` when non-null), and partial index `sessions_user_active_created_idx (user_id, created_at DESC) WHERE revoked_at IS NULL`.
+  - **Runtime privilege impact:** **None.** `retro_api_runtime` already possesses table-level `SELECT, INSERT, UPDATE, DELETE` on `app.sessions`, while `retro_worker_runtime` retains strict column-level grants (`id, idle_expires_at, absolute_expires_at, revoked_at` only) and `retro_ops_readonly` retains zero access to `app.sessions`.
+- **Stage 1C.3 local forward migration (`0005_phase1c3_email_change_tokens.sql`, local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0004` verbatim and operates strictly within dedicated schema `app`.
+  - Extends `account_tokens_purpose_chk` and `account_tokens_email_binding_chk` on `app.account_tokens` to support `'email_change_verification'` with immutable `(target_email_id, target_email_normalized)` binding isolated from `'email_verification'` and `'password_recovery'`.
+  - **Runtime privilege impact:** **None.** Verified on both PostgreSQL `16.6` and PostgreSQL `17.12` (fresh `0000 -> 0005`, upgrade `0004 -> 0005`, reset-rebuild, concurrency, and restricted `retro_migrator` execution).

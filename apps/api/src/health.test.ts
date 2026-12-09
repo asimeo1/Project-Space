@@ -12,6 +12,7 @@ const testEnv = {
     "postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev",
   REDIS_URL: "redis://:local_dev_only_redis@127.0.0.1:6379",
   SESSION_SECRET: "local_dev_only_but_long_enough_secret_value_32",
+  RATE_LIMIT_KEY_SECRET: "local_dev_only_distinct_rate_limit_hmac_key_32",
   PUBLIC_ORIGIN: "http://app.project-space.local:3000",
   SANDBOX_ORIGIN: "http://sandbox.project-space.local:3005",
   S3_ENDPOINT: "http://127.0.0.1:9090",

@@ -1,6 +1,8 @@
 import { loadServerConfig } from "@retro-social/config";
+import { createDb } from "@retro-social/db/client";
 import { createLogger } from "@retro-social/logger";
 import Redis from "ioredis";
+import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -15,7 +17,23 @@ async function main() {
     lazyConnect: true,
   });
 
+  const dbHandle = createDb({
+    connectionString: config.databaseUrl,
+    max: 4,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    applicationName: "project-space-worker",
+    tls:
+      config.databaseSslCa || config.databaseSslCaPath
+        ? { ca: config.databaseSslCa, caPath: config.databaseSslCaPath }
+        : undefined,
+  });
+
+  const emailTransport = createOutboxEmailTransport(config.public.appEnv, config.auth.email);
+  const outboxDispatcher = new OutboxEmailDispatcher(dbHandle, config, emailTransport);
+
   let ready = false;
+  let polling = false;
 
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
@@ -25,6 +43,7 @@ async function main() {
     } catch {
       redis.disconnect();
     }
+    await dbHandle.close().catch(() => {});
     process.exit(0);
   };
 
@@ -39,8 +58,28 @@ async function main() {
   ready = true;
   logger.info("worker_ready", {
     redis: "ok",
-    note: "No moderation/punishment jobs in Phase 1A",
+    emailProvider: emailTransport.providerName,
   });
+
+  setInterval(() => {
+    if (!ready || polling) return;
+    polling = true;
+    void outboxDispatcher
+      .processBatch()
+      .then((res) => {
+        if (res.claimed > 0) {
+          logger.info("worker_outbox_batch", { ...res });
+        }
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_outbox_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        polling = false;
+      });
+  }, 2_000);
 
   setInterval(() => {
     if (!ready) return;
