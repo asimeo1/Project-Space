@@ -2,16 +2,18 @@
 
 ## Current phase
 
-**Phase 1B — Database Foundation** implemented on branch `phase-1b-database-foundation` (including Phase 1B Blogs specification documentation completion) → **awaiting external audit & owner ACK** before Phase 1C.
+**Phase 1B — Database Foundation (Revision 1)** completed on branch `phase-1b-database-foundation` addressing all 11 external audit findings (`P1B-01` through `P1B-11`) → **awaiting independent Revision 1 review & explicit owner ACK** before Phase 1C.
 
 ## Status board
 
 | Phase | Status | Notes |
 |---|---|---|
-| 0 Planning | Approved | revision-1 accepted |
+| 0 Planning | **Approved** | revision-1 accepted |
 | 1A Engineering foundation | **Approved** | Closed at `32cea74` |
-| 1B Database foundation | **Implemented — awaiting audit** | Feature branch; Blogs spec docs complete; see `PHASE_1B_COMPLETION_REPORT.md` |
-| 1C–1G | Queued | Explicit ACK required before 1C |
+| 1B Database foundation | **Revision 1 complete — awaiting re-audit & owner ACK** | All 11 audit findings (`P1B-01`..`P1B-11`) resolved on `phase-1b-database-foundation`; Blogs spec preserved & accepted for planning; see `PHASE_1B_EXTERNAL_AUDIT_RESPONSE.md` and `PHASE_1B_COMPLETION_REPORT.md` |
+| 1C Authentication | **Paused** | Explicit owner ACK required after Phase 1B Rev 1 approval (Zod gate remains mandatory before auth approval) |
+| 1D–1G | Queued | |
+| Blogs requirements addendum | **Documentation accepted for planning** | 16 sections, 41 proposed categories, 66 `REQ-BLOG*` IDs; not implemented |
 | 2–13 | Not started | |
 
 ## Session log
@@ -24,3 +26,4 @@
 | 2026-12-09 | Phase 1A final verification: dependency security review, overrides, docs, GitHub/CI |
 | 2026-12-09 | Phase 1A approved; Phase 1B authorised; security remediation register; db foundation implemented |
 | 2026-12-09 | Phase 1B docs completion: incorporated complete 16-section Blogs specification addendum (`BLOGS_SPECIFICATION.md`, 66 `REQ-BLOG*` IDs, 41 categories, Decision Register, roadmap) |
+| 2026-12-09 | Phase 1B Revision 1: resolved all 11 external audit findings (`P1B-01`..`P1B-11`) — fail-closed DB/seed guards, safe reset/rebuild, advisory-locked migrations, forward migration `0001`, deterministic age-state model, auth/audit/outbox invariants, live PostgreSQL least-privilege roles, ESLint/dep-graph boundaries, pinned Gitleaks + expiring dependency security gate, 48 unit + 19 PG integration tests |

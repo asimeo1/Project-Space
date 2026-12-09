@@ -1,164 +1,87 @@
 # Dependency Security Remediation Register
 
-**Status:** Active (Phase 1B)  
-**Scope:** Remaining advisories after Phase 1A overrides. Temporary acceptance applies to **controlled local development only** — not production or public deployment.
+**Status:** Active (Phase 1B Revision 1 — Enforced in CI via `security/dependency-audit-baseline.json` + `scripts/check-dependency-audit.mjs`)  
+**Scope:** Tracks all remaining dependency advisories after Phase 1A overrides and Phase 1B Revision 1 upgrades. Temporary exceptions apply to **controlled local/CI development only** — never production or public deployment.
 
-Related: `PHASE_1A_SECURITY_REVIEW.md`
+Related: `PHASE_1A_SECURITY_REVIEW.md`, `PHASE_1B_EXTERNAL_AUDIT_RESPONSE.md` (`P1B-10`), `security/dependency-audit-baseline.json`
+
+## Enforced CI Gate (`pnpm security:audit`)
+
+- Runs `pnpm audit --json` and fails closed on scanner errors or malformed JSON output.
+- Fails CI immediately on **any unapproved `high` or `critical` advisory**.
+- Fails CI immediately when **any baseline exception expires** (`today > expiresAt`).
+- Every exception must be listed individually in `security/dependency-audit-baseline.json` with justification, scope, remediation milestone, and expiration date.
 
 ## Gates (owner-mandated)
 
-| Gate | Deadline |
-|---|---|
-| Zod production high | Before **Phase 1C** authentication approval |
-| PostCSS / Next.js production highs | Before **user-controlled CSS** processing |
-| NestJS SSE moderate | Before enabling **SSE** functionality |
-| Vitest UI / Tinypool criticals | Investigate now; remediate before **Phase 1G** (sooner if reachable in CI) |
-| All unresolved high/critical | Mandatory review before **public deployment** |
+| Gate | Status (Phase 1B Rev 1) | Deadline |
+|---|---|---|
+| Zod production high (`GHSA-mrhx-c7xc-m3w5`) | **Open — tracked expiring exception (`2027-01-31`)** | Mandatory review/remediation before **Phase 1C** authentication approval |
+| PostCSS / Next.js production highs & moderates | **Remediated** (`postcss >=8.5.23` override; 0 PostCSS advisories) | Closed in Phase 1B Rev 1 |
+| Vitest UI / Tinypool dev criticals & Vite dev high | **Remediated** (`vitest ^4.1.12`, `vite ^6.4.4`, `tinypool >=2.1.2`; 0 critical advisories) | Closed in Phase 1B Rev 1 |
+| NestJS SSE moderate (`GHSA-36xv-jgw5-4q75`) | **Open (moderate, unreachable — no SSE usage)** | Before enabling **SSE** functionality |
+| All unresolved high/critical | Mandatory review before **public deployment** | Launch blocker |
 
-Do **not** suppress advisories. Do **not** blindly force major upgrades. Re-run `pnpm audit` / `pnpm audit --prod` after dependency changes.
+Do **not** suppress advisories broadly. Re-run `pnpm security:audit` after any dependency change.
 
 ---
 
-## Production advisories
+## Remaining Advisories (4 total: 0 critical, 1 high, 2 moderate, 1 low)
 
-### REG-DEP-001 — Zod memory exhaustion
+### REG-DEP-001 — Zod memory exhaustion (High — Production)
 
 | Field | Value |
 |---|---|
-| Advisory | GHSA-mrhx-c7xc-m3w5 (CVE-2023-54404) |
-| Package / version | `zod@3.25.76` |
-| Chain | `packages/config` → apps (api/web/worker) |
+| Advisory | `GHSA-mrhx-c7xc-m3w5` (CVE-2023-54404) |
+| Package / version | `zod@3.25.76` (patched in `>=4.6.6`) |
+| Chain | `packages/config` → apps (`api`/`web`/`worker`) |
 | Severity | **High** |
-| Classification | Production |
-| Exploit prerequisites | Attacker submits oversized constrained collections to a Zod array/record schema without length bounds |
-| Reachability (now) | Limited — config schemas validate env, not public request bodies; only env-derived `corsOrigins` array |
-| Current mitigation | No public Zod request validation yet; keep arrays bounded (`.max()`) when introduced |
-| Remediation deadline | Before Phase 1C authentication approval |
-| Milestone | 1C (evaluate Zod 4 migration or proven v3 mitigations with bounded schemas on all auth inputs) |
-| Verification | `pnpm audit --prod`; auth input schema review; load/fuzz tests on auth DTOs |
+| Classification | Production (tracked in `security/dependency-audit-baseline.json`, expires `2027-01-31`) |
+| Exploit prerequisites | Attacker submits oversized constrained collections to an unbounded Zod array/record schema |
+| Reachability (now) | Limited — validates server environment variables only; no public HTTP request DTOs or authentication endpoints exist in Phase 1B |
+| Current mitigation | No public Zod request validation; mandatory major-upgrade/review gate prior to Phase 1C authentication approval |
+| Remediation deadline | Before Phase 1C authentication approval (`expiresAt: 2027-01-31`) |
+| Verification | `pnpm security:audit`; Zod 4 migration or proven bounded-schema review before Phase 1C sign-off |
 
-### REG-DEP-002 — PostCSS sourceMappingURL file read (high)
-
-| Field | Value |
-|---|---|
-| Advisory | GHSA-6g55-p6wh-862q (CVE-2026-45623) |
-| Package / version | `postcss@8.4.31` |
-| Chain | `apps/web` → `next@15.5.29` → `postcss@8.4.31` |
-| Severity | **High** |
-| Classification | Production (Next dependency) |
-| Exploit prerequisites | Attacker-controlled CSS string processed by PostCSS with sourceMappingURL pointing at local files |
-| Reachability (now) | Low — no user-controlled CSS pipeline; Next processes first-party styles |
-| Current mitigation | Do not process untrusted CSS with PostCSS; UGC CSS deferred to sandbox architecture |
-| Remediation deadline | Before user-controlled CSS processing |
-| Milestone | Before Profile Studio / layout CSS ingestion (Phase 4–5) |
-| Verification | Confirm Next/postcss ≥ patched; untrusted CSS never enters Next PostCSS |
-
-### REG-DEP-003 — PostCSS source map path traversal (high)
+### REG-DEP-006 — NestJS SSE injection (Moderate — Production)
 
 | Field | Value |
 |---|---|
-| Advisory | GHSA-r28c-9q8g-f849 (CVE-2026-73646) |
-| Package / version | `postcss@8.4.31` via Next |
-| Severity | **High** |
-| Classification | Production |
-| Exploit prerequisites | Similar to REG-DEP-002 — attacker-controlled CSS / sourceMappingURL |
-| Reachability / mitigation / deadline | Same as REG-DEP-002 |
-| Milestone | Same as REG-DEP-002 |
-| Verification | Same as REG-DEP-002 |
-
-### REG-DEP-004 — PostCSS XSS via unescaped `</style>` (moderate)
-
-| Field | Value |
-|---|---|
-| Advisory | GHSA-qx2v-qp2m-jg93 (CVE-2026-41305) |
-| Package / version | `postcss@8.4.31` |
-| Severity | Moderate |
-| Classification | Production |
-| Exploit prerequisites | Untrusted CSS stringified into HTML `<style>` without escaping |
-| Reachability (now) | None for UGC |
-| Deadline | With REG-DEP-002/003 before user CSS |
-| Milestone | Profile/layout CSS phases |
-
-### REG-DEP-005 — PostCSS incomplete sourceMappingURL fix (moderate)
-
-| Field | Value |
-|---|---|
-| Advisory | GHSA-fxqj-rqcc-2cmp (CVE-2026-69153) |
-| Package / version | `postcss@8.4.31` |
-| Severity | Moderate |
-| Classification | Production |
-| Deadline / milestone | Same as REG-DEP-002 |
-
-### REG-DEP-006 — NestJS SSE injection (moderate)
-
-| Field | Value |
-|---|---|
-| Advisory | GHSA-36xv-jgw5-4q75 (CVE-2026-35515) |
-| Package / version | `@nestjs/core@10.4.22` |
+| Advisory | `GHSA-36xv-jgw5-4q75` (CVE-2026-35515) |
+| Package / version | `@nestjs/core@10.4.22` (patched in `>=11.1.18`) |
 | Chain | `apps/api` → `@nestjs/core` / `@nestjs/platform-express` |
 | Severity | Moderate |
-| Classification | Production |
-| Exploit prerequisites | SSE endpoint emits attacker-influenced `message.type` / `message.id` |
-| Reachability (now) | **Not reachable** — no SSE usage in codebase |
-| Current mitigation | Do not add `@Sse` / SSE streams until Nest ≥ 11.1.18 |
-| Remediation deadline | Before enabling SSE |
-| Milestone | When realtime SSE is introduced (or Nest 11 upgrade window) |
-| Verification | Nest ≥ 11.1.18; SSE output encoding tests |
+| Reachability (now) | **Not reachable** — zero `@Sse` / Server-Sent Events usage in codebase |
+| Current mitigation | Prohibit SSE endpoints until NestJS 11 major upgrade (`>=11.1.18`) |
+| Remediation deadline | Before enabling SSE functionality |
 
----
-
-## Development / CI advisories
-
-### REG-DEP-007 — Vitest UI arbitrary file read/exec (critical)
+### REG-DEP-011 / REG-DEP-012 — esbuild dev server advisories (Moderate + Low — Development)
 
 | Field | Value |
 |---|---|
-| Advisory | GHSA-5xrq-8626-4rwp (CVE-2026-47429) |
-| Package / version | `vitest@2.1.9` |
-| Severity | **Critical** (dev) |
-| Classification | Development |
-| Exploit prerequisites | Vitest UI server listening, especially network-exposed / Windows |
-| Reachability (now) | Scripts use `vitest run` only; CI does not start Vitest UI; do not bind UI to `0.0.0.0` |
-| Current mitigation | Ban Vitest UI in CI; document no `--api` / UI host exposure |
-| Remediation deadline | Before Phase 1G (sooner if CI/dev exposure found) |
-| Milestone | Tooling upgrade PR (Vitest ≥ 3.2.6) before 1G |
-| Verification | `pnpm audit`; confirm CI uses `vitest run`; no UI workflow |
-
-### REG-DEP-008 / REG-DEP-009 — Tinypool prototype pollution RCE (critical)
-
-| Field | Value |
-|---|---|
-| Advisories | GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr |
-| Package / version | `tinypool@1.1.1` via Vitest |
-| Severity | **Critical** (dev) |
-| Classification | Development |
-| Exploit prerequisites | Attacker-controlled worker/pool options (prototype pollution gadget) |
-| Reachability (now) | Local/CI test runners only; not production runtime |
-| Current mitigation | No untrusted pool option input; upgrade with Vitest |
-| Deadline | Before Phase 1G (with REG-DEP-007) |
-| Milestone | Vitest major upgrade |
-| Verification | Audit clear of tinypool criticals after upgrade; CI green |
-
-### REG-DEP-010 — Vite launch-editor / related (high + moderate, dev)
-
-| Field | Value |
-|---|---|
-| Advisory (high) | GHSA-587h-7wmj-h5pm via `vite@5.4.21` (Vitest) |
-| Additional | Multiple moderate Vite/`@vitest/mocker`/esbuild advisories — see Phase 1A security review |
-| Classification | Development |
-| Mitigation | Do not expose Vite/Vitest dev servers publicly; upgrade with Vitest |
-| Deadline | Before Phase 1G with Vitest upgrade |
+| Advisories | `GHSA-67mh-4wv8-2f99` (moderate, `esbuild <=0.24.2` via `tsup`/`drizzle-kit`), `GHSA-g7r4-m6w7-qqqr` (low, `esbuild >=0.27.3 <0.28.1` via `tsx`) |
+| Classification | Development / build tooling only (not bundled into runtime) |
+| Reachability (now) | Low — `esbuild` dev server is never run or exposed |
+| Remediation milestone | Upstream `tsup`/`drizzle-kit`/`tsx` minor upgrades |
 
 ---
 
-## Already remediated (Phase 1A overrides)
+## Remediated Advisories
 
-Kept via root `pnpm.overrides`: `multer@2.5.0`, `body-parser@1.20.9`, `qs>=6.16.1`, `file-type@21.3.2`. Do not remove without re-audit.
+### Remediated in Phase 1B Revision 1 (18 advisories eliminated)
+- **REG-DEP-002 / 003 / 004 / 005 (PostCSS ×4: 2 high, 2 moderate):** Eliminated via `pnpm.overrides.postcss = ">=8.5.23"`.
+- **REG-DEP-007 (Vitest UI critical `GHSA-5xrq-8626-4rwp` + `@vitest/mocker` moderates):** Eliminated by upgrading workspace `vitest` to `^4.1.12`.
+- **REG-DEP-008 / 009 (Tinypool criticals `GHSA-5gmw-xhrv-c9v3`, `GHSA-85c8-ppgw-ccpr`):** Eliminated via `vitest@^4.1.12` + `pnpm.overrides.tinypool = ">=2.1.2"`.
+- **REG-DEP-010 (Vite high `GHSA-587h-7wmj-h5pm` + 6 moderate + 1 low):** Eliminated via `vite@^6.4.4` + `pnpm.overrides.vite = ">=6.4.4"`.
+
+### Remediated in Phase 1A
+- `multer@2.5.0`, `body-parser@1.20.9`, `qs>=6.16.1`, `file-type@21.3.2` via root `pnpm.overrides`.
 
 ---
 
-## Change log
+## Change Log
 
 | Date | Change |
 |---|---|
 | 2026-12-09 | Register created at Phase 1B start; owner remediation gates recorded |
+| 2026-12-09 | Phase 1B Revision 1 (`P1B-10`): remediated all 3 dev criticals (Vitest/Tinypool), Vite high, and all 4 PostCSS advisories (22 → 4 total advisories; 0 critical, 1 tracked expiring high for Zod); enforced fail-closed CI gate `scripts/check-dependency-audit.mjs` |

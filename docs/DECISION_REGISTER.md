@@ -66,6 +66,8 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | BLOG-ACHIEVEMENTS | Blog achievement thresholds and rewards | Proposed | 8 proposed titles (First Chapter, Storyteller, The Writer, Reader's Favourite, Conversation Starter, The Archivist, Rising Author, Featured Writer) | | Exact thresholds and rewards Unset |
 | BLOG-XP-RULES | Eligible blog XP awards & anti-farm caps | Unset | Legitimate eligible activity only; never publication count alone; audited reversal | | Server-authoritative (Phase 9) |
 | BLOG-FOR-YOU-SIGNALS | Personalised `For You` blog recommendation weights | Unset | Separate from global Top Entries; user recommendation controls + chronological alternatives | | Privacy-conscious signals only |
+| TOKEN-DIGEST-FORMAT | Canonical stored token digest format | Accepted | 64-char lowercase hex SHA-256 (`^[0-9a-f]{64}$`) | 64-char lowercase hex SHA-256 | Enforced via PostgreSQL CHECK constraints & `crypto-format.ts` (P1B-06) |
+| CI-SECURITY-GATES | Mandatory CI secret scan & dependency audit baseline | Accepted | Pinned Gitleaks v8.28.0 (SHA-256) + expiring advisory baseline + SHA-pinned Actions | Accepted | Fails closed on leaks, expired exceptions, or unapproved high/critical (P1B-10) |
 
 ## Change log
 
@@ -76,5 +78,6 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | 2026-12-09 | Phase 1A final verification: security overrides; STORAGE-ABSTRACTION / STORAGE-LOCALSTACK; S3Mock owner-accepted; Blogs addendum gap noted |
 | 2026-12-09 | Phase 1A closed; Phase 1B authorised; DEPENDENCY_SECURITY_REMEDIATION_REGISTER gates; BLOGS_SPECIFICATION awaiting owner addendum |
 | 2026-12-09 | Phase 1B docs completion: incorporated complete 16-section Blogs specification; added BLOG-* Proposed/Unset entries |
+| 2026-12-09 | Phase 1B Revision 1 (audit corrections P1B-01..P1B-11): accepted TOKEN-DIGEST-FORMAT and CI-SECURITY-GATES; preserved all Unset/Proposed product & child-safety gates |
 | 2026-12-09 | Phase 0 approved; Phase 1A authorized; AUTH-COOKIE-HOST-ONLY, AUTH-TOKEN-HASH, LOCAL-DEV-HOSTNAMES accepted; PUBLIC-REGISTRATION unset |
 | 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

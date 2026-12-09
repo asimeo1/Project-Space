@@ -5,20 +5,20 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 ## Conventions
 
 - Money: integer minor units — never float  
-- Passwords: Argon2id PHC strings in `credentials` only  
-- Tokens at rest: **hashes only**  
+- Passwords: Argon2id PHC strings in `credentials` only (`synthetic_disabled` permitted exclusively for non-authenticable local dev seed fixtures; structural DB format checks do **not** replace cryptographic verification)  
+- Tokens at rest: **canonical 64-character lowercase hex SHA-256 digests (`^[0-9a-f]{64}$`) only** across `sessions`, `device_sessions`, `account_tokens`, `mfa_recovery_codes`, and `staff_invites`  
 - Messages/evidence: app-layer encryption + KMS (future)  
 - Profile docs: versioned JSONB + `schemaVersion` (future phases)  
-- `date_of_birth` and `age_band` reconciled by server jobs — check constraints + app invariants  
+- `date_of_birth` and `age_band` reconciled deterministically using an explicit evaluation date (`packages/db/src/age.ts`) + cross-field DB CHECK constraints (`user_age_state_consistency_chk`) — never relying on time-dependent SQL CHECK constraints or `{}` defaults  
 - Every module implementation must declare FKs, uniques, checks, indexes, deletion behaviour, transactions  
-- Username uniqueness via `username_normalized` (NFKC + lower)  
-- Email uniqueness via `email_normalized` (trim + lower only; **no** provider-specific merging)
+- Username uniqueness via `username_normalized` (NFKC + lower, DB CHECK enforced)  
+- Email uniqueness via `email_normalized` (trim + lower only; **no** provider-specific merging; at most one primary email per user via partial unique index)
 
 ## Phase tagging
 
 | Tag | Meaning |
 |---|---|
-| **P1B ✓** | Implemented in Phase 1B migrations |
+| **P1B ✓** | Implemented in Phase 1B migrations (`0000` + forward corrective `0001`) |
 | **P1** | Phase 1 (schema ready; behaviour later milestones) |
 | **P2+** | Designed; implement with safety/social phases |
 
@@ -26,30 +26,37 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 
 ## Implemented in Phase 1B (**P1B ✓**)
 
-### Identity
+### Migrations
+
+| Migration | Purpose |
+|---|---|
+| `0000_famous_mongoose.sql` | Initial Phase 1B 26-table foundation (preserved unmodified) |
+| `0001_phase1b_rev1_hardening.sql` | Phase 1B Revision 1 forward corrective hardening: age-state consistency & fail-closed defaults, canonical SHA-256 token digests, primary-email uniqueness, email-verification target binding, credential/session/token/MFA/staff-invite lifecycle CHECKs, audit/security/outbox structural & size CHECKs, and safe upgrade of legacy `0000` rows |
+
+### Identity & Foundation Tables (26)
 
 | Table | Purpose |
 |---|---|
-| `users` | Internal id, `public_account_id`, username, normalized username, display name, account lifecycle |
-| `reserved_usernames` | Platform-reserved username blocks |
-| `user_emails` | Email identities (normalized unique) |
-| `credentials` | Argon2id password hashes only (separate from profile) |
-| `sessions` | Opaque sessions; `token_hash`; idle + absolute expiry; revocation |
-| `device_sessions` | Device token hashes |
-| `account_tokens` | Unified email verify / password recovery / account recovery (hashed, single-use) |
-| `mfa_factors` | MFA enrollment foundation (`secret_encrypted` + `key_version`) |
-| `mfa_recovery_codes` | Hashed recovery codes only |
-| `user_age_state` | DOB + eligibility + band + assurance + restrictions |
-| `age_assurance_records` | Assurance attempt history |
+| `users` | Internal id, `public_account_id`, username, normalized username (CHECK), display name, account lifecycle timestamps (CHECK) |
+| `reserved_usernames` | Platform-reserved normalized username blocks (CHECK) |
+| `user_emails` | Email identities (normalized unique, single primary per user partial unique index, verification timestamp CHECK) |
+| `credentials` | Argon2id password hashes only (separate from profile; non-negative `failed_login_count`, `password_algo` allowlist, structural format CHECK) |
+| `sessions` | Opaque sessions; SHA-256 `token_hash` (CHECK); `idle_expires_at <= absolute_expires_at` ordering & revocation CHECKs |
+| `device_sessions` | Device SHA-256 token hashes + timestamp CHECKs |
+| `account_tokens` | Unified email verify / password recovery / account recovery (SHA-256 hashed, single-use atomic consumption, immutable `target_email_id` + `target_email_normalized` binding for `email_verification`, lifecycle CHECKs) |
+| `mfa_factors` | MFA enrollment foundation (`secret_encrypted` + `key_version` pairing CHECK, timestamp CHECKs) |
+| `mfa_recovery_codes` | Canonical SHA-256 hashed recovery codes only + `used_at` CHECK |
+| `user_age_state` | DOB (`>= 1900-01-01`) + eligibility (`eligible_16_plus`, `rejected_underage`, `unresolved`) + band (`underage`, `minor_16_17`, `adult`, `unknown`) + cross-field consistency CHECK + confidence (`0..100`) + fail-closed `age_restrictions` JSON default & CHECK |
+| `age_assurance_records` | Assurance attempt history (`status` CHECK, `confidence` `0..100` CHECK, bounded object `evidence_meta`) |
 | `legal_policies` | Policy type/version catalogue |
 | `legal_consent_records` | Acceptances / withdrawal / supersession |
 | `permissions` / `roles` / `role_permissions` / `user_roles` / `role_assignment_history` | Deny-by-default RBAC foundation |
-| `staff_invites` | Staff invite token hashes |
-| `security_events` | Security event stream (non-privileged) |
-| `audit_logs` | Privileged admin audit foundation |
-| `outbox_events` | Transactional outbox |
+| `staff_invites` | Staff invite SHA-256 token hashes + `revoked_at`/`revoked_by_user_id` + lifecycle CHECKs |
+| `security_events` | Security event stream (non-privileged; namespaced category, outcome allowlist, bounded 16 KB JSON object `meta` CHECK + validated writer) |
+| `audit_logs` | Privileged admin audit foundation (namespaced category, outcome allowlist, bounded 16 KB JSON object `meta` CHECK + append-only runtime DB role grants + validated writer) |
+| `outbox_events` | Transactional outbox (namespaced `event_type`, `payload_version >= 1`, `attempt_count >= 0`, bounded 64 KB JSON object `payload`, lifecycle & `last_error` length CHECKs + validated writer) |
 | `branding_config` / `platform_settings` | Config key/value |
-| `privacy_settings` | Stub privacy flags (minor defaults later) |
+| `privacy_settings` | Protective defaults (`false`) privacy flags (expand Phase 3) |
 | `data_deletion_requests` | Deletion lifecycle stub |
 
 ### Entity relationship (Phase 1B)
@@ -61,6 +68,7 @@ erDiagram
   users ||--o{ sessions : has
   users ||--o{ device_sessions : has
   users ||--o{ account_tokens : has
+  user_emails ||--o{ account_tokens : verifies
   users ||--o{ mfa_factors : has
   users ||--o{ mfa_recovery_codes : has
   users ||--o| user_age_state : has
@@ -81,17 +89,17 @@ erDiagram
 
 | Draft | Phase 1B decision |
 |---|---|
-| Separate `email_verification_tokens` / `password_reset_tokens` | Unified `account_tokens.purpose` for atomic consumption helpers |
+| Separate `email_verification_tokens` / `password_reset_tokens` | Unified `account_tokens.purpose` with immutable `target_email_id`/`target_email_normalized` binding for `email_verification` |
 | DOB on `users` | Moved to `user_age_state` for access-boundary clarity |
-| `citext` columns | `text` + normalized uniqueness columns (portable; explicit rules) |
+| `citext` columns | `text` + normalized uniqueness columns with DB CHECK constraints |
 | UUIDv7 | UUID v4 via `gen_random_uuid()` for now; revisit if ordering needed |
 
 ### Constraints & indexes (highlights)
 
-- Unique: `users.username_normalized`, `users.public_account_id`, `user_emails.email_normalized`, `sessions.token_hash`, `account_tokens.token_hash`, active `user_roles(user_id, role_id)`  
-- Checks: account status, token purpose, MFA method, age eligibility/band/assurance, outbox status, role history action  
-- FK `onDelete: restrict` for security-sensitive ownership (credentials, sessions, age, etc.)  
-- Audit actor/target FKs use `set null` so audit rows can outlive accounts  
+- Unique: `users.username_normalized`, `users.public_account_id`, `user_emails.email_normalized`, partial unique `user_emails_one_primary_per_user_uidx` (`WHERE is_primary = true`), `sessions.token_hash`, `device_sessions.device_token_hash`, `account_tokens.token_hash`, `mfa_recovery_codes.code_hash`, `staff_invites.token_hash`, active `user_roles(user_id, role_id)`, `outbox_events.event_id`, partial unique `outbox_events.idempotency_key`  
+- Checks: account status & lifecycle, normalized username/email, credential algo/format/counter, canonical SHA-256 token digests, session expiry/revocation ordering, account token lifecycle & email binding, MFA secret/key pairing, staff invite lifecycle, age eligibility/band cross-field consistency/confidence/DOB floor/protective restrictions JSON, audit/security/outbox namespaces/outcomes/sizes/retries/versions/lifecycle  
+- FK `onDelete: restrict` for security-sensitive ownership (credentials, sessions, age, email verification targets, etc.)  
+- Audit actor/target FKs use `set null` so audit rows outlive account deletion  
 
 ---
 

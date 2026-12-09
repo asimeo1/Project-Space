@@ -37,8 +37,11 @@ This is a **TypeScript/Node.js** application. Presentation HTML/CSS are not a su
 
 - `security_events`: account/auth security stream  
 - `audit_logs`: privileged administrative actions  
+- Validated write interfaces (`recordAuditLog`, `recordSecurityEvent`, `enqueueOutboxEvent` in `packages/db/src/events.ts`) enforce dot-namespaced categories/event types, payload byte caps (`16 KB` audit/security, `64 KB` outbox), and recursive rejection of secret keys (`password`, `rawToken`, `mfaSecret`, `recoveryCode`, `cookie`, `authorization`, `dateOfBirth`) and secret-shaped values (JWTs, PEM blocks, Argon2id strings, credentialed URLs)  
+- PostgreSQL runtime role separation (`retro_api_runtime` append-only `INSERT`/`SELECT` on `audit_logs` and `security_events`, no `UPDATE`/`DELETE`, no DDL; `retro_worker_runtime` zero access to `credentials`/`mfa_*`/`audit_logs`; verified in `roles.integration.test.ts`)  
 - Ordinary Postgres rows are **not** claimed tamper-proof; future WORM/hash-chain design remains planned  
-- Dependency advisories tracked in `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md` (dev vulns are not “harmless by default”)
+- Dependency advisories are enforced via `scripts/check-dependency-audit.mjs` + `security/dependency-audit-baseline.json` (fail-closed on unapproved high/critical or expired exceptions; tracked in `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`)  
+- Dedicated secret scanning via pinned SHA-256-verified **Gitleaks v8.28.0** (`scripts/run-gitleaks.mjs`, `--redact`, full Git history + working tree; zero regex fallback) and commit-SHA-pinned GitHub Actions in `.github/workflows/ci.yml`
 
 ## Authorization
 

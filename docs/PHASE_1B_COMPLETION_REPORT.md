@@ -1,115 +1,79 @@
-# Phase 1B Completion Report — Database Foundation
+# Phase 1B Completion Report — Database Foundation (Revision 1)
 
 **Date:** 2026-12-09  
 **Branch:** `phase-1b-database-foundation`  
-**Base:** Phase 1A approved (`32cea74` on `main`)  
-**Decision:** Stop before Phase 1C pending owner ACK.
+**Base:** Phase 1A approved (`32cea74` on `main`); prior audited Phase 1B snapshot (`e9cdd4c`)  
+**Decision:** Stop after Phase 1B Revision 1 pending independent review and explicit owner ACK. **Phase 1C remains paused.**
 
-## 1. Implementation summary
+## 1. Implementation Summary
 
-Implemented `@retro-social/db` with Drizzle ORM, committed SQL migration `0000_famous_mongoose.sql`, pooled Postgres client, migration/seed/status CLIs, synthetic development seed, and PostgreSQL integration tests. Identity, credentials, sessions, account tokens, MFA foundations, age eligibility, legal consent, RBAC, security events, audit logs, and transactional outbox schemas are in place with constraints and indexes. No auth endpoints or social features were added.
+Phase 1B established `@retro-social/db` with Drizzle ORM (`0.45.4`) and PostgreSQL 16.6 (26 foundation tables). **Phase 1B Revision 1** resolved all 11 findings (`P1B-01` through `P1B-11`) from the independent external audit (`docs/PHASE_1B_EXTERNAL_AUDIT_RESPONSE.md`):
 
-## 2. Significant files
+- **P1B-01 & P1B-02:** Central fail-closed disposable-DB guard (`db-guard.ts`), no `DATABASE_URL` fallback, no `ALLOW_DESTRUCTIVE_DB_RESET` bypass, live `current_database()`/`current_user` verification, explicit 26-table allowlist truncation without open-ended `CASCADE`, reset clearing both `drizzle` and `public` schemas, and `REVOKE ALL ON SCHEMA public FROM PUBLIC`.
+- **P1B-03:** PostgreSQL session advisory-locked migration runner (`migrate.ts`) on a single pinned `PoolClient` with bounded timeout (`MigrationLockTimeoutError`) and safe unlock in `finally`.
+- **P1B-04:** Forward corrective migration `0001_phase1b_rev1_hardening.sql` + deterministic age evaluator (`age.ts`) with cross-field DB consistency CHECKs, fail-closed `age_restrictions` JSON defaults, leap-year Feb 29 handling, confidence bounds, stale cached-band reconciliation, and controlled DOB correction validation.
+- **P1B-05:** Fail-closed development seed (`seed/dev.ts`) permitting only explicit `APP_ENV=local` or `APP_ENV=test` with verified DB identity, non-authenticable `synthetic_disabled` credentials, and preservation of existing roles/users.
+- **P1B-06:** Canonical 64-char hex SHA-256 token digests (`crypto-format.ts`), single-primary-email partial unique index, immutable `target_email_id`/`target_email_normalized` binding for `email_verification` tokens, credential/session/token/MFA/staff-invite lifecycle CHECKs, and preserved atomic single-use consumption.
+- **P1B-07:** Local/test PostgreSQL least-privilege role provisioning (`roles.ts`: `retro_migrator`, `retro_api_runtime`, `retro_worker_runtime`, `retro_ops_readonly`, `retro_test_runner`) with live `42501` permission-denial integration tests (`roles.integration.test.ts`).
+- **P1B-08:** Narrowed root `@retro-social/db` exports, workspace-scoped ESLint `no-restricted-imports` rules (`eslint.config.js`), transitive workspace dependency-graph checks, source scans, and programmatic ESLint negative-fixture tests (`boundary.test.ts`).
+- **P1B-09:** Validated audit/security/outbox write helpers (`events.ts`) with recursive sensitive-key and secret-pattern rejection, payload size caps, positive `payload_version`, non-negative `attempt_count`, lifecycle timestamp CHECKs, and atomic rollback tests.
+- **P1B-10:** Upgraded `vitest@^4.1.12`, `vite@^6.4.4`, `postcss>=8.5.23`, `tinypool>=2.1.2` (eliminating all 3 dev criticals, Vite high, and all 4 PostCSS advisories: 22 → 4 total advisories), replaced `continue-on-error` with fail-closed `scripts/check-dependency-audit.mjs` + expiring `security/dependency-audit-baseline.json`, replaced regex fallback with SHA-256-verified pinned Gitleaks `v8.28.0` (`scripts/run-gitleaks.mjs`, `--redact`), pinned all GitHub Actions to verified 40-char commit SHAs, and expanded CI branch triggers to `phase-*`.
+- **P1B-11:** Replaced generic `.rejects.toThrow()` checks with explicit PostgreSQL SQLSTATE (`23505`, `23503`, `23514`, `42501`) and constraint-name assertions across all suites.
 
-- `packages/db/src/schema/**` — table definitions  
-- `packages/db/migrations/**` — committed migration + meta  
-- `packages/db/src/client.ts`, `migrate*.ts`, `seed/dev.ts`, `test-utils.ts`  
-- `packages/db/src/foundation.integration.test.ts`  
-- `.github/workflows/ci.yml` — Postgres service + migration/integration  
-- `docs/DATABASE_SCHEMA.md`, `DATABASE_OPERATIONS.md`, `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`, `BLOGS_SPECIFICATION.md`
+No authentication endpoints, social features, or Blogs implementation were added.
 
-## 3. Implemented tables (26)
+## 2. Migrations (Append-Only)
+
+| Migration | Status | Notes |
+|---|---|---|
+| `0000_famous_mongoose.sql` | Preserved unmodified | Initial 26-table Phase 1B foundation |
+| `0001_phase1b_rev1_hardening.sql` | Added in Revision 1 | Forward corrective constraints, partial unique index, email-verification token binding, staff-invite revocation columns, fail-closed age defaults, audit/outbox CHECKs, and safe upgrade of legacy `0000` rows |
+
+## 3. Implemented Tables (26)
 
 `users`, `reserved_usernames`, `user_emails`, `credentials`, `sessions`, `device_sessions`, `account_tokens`, `mfa_factors`, `mfa_recovery_codes`, `user_age_state`, `age_assurance_records`, `legal_policies`, `legal_consent_records`, `permissions`, `roles`, `role_permissions`, `user_roles`, `role_assignment_history`, `staff_invites`, `security_events`, `audit_logs`, `outbox_events`, `branding_config`, `platform_settings`, `privacy_settings`, `data_deletion_requests`
 
-## 4. ER overview
+## 4. Verification & Test Counts (Phase 1B Revision 1)
 
-See mermaid diagram in `docs/DATABASE_SCHEMA.md`.
-
-## 5. Migration history
-
-| Migration | Notes |
+| Suite / Check | Result |
 |---|---|
-| `0000_famous_mongoose.sql` | Initial Phase 1B foundation |
-
-## 6. Constraints and indexes
-
-Unique normalized username/email; unique token/session hashes; partial unique active role assignments; check constraints for statuses/purposes/age/outbox; restrict FKs on security-sensitive ownership; audit FKs set-null.
-
-## 7. Security architecture decisions
-
-- Password hashes only in `credentials`; Argon2id PHC field  
-- Session/auth tokens hashed only  
-- Unified `account_tokens` with atomic `consumeAccountToken`  
-- MFA ciphertext + key_version; **no** placeholder crypto; enrollment deferred  
-- Age DOB isolated in `user_age_state`  
-- Email normalisation: trim+lower only  
-- Production DB roles documented (migration vs runtime; no app superuser)  
-- Advisories: temporary local-dev acceptance only — see remediation register  
-
-## 8. Test commands and results (local)
-
-| Check | Result |
-|---|---|
-| `pnpm typecheck` | Pass |
-| `pnpm lint` | Pass |
+| `pnpm install --frozen-lockfile` | Pass |
 | `pnpm format:check` | Pass |
-| `pnpm test` | Pass (Phase 1A suite + db unit 5) |
-| `pnpm test:db:integration` | Pass — **13** integration tests |
-| `pnpm build` | Pass |
-| `pnpm audit --prod` | 6 findings remain (documented; not suppressed) |
+| `pnpm typecheck` (11 packages) | Pass |
+| `pnpm lint` (including ESLint boundary rules) | Pass |
+| Unit tests (`pnpm test`) | **48 passed** (35 `@retro-social/db` + 13 Phase 1A across 13 test files) |
+| PostgreSQL integration tests (`pnpm test:db:integration`) | **19 passed** across 4 suites (`foundation` 9, `roles` 5, `migrate-concurrency` 3, `reset-rebuild` 2 including `0000→0001` upgrade) |
+| Production builds (`pnpm build`) | Pass |
+| Dependency security gate (`pnpm security:audit`) | Pass (`0` critical, `1` tracked non-expired high [`zod`], `0` unapproved, `0` expired) + failing-fixture verified |
+| Dedicated secret scan (`pnpm security:secrets`) | Pass (Gitleaks `v8.28.0`, SHA-256 verified, `--redact`, Git history + working tree, `0` leaks) + failing-fixture verified |
 
-## 9. Test counts
+## 5. Dependency Advisory Status
 
-| Suite | Count |
-|---|---|
-| Unit (monorepo `pnpm test`, including db unit) | Prior 13 + db boundary/identity → **18** unit tests across packages with tests |
-| DB integration | **13** |
-| Combined meaningful new DB coverage | 5 unit + 13 integration |
+Total advisories reduced from **22 → 4**:
+- **Critical:** `0` (all 3 Vitest/Tinypool dev criticals remediated)
+- **High:** `1` — `GHSA-mrhx-c7xc-m3w5` (`zod@3.25.76`, tracked in `security/dependency-audit-baseline.json`, `expiresAt: 2027-01-31`, mandatory pre-Phase-1C authentication gate)
+- **Moderate:** `2` — `GHSA-36xv-jgw5-4q75` (`@nestjs/core` SSE, unreachable), `GHSA-67mh-4wv8-2f99` (`esbuild`, dev-only)
+- **Low:** `1` — `GHSA-g7r4-m6w7-qqqr` (`esbuild`, dev-only)
 
-## 10. Remote CI
+See `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`.
 
-- Code + migration + DB integration verification: https://github.com/asimeo1/Project-Space/actions/runs/48162239515 (`3cd738d`, `completed` / `success`) and https://github.com/asimeo1/Project-Space/actions/runs/48164106725 (`abb7f58`, `completed` / `success`) on `phase-1b-database-foundation`.
-- Includes frozen install, format, typecheck, lint, unit tests, **DB migrate + integration tests**, production build, audit (`continue-on-error`), and secret scan.
-- Final branch-tip CI run on this documentation-completion commit is verified on GitHub Actions (`https://github.com/asimeo1/Project-Space/actions`) and reported in the delivery summary.
+## 6. Blogs Documentation Status
 
-## 11. Dependency advisory status
+**Preserved unchanged (documentation accepted for planning; not implemented).**  
+All 16 sections of `docs/BLOGS_SPECIFICATION.md`, all 41 proposed categories, all 66 `REQ-BLOG*` requirements, and `docs/ORIGINAL_MASTER_SPECIFICATION.md` remain completely intact with zero Blogs code or migrations.
 
-Unchanged production residual: PostCSS (via Next) highs (×2), Zod high (×1), moderate (×3 incl. Nest SSE). Dev criticals: Vitest/Tinypool (×3). Register: `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`. **Not** production-approved; Zod gate remains in place before Phase 1C auth approval.
+## 7. Remaining Limitations & Deferred Items
 
-## 12. Blogs documentation status
+1. `zod@3.25.x` high advisory (`GHSA-mrhx-c7xc-m3w5`) requires evaluation/remediation before Phase 1C authentication approval (`expiresAt: 2027-01-31`).
+2. Cloud/production PostgreSQL role IaC, secret-manager rotation, VPC networking, and TLS `verify-full` are deferred to the infrastructure deployment milestone.
+3. MFA enrollment remains disabled until KMS-backed envelope encryption exists (Phase 1C/1D).
+4. Public registration (`PUBLIC-REGISTRATION`), age-assurance vendor (`AGE-ASSURANCE-PROVIDER`), adult-minor messaging (`MSG-ADULT-MINOR`), and final staff permission matrix (`STAFF-MATRIX`) remain intentionally `Unset`/`Proposed` in `DECISION_REGISTER.md`.
+5. Event delivery processors, WORM/hash-chain audit storage, auth endpoints, RBAC middleware, profiles, blogs, forums, messaging, XP, and admin UI remain deferred to Phases 1C–13.
 
-**Complete (documentation-only; not implemented).**
-- `docs/BLOGS_SPECIFICATION.md` replaced with the complete 16-section owner addendum.
-- All 41 proposed categories across 6 groups preserved (`REQ-BLOG-CAT-001`..`REQ-BLOG-CAT-041`), Official Announcements staff-restricted, no SpaceHey category.
-- Expanded `REQ-BLOG-*` in `docs/REQUIREMENTS_CATALOGUE.md` to **66** individually traceable requirements (`REQ-BLOG-001`..`025` + `REQ-BLOG-CAT-001`..`041`).
-- Proposed Blog Quality Engine weights (100%), organic ranking weights (100%), AI thresholds, recommendation signals, category catalogue, XP rules, and 8 proposed achievements recorded as `Proposed` / `Unset` in `docs/DECISION_REGISTER.md`.
-- Updated `REQUIREMENTS_TRACEABILITY.md`, `PRODUCT_REQUIREMENTS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_SPECIFICATION.md`, `MODERATION_POLICY.md`, `ADMIN_PERMISSIONS.md`, `CHILD_SAFETY.md`, `IMPLEMENTATION_ROADMAP.md`, `DEVELOPMENT_PROGRESS.md`, and `README.md`.
-- `docs/ORIGINAL_MASTER_SPECIFICATION.md` untouched. Zero Blogs code, APIs, or migrations introduced.
+## 8. Phase 1C Readiness Assessment
 
-## 13. Outstanding blockers
+**Ready for Phase 1B Revision 1 independent re-audit and owner approval.** Once approved and merged, Phase 1C (Authentication) may proceed subject to the mandatory Zod 3→4 remediation/review gate prior to Phase 1C approval.
 
-1. Production dependency highs remain (local-dev temporary acceptance only; Zod gate before Phase 1C auth approval)  
-2. Vitest/Tinypool dev criticals — remediate before Phase 1G / sooner if CI-reachable  
-3. MFA cannot be enabled until real KMS  
-4. External Phase 1B database audit and explicit owner approval required before merging or starting Phase 1C  
+## Explicit Stop
 
-## 14. Deferred
-
-Auth endpoints, session service, email delivery, RBAC enforcement, owner bootstrap, profiles, blogs (Phases 6, 9, 11), forums, messaging, XP, admin UI, production deploy.
-
-## 15. Git
-
-| Item | Value |
-|---|---|
-| Branch | `phase-1b-database-foundation` (not merged to `main`) |
-| Prior verified tip | `abb7f581d204da2be774ca882e857ea178bb0968` ([CI run 48164106725](https://github.com/asimeo1/Project-Space/actions/runs/48164106725)) |
-| Documentation completion | Committed to `phase-1b-database-foundation` and verified via remote CI |
-
-## 16. Phase 1C readiness
-
-**Conditionally ready** after owner review of this branch/CI and acceptance of remaining advisory gates for continued local work. Phase 1C must still remediate/review **Zod** before auth approval per owner gate.
-
-## Explicit stop
-
-**Phase 1C not started.**
+**Phase 1C not started. Not merged into `main`. Public registration and deployment remain disabled.**
