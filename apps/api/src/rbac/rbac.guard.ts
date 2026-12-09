@@ -51,7 +51,7 @@ export const RequireStaffSession = () =>
 @Injectable()
 export class RbacPermissionGuard implements CanActivate {
   constructor(
-    private readonly reflector: Reflector,
+    @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(AUTH_RBAC_SERVICE) private readonly rbacService: RbacService,
   ) {}

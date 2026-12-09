@@ -151,6 +151,11 @@ async function dispatchPendingOutboxToMailpit(
       idempotencyKey,
       payload: row.payload as Record<string, unknown>,
       sessionSecret: TEST_SESSION_SECRET,
+      outboxKeyRing: {
+        provider: "local_key_ring",
+        activeKeyVersion: "outbox-local-v1",
+        localKeyRing: {},
+      },
     });
     await emailProvider.sendEmail({
       to: content.recipientEmail,

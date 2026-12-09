@@ -23,76 +23,150 @@ export interface AuthOutboxEmailContent {
   textBody: string;
 }
 
+export interface OutboxKeyRingConfig {
+  provider: "local_key_ring" | "kms_unconfigured";
+  activeKeyVersion: string;
+  localKeyRing: Record<string, string>;
+}
+
 export interface SealedOutboxEmailPayload {
-  version: 1;
+  version: 1 | 2;
   cipher: "aes-256-gcm";
+  /** Present on v2 envelopes (key-separated, rotation-capable key ring). */
+  keyVersion?: string;
   template: AuthOutboxEmailTemplate;
   /** Base64url-encoded `iv.authTag.ciphertext` — never stores raw tokens or plaintext email addresses in DB. */
   sealedEnvelope: string;
   [key: string]: unknown;
 }
 
-const ENVELOPE_DOMAIN_PREFIX = "ps-outbox-email-v1";
+const ENVELOPE_DOMAIN_PREFIX_V1 = "ps-outbox-email-v1";
+const ENVELOPE_DOMAIN_PREFIX_V2 = "ps-outbox-email-v2";
 
-function deriveEnvelopeKey(sessionSecret: string): Buffer {
+function deriveLegacyV1EnvelopeKey(sessionSecret: string): Buffer {
   if (!sessionSecret || sessionSecret.length < 32) {
     throw new Error(
-      "SESSION_SECRET (>= 32 chars) is required to seal/unseal outbox email payloads",
+      "SESSION_SECRET (>= 32 chars) is required to seal/unseal legacy v1 outbox email payloads",
     );
   }
   return createHmac("sha256", sessionSecret)
-    .update(`${ENVELOPE_DOMAIN_PREFIX}:aes-256-gcm-key`, "utf8")
+    .update(`${ENVELOPE_DOMAIN_PREFIX_V1}:aes-256-gcm-key`, "utf8")
     .digest();
 }
 
-function buildAad(eventType: AuthOutboxEmailEventType, idempotencyKey: string): Buffer {
-  return Buffer.from(`${ENVELOPE_DOMAIN_PREFIX}:${eventType}:${idempotencyKey}`, "utf8");
+function resolveV2Key(
+  keyRingConfig: OutboxKeyRingConfig,
+  keyVersion: string,
+  fallbackSessionSecret?: string,
+): Buffer {
+  if (keyRingConfig.provider !== "local_key_ring") {
+    throw new Error(
+      "Outbox encryption KMS provider is unconfigured (fail-closed; production KMS pending owner approval)",
+    );
+  }
+  const hexKey = keyRingConfig.localKeyRing[keyVersion];
+  if (hexKey) {
+    if (!/^[0-9a-fA-F]{64}$/.test(hexKey)) {
+      throw new Error(`Invalid outbox encryption key hex format for version "${keyVersion}"`);
+    }
+    return Buffer.from(hexKey, "hex");
+  }
+  // If no explicit OUTBOX_ENCRYPTION_KEYS ring is configured in local dev, derive a dedicated
+  // version-bound local key separated from v1/session contexts (explicit ring always takes precedence).
+  if (
+    Object.keys(keyRingConfig.localKeyRing).length === 0 &&
+    fallbackSessionSecret &&
+    fallbackSessionSecret.length >= 32
+  ) {
+    return createHmac("sha256", fallbackSessionSecret)
+      .update(`${ENVELOPE_DOMAIN_PREFIX_V2}:local-fallback:${keyVersion}`, "utf8")
+      .digest();
+  }
+  throw new Error(`Unknown outbox encryption keyVersion "${keyVersion}"`);
+}
+
+function buildV1Aad(eventType: AuthOutboxEmailEventType, idempotencyKey: string): Buffer {
+  return Buffer.from(`${ENVELOPE_DOMAIN_PREFIX_V1}:${eventType}:${idempotencyKey}`, "utf8");
+}
+
+function buildV2Aad(
+  eventType: AuthOutboxEmailEventType,
+  idempotencyKey: string,
+  keyVersion: string,
+): Buffer {
+  return Buffer.from(
+    `${ENVELOPE_DOMAIN_PREFIX_V2}:${eventType}:${idempotencyKey}:${keyVersion}`,
+    "utf8",
+  );
 }
 
 /**
- * Encrypts a transactional email payload with AES-256-GCM + AAD bound to `(eventType, idempotencyKey)`
- * so raw verification/recovery tokens and plaintext addresses are NEVER stored in `app.outbox_events`.
+ * Encrypts a transactional email payload with AES-256-GCM + unique 96-bit CSPRNG nonce + AAD.
+ * - Uses v2 key-separated, versioned key ring whenever `outboxKeyRing` is provided.
+ * - Falls back to legacy v1 domain-separated derivation only for callers omitting `outboxKeyRing`.
  */
 export function sealAuthOutboxEmailPayload(input: {
   eventType: AuthOutboxEmailEventType;
   idempotencyKey: string;
   content: AuthOutboxEmailContent;
-  sessionSecret: string;
+  sessionSecret?: string;
+  outboxKeyRing?: OutboxKeyRingConfig;
 }): SealedOutboxEmailPayload {
-  const key = deriveEnvelopeKey(input.sessionSecret);
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key, iv);
-  cipher.setAAD(buildAad(input.eventType, input.idempotencyKey));
-
   const plaintext = Buffer.from(JSON.stringify(input.content), "utf8");
+
+  if (input.outboxKeyRing) {
+    const keyVersion = input.outboxKeyRing.activeKeyVersion;
+    const key = resolveV2Key(input.outboxKeyRing, keyVersion, input.sessionSecret);
+    const cipher = createCipheriv("aes-256-gcm", key, iv);
+    cipher.setAAD(buildV2Aad(input.eventType, input.idempotencyKey, keyVersion));
+    const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const authTag = cipher.getAuthTag();
+    return {
+      version: 2,
+      cipher: "aes-256-gcm",
+      keyVersion,
+      template: input.content.template,
+      sealedEnvelope: [
+        iv.toString("base64url"),
+        authTag.toString("base64url"),
+        encrypted.toString("base64url"),
+      ].join("."),
+    };
+  }
+
+  const key = deriveLegacyV1EnvelopeKey(input.sessionSecret ?? "");
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  cipher.setAAD(buildV1Aad(input.eventType, input.idempotencyKey));
   const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
-
-  const sealedEnvelope = [
-    iv.toString("base64url"),
-    authTag.toString("base64url"),
-    encrypted.toString("base64url"),
-  ].join(".");
 
   return {
     version: 1,
     cipher: "aes-256-gcm",
     template: input.content.template,
-    sealedEnvelope,
+    sealedEnvelope: [
+      iv.toString("base64url"),
+      authTag.toString("base64url"),
+      encrypted.toString("base64url"),
+    ].join("."),
   };
 }
 
 /**
  * Decrypts and authenticates an outbox email payload created by `sealAuthOutboxEmailPayload`.
+ * Supports versioned v2 key rotation (via `outboxKeyRing`) and backwards-compatible v1 envelopes.
  */
 export function unsealAuthOutboxEmailPayload(input: {
   eventType: AuthOutboxEmailEventType;
   idempotencyKey: string;
   payload: Record<string, unknown>;
-  sessionSecret: string;
+  sessionSecret?: string;
+  outboxKeyRing?: OutboxKeyRingConfig;
 }): AuthOutboxEmailContent {
+  const version = input.payload.version;
   if (
-    input.payload.version !== 1 ||
+    (version !== 1 && version !== 2) ||
     input.payload.cipher !== "aes-256-gcm" ||
     typeof input.payload.sealedEnvelope !== "string"
   ) {
@@ -111,9 +185,24 @@ export function unsealAuthOutboxEmailPayload(input: {
     throw new Error("Corrupted sealed outbox email envelope lengths");
   }
 
-  const key = deriveEnvelopeKey(input.sessionSecret);
+  let key: Buffer;
+  let aad: Buffer;
+  if (version === 2) {
+    if (typeof input.payload.keyVersion !== "string" || !input.payload.keyVersion) {
+      throw new Error("Missing keyVersion on v2 sealed outbox email payload");
+    }
+    if (!input.outboxKeyRing) {
+      throw new Error("outboxKeyRing is required to unseal v2 outbox email payloads");
+    }
+    key = resolveV2Key(input.outboxKeyRing, input.payload.keyVersion, input.sessionSecret);
+    aad = buildV2Aad(input.eventType, input.idempotencyKey, input.payload.keyVersion);
+  } else {
+    key = deriveLegacyV1EnvelopeKey(input.sessionSecret ?? "");
+    aad = buildV1Aad(input.eventType, input.idempotencyKey);
+  }
+
   const decipher = createDecipheriv("aes-256-gcm", key, iv);
-  decipher.setAAD(buildAad(input.eventType, input.idempotencyKey));
+  decipher.setAAD(aad);
   decipher.setAuthTag(authTag);
 
   const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");

@@ -358,6 +358,7 @@ export class AccountSecurityService {
           eventType: "auth.email.security_notice",
           idempotencyKey,
           sessionSecret: this.config.sessionSecret,
+          outboxKeyRing: this.config.auth.outboxEncryption,
           content: buildSecurityNoticeEmailContent({
             recipientEmail: primaryEmail.email,
             eventTitle: "Your password was changed",
@@ -606,6 +607,7 @@ export class AccountSecurityService {
             eventType: "auth.email.email_change_requested",
             idempotencyKey: confirmIdempotencyKey,
             sessionSecret: this.config.sessionSecret,
+            outboxKeyRing: this.config.auth.outboxEncryption,
             content: buildEmailChangeConfirmContent({
               recipientEmail: emailCheck.email,
               publicOrigin: this.config.public.publicOrigin,
@@ -624,6 +626,7 @@ export class AccountSecurityService {
             eventType: "auth.email.security_notice",
             idempotencyKey: alertIdempotencyKey,
             sessionSecret: this.config.sessionSecret,
+            outboxKeyRing: this.config.auth.outboxEncryption,
             content: buildSecurityNoticeEmailContent({
               recipientEmail: currentPrimary.email,
               eventTitle: "Email address change requested",
@@ -826,6 +829,7 @@ export class AccountSecurityService {
             eventType: "auth.email.security_notice",
             idempotencyKey: oldNoticeKey,
             sessionSecret: this.config.sessionSecret,
+            outboxKeyRing: this.config.auth.outboxEncryption,
             content: buildSecurityNoticeEmailContent({
               recipientEmail: oldPrimary.email,
               eventTitle: "Your primary email address was changed",
@@ -843,6 +847,7 @@ export class AccountSecurityService {
           eventType: "auth.email.security_notice",
           idempotencyKey: newNoticeKey,
           sessionSecret: this.config.sessionSecret,
+          outboxKeyRing: this.config.auth.outboxEncryption,
           content: buildSecurityNoticeEmailContent({
             recipientEmail: targetRow.email,
             eventTitle: "New primary email confirmed",

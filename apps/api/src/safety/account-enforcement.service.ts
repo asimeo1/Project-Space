@@ -827,6 +827,7 @@ export class AccountEnforcementService {
         eventType: "auth.email.enforcement_notice",
         idempotencyKey: input.idempotencyKey,
         sessionSecret: this.config.sessionSecret,
+        outboxKeyRing: this.config.auth.outboxEncryption,
         content: buildEnforcementNoticeEmailContent({
           recipientEmail: primaryEmail.email,
           action: input.action,

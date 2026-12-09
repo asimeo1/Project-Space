@@ -682,6 +682,7 @@ export class AppealsService {
             eventType: "auth.email.appeal_decision",
             idempotencyKey,
             sessionSecret: this.config.sessionSecret,
+            outboxKeyRing: this.config.auth.outboxEncryption,
             content: buildAppealDecisionEmailContent({
               recipientEmail: primaryEmail.email,
               outcome: input.decision,

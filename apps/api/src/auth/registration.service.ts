@@ -472,6 +472,7 @@ export class RegistrationService {
             eventType: "auth.email.verification_requested",
             idempotencyKey: verifyIdempotencyKey,
             sessionSecret: this.config.sessionSecret,
+            outboxKeyRing: this.config.auth.outboxEncryption,
             content: buildVerificationEmailContent({
               recipientEmail: emailCheck.email,
               publicOrigin: this.config.public.publicOrigin,

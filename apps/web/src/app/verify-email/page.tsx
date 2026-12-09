@@ -64,7 +64,10 @@ function VerifyEmailInner() {
     setResendSubmitting(true);
     const res = await authApiRequest<{ accepted: true; message: string }>("/email/resend", {
       method: "POST",
-      body: { email: resendEmail.trim() },
+      body: {
+        email: resendEmail.trim(),
+        antiBotToken: `local-pass-web-${Date.now()}`,
+      },
     });
     setResendSubmitting(false);
 

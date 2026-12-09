@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(8);
+      expect(migs.rows[0]?.n).toBe(9);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -331,7 +331,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(9);
+        expect(migCount.rows[0]?.n).toBe(10);
       } finally {
         await verifyPool.end();
       }
@@ -474,6 +474,62 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       expect(tables.rows[0]?.n).toBe(0);
     } finally {
       await inspectPool.end();
+    }
+  });
+
+  it("upgrades cleanly from the hosted v0.1.0-foundation baseline (0000-0003) to 0008 under restricted retro_migrator with zero public privileges", async () => {
+    const migratorUrl = await bootstrapCleanForRestrictedMigrator(testUrl);
+
+    // 1. Apply strictly the hosted foundation baseline (`0000`–`0003`, 26 app tables)
+    const tmpBaselineDir = mkdtempSync(path.join(os.tmpdir(), "retro-hosted-baseline-0003-"));
+    try {
+      cpSync(MIGRATIONS_FOLDER, tmpBaselineDir, { recursive: true });
+      const journalPath = path.join(tmpBaselineDir, "meta", "_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+        entries: Array<{ idx: number; tag: string }>;
+      };
+      journal.entries = journal.entries.filter((e) => e.idx <= 3);
+      writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+
+      await applyMigrations(migratorUrl, { migrationsFolder: tmpBaselineDir });
+    } finally {
+      rmSync(tmpBaselineDir, { recursive: true, force: true });
+    }
+
+    // 2. Lock down `public` exactly as hosted Supabase Stage B.3 leaves it post-0003
+    await revokeTemporaryPublicPrivileges(testUrl);
+
+    // 3. Verify hosted baseline state (`26` app tables, `4` migrations, `0` public tables)
+    const checkPool = new Pool(
+      buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-upgrade-check" }),
+    );
+    try {
+      const baseTables = await checkPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
+      );
+      const baseMigs = await checkPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
+      );
+      expect(baseTables.rows[0]?.n).toBe(26);
+      expect(baseMigs.rows[0]?.n).toBe(4);
+
+      // 4. Execute forward upgrade (`0004`–`0008`) as restricted `retro_migrator` with ZERO public schema access
+      await applyMigrations(migratorUrl);
+
+      const finalTables = await checkPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
+      );
+      const finalPubTables = await checkPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`,
+      );
+      const finalMigs = await checkPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
+      );
+      expect(finalTables.rows[0]?.n).toBe(35);
+      expect(finalPubTables.rows[0]?.n).toBe(0);
+      expect(finalMigs.rows[0]?.n).toBe(9);
+    } finally {
+      await checkPool.end();
     }
   });
 });

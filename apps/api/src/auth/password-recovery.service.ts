@@ -233,6 +233,7 @@ export class PasswordRecoveryService {
         eventType: "auth.email.password_recovery_requested",
         idempotencyKey,
         sessionSecret: this.config.sessionSecret,
+        outboxKeyRing: this.config.auth.outboxEncryption,
         content: buildPasswordRecoveryEmailContent({
           recipientEmail: match.email,
           publicOrigin: this.config.public.publicOrigin,
@@ -461,6 +462,7 @@ export class PasswordRecoveryService {
           eventType: "auth.email.security_notice",
           idempotencyKey,
           sessionSecret: this.config.sessionSecret,
+          outboxKeyRing: this.config.auth.outboxEncryption,
           content: buildSecurityNoticeEmailContent({
             recipientEmail: primaryEmail.email,
             eventTitle: "Your password was reset",

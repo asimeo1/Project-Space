@@ -6,6 +6,7 @@ import {
   accountEnforcements,
   auditLogs,
   evidenceAccessHistory,
+  investigationAccessGrants,
   mfaFactors,
   moderationCases,
   outboxEvents,
@@ -299,7 +300,7 @@ export class AdminPortalService {
       conditions.push(
         or(
           ilike(users.username, pattern),
-          ilike(users.publicAccountId, pattern),
+          sql`${users.publicAccountId}::text ILIKE ${pattern}`,
           ilike(users.displayName, pattern),
         ),
       );
@@ -588,6 +589,15 @@ export class AdminPortalService {
       });
     }
 
+    const cleanCaseRef = input.caseRef.trim();
+    if (cleanCaseRef.length < 3 || cleanCaseRef.length > 64) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_CASE_REF",
+        message: "A valid case reference (3-64 characters) is required.",
+      });
+    }
+
     await this.rbacService.assertAuthorized(
       actorSession,
       {
@@ -601,6 +611,34 @@ export class AdminPortalService {
     );
 
     return withTransaction(this.dbHandle.db, async (tx) => {
+      // Phase 1G P1G-02: Bind requested `caseRef` directly to an active target-bound investigation grant!
+      const [matchingGrant] = await tx
+        .select({
+          id: investigationAccessGrants.id,
+          caseRef: investigationAccessGrants.caseRef,
+        })
+        .from(investigationAccessGrants)
+        .where(
+          and(
+            eq(investigationAccessGrants.granteeUserId, actorSession.userId),
+            eq(investigationAccessGrants.targetUserId, targetUserId),
+            eq(investigationAccessGrants.resourceScope, "age_assurance_evidence"),
+            eq(investigationAccessGrants.caseRef, cleanCaseRef),
+            isNull(investigationAccessGrants.revokedAt),
+            gt(investigationAccessGrants.expiresAt, now),
+          ),
+        )
+        .limit(1);
+
+      if (!matchingGrant) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "INVESTIGATION_GRANT_CASE_MISMATCH",
+          message:
+            "Active investigation grant does not match the specified case reference for this target account.",
+        });
+      }
+
       const [user] = await tx
         .select({
           id: users.id,
@@ -642,6 +680,20 @@ export class AdminPortalService {
         .where(eq(userAgeState.userId, targetUserId))
         .limit(1);
 
+      // Write immutable append-only `evidence_access_history` row linked directly to `grantId`.
+      await tx.insert(evidenceAccessHistory).values({
+        caseId: null,
+        evidenceItemId: null,
+        targetUserId,
+        actorUserId: actorSession.userId,
+        grantId: matchingGrant.id,
+        action: "view",
+        resourceScope: "account_pii",
+        reason: cleanReason,
+        requestId: ctx.requestId.slice(0, 128),
+        createdAt: now,
+      });
+
       await recordAuditLog(tx, {
         category: "admin.account.sensitive_pii_inspected",
         outcome: "success",
@@ -650,7 +702,8 @@ export class AdminPortalService {
         requestId: ctx.requestId,
         sourceContext: "admin.portal.sensitive_account",
         meta: {
-          caseRef: input.caseRef.trim().slice(0, 64),
+          caseRef: matchingGrant.caseRef,
+          grantId: matchingGrant.id,
           accessReason: cleanReason,
           fieldsAccessed: ["primary_email", "user_age_state"],
         },
@@ -658,7 +711,8 @@ export class AdminPortalService {
 
       return {
         audited: true,
-        caseRef: input.caseRef.trim(),
+        caseRef: matchingGrant.caseRef,
+        grantId: matchingGrant.id,
         account: {
           id: user.id,
           publicAccountId: user.publicAccountId,
@@ -679,6 +733,94 @@ export class AdminPortalService {
         },
         excludedSecretsNotice:
           "Password hashes, session token hashes, MFA secrets, and recovery-code hashes are permanently excluded from all administrative APIs.",
+      };
+    });
+  }
+
+  /**
+   * Phase 1G P1G-01: Transactionally revokes all active sessions for a target account with
+   * strict staff hierarchy enforcement (lower/equal staff cannot forcibly revoke higher/equal
+   * staff sessions) and mandatory append-only audit logging.
+   */
+  async revokeAccountSessions(
+    actorSession: ValidatedSessionContext,
+    targetUserId: string,
+    reason: string,
+    ctx: RbacRequestContext,
+    now: Date = new Date(),
+  ): Promise<{ userId: string; revokedSessionsCount: number; documentedReason: string }> {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5 || cleanReason.length > 500) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_REASON",
+        message: "A documented reason (5-500 characters) is required.",
+      });
+    }
+
+    await this.rbacService.assertAuthorized(
+      actorSession,
+      { permission: "users.sessions.revoke", requireStepUp: true },
+      ctx,
+      now,
+    );
+
+    return withTransaction(this.dbHandle.db, async (tx) => {
+      const [targetUser] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, targetUserId))
+        .for("update");
+
+      if (!targetUser) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "ACCOUNT_NOT_FOUND",
+          message: "Account not found.",
+        });
+      }
+
+      if (targetUserId !== actorSession.userId) {
+        const actorAuth = await this.rbacService.getLiveAuthorizationSnapshot(
+          tx,
+          actorSession.userId,
+        );
+        const targetAuth = await this.rbacService.getLiveAuthorizationSnapshot(tx, targetUserId);
+        if (targetAuth.isStaff && targetAuth.highestRank >= actorAuth.highestRank) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "STAFF_HIERARCHY_VIOLATION",
+            message: "Cannot revoke sessions of a staff account with equal or higher authority.",
+          });
+        }
+      }
+
+      const revokedRows = await tx
+        .update(sessions)
+        .set({
+          revokedAt: sql`GREATEST(now(), ${sessions.createdAt})`,
+          revokedReason: "security_incident",
+        })
+        .where(and(eq(sessions.userId, targetUserId), isNull(sessions.revokedAt)))
+        .returning({ id: sessions.id });
+
+      await recordAuditLog(tx, {
+        category: "admin.account.sessions_revoked",
+        outcome: "success",
+        actorUserId: actorSession.userId,
+        targetUserId,
+        requestId: ctx.requestId,
+        sourceContext: "admin.portal.revoke_sessions",
+        meta: {
+          revokedSessionsCount: revokedRows.length,
+          reason: cleanReason,
+        },
+      });
+
+      return {
+        userId: targetUserId,
+        revokedSessionsCount: revokedRows.length,
+        documentedReason: cleanReason,
       };
     });
   }
@@ -921,7 +1063,13 @@ export class AdminPortalService {
     const conditions = [];
 
     if (filters.category) {
-      conditions.push(ilike(auditLogs.category, `%${filters.category.slice(0, 64)}%`));
+      const escapedCategory = filters.category
+        .trim()
+        .slice(0, 64)
+        .replace(/[%_\\]/g, "\\$&");
+      if (escapedCategory.length > 0) {
+        conditions.push(ilike(auditLogs.category, `%${escapedCategory}%`));
+      }
     }
     if (filters.outcome) {
       conditions.push(eq(auditLogs.outcome, filters.outcome));

@@ -6,7 +6,7 @@ import { RetroChrome } from "../../components/RetroChrome";
 import { authApiRequest } from "../../lib/auth-api";
 
 export default function ForgotPasswordPage() {
-  const [identifier, setIdentifier] = useState("");
+  const [email, setEmail] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -15,15 +15,18 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!identifier.trim()) {
-      setErrorMessage("Please enter your primary email address or username.");
+    if (!email.trim()) {
+      setErrorMessage("Please enter your primary email address.");
       return;
     }
 
     setSubmitting(true);
     const res = await authApiRequest<{ accepted: true; message: string }>("/password/forgot", {
       method: "POST",
-      body: { identifier: identifier.trim() },
+      body: {
+        email: email.trim(),
+        antiBotToken: `local-pass-web-${Date.now()}`,
+      },
     });
     setSubmitting(false);
 
@@ -56,8 +59,8 @@ export default function ForgotPasswordPage() {
             ) : (
               <>
                 <p style={{ margin: "0 0 10px" }}>
-                  Enter your primary email address or username. For account privacy, the response
-                  does not confirm whether an account exists.
+                  Enter your primary email address. For account privacy, the response does not
+                  confirm whether an account exists.
                 </p>
 
                 {errorMessage ? (
@@ -68,19 +71,19 @@ export default function ForgotPasswordPage() {
 
                 <form onSubmit={(e) => void handleSubmit(e)} noValidate>
                   <div className="retro-form-row">
-                    <label htmlFor="forgot-identifier" className="retro-label">
-                      Email Address or Username
+                    <label htmlFor="forgot-email" className="retro-label">
+                      Primary Email Address
                     </label>
                     <input
-                      id="forgot-identifier"
-                      name="identifier"
-                      type="text"
+                      id="forgot-email"
+                      name="email"
+                      type="email"
                       required
                       maxLength={254}
-                      autoComplete="username"
+                      autoComplete="email"
                       className="retro-input"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
                       disabled={submitting}
                     />
                   </div>

@@ -508,6 +508,44 @@ export async function provisionDatabaseRoles(
         "meta",
       ])}) ON "app"."security_events" TO ${workerIdent}`,
     );
+    // Phase 1G retention purge worker grants: strictly scoped to expired non-held evidence redaction,
+    // expired non-held abuse-signal deletion, and append-only audit log recording (ZERO SELECT on
+    // audit_logs, storage_ref, credentials, MFA secrets, or user PII).
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "case_id",
+        "subject_user_id",
+        "retention_expires_at",
+        "legal_hold",
+        "created_at",
+        "purged_at",
+      ])}), UPDATE (${columnList([
+        "storage_ref",
+        "safe_redacted_summary",
+        "sha256_digest",
+        "purged_at",
+      ])}) ON "app"."moderation_evidence_items" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "user_id",
+        "signal_type",
+        "retention_expires_at",
+        "legal_hold",
+      ])}), UPDATE (${columnList(["resolved_at"])}), DELETE ON "app"."account_abuse_signals" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT INSERT (${columnList([
+        "category",
+        "outcome",
+        "target_user_id",
+        "request_id",
+        "source_context",
+        "meta",
+      ])}) ON "app"."audit_logs" TO ${workerIdent}`,
+    );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
     //    operational job status columns ONLY on schema app; ZERO access to audit_logs,

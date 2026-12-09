@@ -22,8 +22,6 @@ import {
   CsrfMode,
   extractRequestNetworkContext,
 } from "../auth/auth.http.js";
-import { AUTH_SESSION_SERVICE } from "../auth/auth.tokens.js";
-import { SessionService } from "../auth/session.service.js";
 import {
   RbacPermissionGuard,
   RequirePermission,
@@ -210,7 +208,6 @@ export class AdminController {
   constructor(
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(ADMIN_PORTAL_SERVICE) private readonly adminService: AdminPortalService,
-    @Inject(AUTH_SESSION_SERVICE) private readonly sessionService: SessionService,
     @Inject(SAFETY_MODERATION_CASE_SERVICE)
     private readonly caseService: ModerationCaseService,
     @Inject(SAFETY_ACCOUNT_ENFORCEMENT_SERVICE)
@@ -296,20 +293,12 @@ export class AdminController {
   ) {
     const validUserId = uuidParamSchema.parse(userId);
     const body = revokeUserSessionsSchema.parse(rawBody);
-    const ctx = this.buildCtx(req);
-    const revokedCount = await this.sessionService.revokeAllUserSessions({
-      userId: validUserId,
-      actingSessionId: req.authSession!.sessionId,
-      reason: "security_incident",
-      requestId: ctx.requestId,
-      ip: ctx.ip,
-      countryApprox: ctx.countryApprox,
-    });
-    return {
-      userId: validUserId,
-      revokedSessionsCount: revokedCount,
-      documentedReason: body.reason,
-    };
+    return this.adminService.revokeAccountSessions(
+      req.authSession!,
+      validUserId,
+      body.reason,
+      this.buildCtx(req),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -556,12 +545,13 @@ export class AdminController {
   ) {
     const validCaseId = uuidParamSchema.parse(caseId);
     const validEvidenceId = uuidParamSchema.parse(evidenceId);
+    const cleanReason = reason?.trim() ?? "";
     return this.caseService.inspectEvidenceItem(
       req.authSession!,
       {
         caseId: validCaseId,
         evidenceId: validEvidenceId,
-        reason: reason ?? "Case-scoped moderation evidence inspection",
+        reason: cleanReason,
       },
       this.buildCtx(req),
     );

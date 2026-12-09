@@ -120,6 +120,11 @@ export const moderationEvidenceItems = appSchema.table(
     sha256Digest: text("sha256_digest"),
     retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }).notNull(),
     legalHold: boolean("legal_hold").notNull().default(false),
+    legalHoldReason: text("legal_hold_reason"),
+    legalHoldSetByUserId: uuid("legal_hold_set_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    legalHoldSetAt: timestamp("legal_hold_set_at", { withTimezone: true }),
     createdByUserId: uuid("created_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -273,6 +278,12 @@ export const accountAbuseSignals = appSchema.table(
     autoActionProhibited: boolean("auto_action_prohibited").notNull().default(true),
     signalMeta: jsonb("signal_meta").notNull().default({}),
     retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }).notNull(),
+    legalHold: boolean("legal_hold").notNull().default(false),
+    legalHoldReason: text("legal_hold_reason"),
+    legalHoldSetByUserId: uuid("legal_hold_set_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    legalHoldSetAt: timestamp("legal_hold_set_at", { withTimezone: true }),
     caseId: uuid("case_id").references(() => moderationCases.id, { onDelete: "set null" }),
     recordedByUserId: uuid("recorded_by_user_id").references(() => users.id, {
       onDelete: "set null",

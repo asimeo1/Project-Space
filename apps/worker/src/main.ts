@@ -3,6 +3,7 @@ import { createDb } from "@retro-social/db/client";
 import { createLogger } from "@retro-social/logger";
 import Redis from "ioredis";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
+import { RetentionPurgeWorker } from "./retention-purge.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -31,9 +32,13 @@ async function main() {
 
   const emailTransport = createOutboxEmailTransport(config.public.appEnv, config.auth.email);
   const outboxDispatcher = new OutboxEmailDispatcher(dbHandle, config, emailTransport);
+  const retentionPurgeWorker = new RetentionPurgeWorker(dbHandle, {
+    batchSize: config.retention.purgeBatchSize,
+  });
 
   let ready = false;
   let polling = false;
+  let purging = false;
 
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
@@ -80,6 +85,28 @@ async function main() {
         polling = false;
       });
   }, 2_000);
+
+  if (config.retention.purgeEnabled) {
+    setInterval(() => {
+      if (!ready || purging) return;
+      purging = true;
+      void retentionPurgeWorker
+        .processBatch()
+        .then((res) => {
+          if (res.evidencePurged > 0 || res.abuseSignalsDeleted > 0) {
+            logger.info("worker_retention_purge_batch", { ...res });
+          }
+        })
+        .catch((err: unknown) => {
+          logger.error("worker_retention_purge_error", {
+            error: err instanceof Error ? err.message : "unknown",
+          });
+        })
+        .finally(() => {
+          purging = false;
+        });
+    }, config.retention.purgeIntervalMs);
+  }
 
   setInterval(() => {
     if (!ready) return;
