@@ -73,7 +73,11 @@ export class SocialGraphService {
         .innerJoin(users, eq(users.id, friendRequests.requesterUserId))
         .leftJoin(profiles, eq(profiles.userId, users.id))
         .where(
-          and(eq(friendRequests.recipientUserId, userId), eq(friendRequests.status, "pending")),
+          and(
+            eq(friendRequests.recipientUserId, userId),
+            eq(friendRequests.status, "pending"),
+            inArray(users.accountStatus, ["active", "restricted"]),
+          ),
         )
         .orderBy(desc(friendRequests.createdAt)),
       this.dbHandle.db
@@ -89,7 +93,11 @@ export class SocialGraphService {
         .innerJoin(users, eq(users.id, friendRequests.recipientUserId))
         .leftJoin(profiles, eq(profiles.userId, users.id))
         .where(
-          and(eq(friendRequests.requesterUserId, userId), eq(friendRequests.status, "pending")),
+          and(
+            eq(friendRequests.requesterUserId, userId),
+            eq(friendRequests.status, "pending"),
+            inArray(users.accountStatus, ["active", "restricted"]),
+          ),
         )
         .orderBy(desc(friendRequests.createdAt)),
       this.dbHandle.db
@@ -103,7 +111,12 @@ export class SocialGraphService {
         .from(featuredFriends)
         .innerJoin(users, eq(users.id, featuredFriends.friendUserId))
         .leftJoin(profiles, eq(profiles.userId, users.id))
-        .where(eq(featuredFriends.userId, userId))
+        .where(
+          and(
+            eq(featuredFriends.userId, userId),
+            inArray(users.accountStatus, ["active", "restricted"]),
+          ),
+        )
         .orderBy(featuredFriends.position),
     ]);
 
@@ -227,6 +240,15 @@ export class SocialGraphService {
         ON u.id = CASE WHEN f.user_low_id = ${target.id}::uuid THEN f.user_high_id ELSE f.user_low_id END
       WHERE (f.user_low_id = ${target.id}::uuid OR f.user_high_id = ${target.id}::uuid)
         AND u.account_status IN ('active', 'restricted')
+        ${
+          viewerId
+            ? sql`AND NOT EXISTS (
+                SELECT 1 FROM app.user_blocks b
+                WHERE (b.blocker_user_id = ${viewerId}::uuid AND b.blocked_user_id = u.id)
+                   OR (b.blocker_user_id = u.id AND b.blocked_user_id = ${viewerId}::uuid)
+              )`
+            : sql``
+        }
     `);
 
     const total = Number((countRes.rows[0] as { total?: number } | undefined)?.total ?? 0);
@@ -298,8 +320,27 @@ export class SocialGraphService {
     const [low, high] = canonicalPair(actorSession.userId, targetUserId);
 
     return withTransaction(this.dbHandle.db, async (tx) => {
-      // Advisory-lock canonical pair inside transaction to serialize reverse simultaneous requests cleanly
+      // Advisory-lock canonical pair inside transaction to serialize reverse requests & concurrent privacy/block updates (P3-REV-04)
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`friend:${low}:${high}`}))`);
+
+      // Re-verify privacy/block/minor policy INSIDE the advisory lock to prevent TOCTOU races
+      const inLockGuard = await this.visibilityPolicy.canSendFriendRequest(
+        actorSession.userId,
+        targetUserId,
+        now,
+      );
+      if (!inLockGuard.allowed) {
+        throw new AuthApiError({
+          statusCode:
+            inLockGuard.code === "PROFILE_NOT_FOUND"
+              ? HttpStatus.NOT_FOUND
+              : inLockGuard.code === "FRIEND_REQUEST_SELF_DENIED"
+                ? HttpStatus.BAD_REQUEST
+                : HttpStatus.FORBIDDEN,
+          code: inLockGuard.code ?? "FRIEND_REQUEST_NOT_ALLOWED",
+          message: inLockGuard.message ?? "Cannot send friend request.",
+        });
+      }
 
       const [existingFriend] = await tx
         .select({ id: friendships.id })
@@ -432,7 +473,10 @@ export class SocialGraphService {
         return { requestId: req.id, status: "rejected" as const };
       }
 
-      // Accept: verify neither party blocked the other in the meantime
+      // Accept: serialize pair & re-verify neither party is blocked or suspended/terminated (P3-REV-04)
+      const [low, high] = canonicalPair(req.requester_user_id, req.recipient_user_id);
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`friend:${low}:${high}`}))`);
+
       if (
         await this.visibilityPolicy.isBlockedBetween(req.requester_user_id, req.recipient_user_id)
       ) {
@@ -443,7 +487,23 @@ export class SocialGraphService {
         });
       }
 
-      const [low, high] = canonicalPair(req.requester_user_id, req.recipient_user_id);
+      const activeUsers = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            inArray(users.id, [req.requester_user_id, req.recipient_user_id]),
+            inArray(users.accountStatus, ["active", "restricted"]),
+          ),
+        );
+      if (activeUsers.length < 2) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "PROFILE_NOT_FOUND",
+          message: "Member account is no longer available.",
+        });
+      }
+
       await tx
         .update(friendRequests)
         .set({ status: "accepted", respondedAt: now, updatedAt: now })

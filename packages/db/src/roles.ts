@@ -601,6 +601,7 @@ export async function provisionDatabaseRoles(
         "metadata_stripped",
         "quarantine_deleted_at",
         "approved_deleted_at",
+        "visibility_scope",
         "updated_at",
       ])}) ON "app"."media_objects" TO ${workerIdent}`,
     );

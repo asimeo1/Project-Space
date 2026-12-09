@@ -58,8 +58,8 @@ export class DiscoveryService {
       LEFT JOIN app.profiles p ON p.user_id = u.id
       LEFT JOIN app.privacy_settings ps ON ps.user_id = u.id
       WHERE u.account_status IN ('active', 'restricted')
-        AND COALESCE(ps.discoverable_in_browse, true) = true
-        AND COALESCE(ps.profile_visibility, 'public') IN ('public', 'members_only')
+        AND COALESCE(ps.discoverable_in_browse, false) = true
+        AND COALESCE(ps.profile_visibility, 'friends_only') IN ('public', 'members_only')
         ${query.hasAvatar ? sql`AND p.avatar_media_id IS NOT NULL` : sql``}
         ${
           viewerId
@@ -153,7 +153,7 @@ export class DiscoveryService {
       LEFT JOIN app.profiles p ON p.user_id = u.id
       LEFT JOIN app.privacy_settings ps ON ps.user_id = u.id
       WHERE u.account_status IN ('active', 'restricted')
-        AND COALESCE(ps.discoverable_in_search, true) = true
+        AND COALESCE(ps.discoverable_in_search, false) = true
         AND (
           u.username_normalized LIKE ${likePattern} ESCAPE '!'
           OR lower(u.display_name) LIKE ${likePattern} ESCAPE '!'

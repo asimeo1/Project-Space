@@ -99,7 +99,7 @@ export class ProfileService {
   }
 
   private mapMediaUrl(mediaId: string | null): string | null {
-    return mediaId ? `/v1/media/${mediaId}/access?variant=medium` : null;
+    return mediaId ? `/v1/media/${mediaId}/access?variant=display` : null;
   }
 
   private mapAvatarUrl(mediaId: string | null): string | null {

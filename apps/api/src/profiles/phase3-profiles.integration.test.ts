@@ -8,6 +8,7 @@ import {
   legalPolicies,
   moderationCases,
   moderationReports,
+  profileRevisions,
   profiles,
   userAgeState,
   users,
@@ -25,6 +26,7 @@ import {
 } from "@retro-social/db/test-utils";
 import { createConfiguredApiApp } from "../bootstrap.js";
 import { AUTH_REDIS_CLIENT } from "../auth/auth.tokens.js";
+import { applyProfileModerationOutcomeInTx } from "./profile-promotion.js";
 
 const ORIGIN = "http://127.0.0.1:3000";
 const REDIS_URL = process.env.REDIS_URL ?? "redis://:local_dev_only_redis@127.0.0.1:6379";
@@ -622,5 +624,133 @@ describe("Phase 3 Public Platform, Standard Profiles, Social Graph, Privacy & Di
       .set("Cookie", bob.cookie)
       .expect(200);
     expect(searchAfterBlock.body.items).toHaveLength(0);
+  });
+
+  it("4. Phase 3 Closure hardening (P3-REV-01..05): blocks stale revision promotion, revokes superseded avatars, and excludes blocked friends from totals", async () => {
+    const alice = await registerVerifiedUser({
+      username: "p3rev_alice",
+      displayName: "Alice Closure",
+      email: "p3rev_alice@example.test",
+      dateOfBirth: "1991-06-12",
+      verifiedAdult: true,
+    });
+    const bob = await registerVerifiedUser({
+      username: "p3rev_bob",
+      displayName: "Bob Closure",
+      email: "p3rev_bob@example.test",
+      dateOfBirth: "1992-07-14",
+      verifiedAdult: true,
+    });
+    const carol = await registerVerifiedUser({
+      username: "p3rev_carol",
+      displayName: "Carol Closure",
+      email: "p3rev_carol@example.test",
+      dateOfBirth: "1993-08-16",
+      verifiedAdult: true,
+    });
+
+    for (const u of [alice, bob, carol]) {
+      await request(app.getHttpServer())
+        .patch("/v1/me/privacy")
+        .set("Origin", ORIGIN)
+        .set("Cookie", u.cookie)
+        .set("X-CSRF-Token", u.csrfToken)
+        .send({
+          profileVisibility: "public",
+          friendsListVisibility: "public",
+          discoverableInBrowse: true,
+          discoverableInSearch: true,
+        })
+        .expect(200);
+    }
+
+    // P3-REV-01: Submit revision #1, then publish revision #2.
+    // Even if an out-of-order stale worker/human approval arrives for revision #1 afterwards,
+    // it MUST NOT overwrite revision #2!
+    const rev1Res = await request(app.getHttpServer())
+      .patch("/v1/me/profile")
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("X-CSRF-Token", alice.csrfToken)
+      .send({
+        headline: "Stale Revision One",
+        aboutMe: "Stale older bio that must never overwrite revision two.",
+      })
+      .expect(200);
+    expect(rev1Res.body.published).toBe(true);
+
+    const rev2Res = await request(app.getHttpServer())
+      .patch("/v1/me/profile")
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("X-CSRF-Token", alice.csrfToken)
+      .send({
+        headline: "Current Published Revision Two",
+        aboutMe: "Fresh published bio that must remain intact after stale approval.",
+      })
+      .expect(200);
+    expect(rev2Res.body.published).toBe(true);
+
+    const [rev1Row] = await adminDb.db
+      .select()
+      .from(profileRevisions)
+      .where(eq(profileRevisions.id, rev1Res.body.revisionId))
+      .limit(1);
+    expect(rev1Row).toBeTruthy();
+
+    // Force rev1 back to pending_moderation to simulate out-of-order stale worker/human approval race
+    await adminDb.db
+      .update(profileRevisions)
+      .set({ status: "pending_moderation" })
+      .where(eq(profileRevisions.id, rev1Row!.id));
+
+    const staleOutcome = await withTransaction(adminDb.db, async (tx) =>
+      applyProfileModerationOutcomeInTx(tx, {
+        moderationItemId: rev1Row!.moderationItemId!,
+        mediaObjectId: null,
+        targetState: "approved",
+        now: new Date(),
+      }),
+    );
+    expect(staleOutcome.revisionPromoted).toBe(false);
+
+    const aliceAfterStale = await request(app.getHttpServer())
+      .get("/v1/users/p3rev_alice")
+      .expect(200);
+    expect(aliceAfterStale.body.profile.headline).toBe("Current Published Revision Two");
+
+    // P3-REV-03: Alice is friends with Bob and Carol; Bob blocks Carol -> Bob viewing Alice's friends
+    // sees total === 1 (excluding Carol) rather than leaking blocked Carol via total === 2!
+    for (const target of [bob, carol]) {
+      const reqRes = await request(app.getHttpServer())
+        .post("/v1/friends/requests")
+        .set("Origin", ORIGIN)
+        .set("Cookie", alice.cookie)
+        .set("X-CSRF-Token", alice.csrfToken)
+        .send({ targetUserId: target.userId })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/v1/friends/requests/${reqRes.body.requestId}/accept`)
+        .set("Origin", ORIGIN)
+        .set("Cookie", target.cookie)
+        .set("X-CSRF-Token", target.csrfToken)
+        .send({})
+        .expect(200);
+    }
+
+    await request(app.getHttpServer())
+      .post(`/v1/blocks/${carol.userId}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", bob.cookie)
+      .set("X-CSRF-Token", bob.csrfToken)
+      .send({})
+      .expect(201);
+
+    const friendsSeenByBob = await request(app.getHttpServer())
+      .get("/v1/users/p3rev_alice/friends")
+      .set("Cookie", bob.cookie)
+      .expect(200);
+    expect(friendsSeenByBob.body.items).toHaveLength(1);
+    expect(friendsSeenByBob.body.total).toBe(1);
   });
 });

@@ -881,7 +881,7 @@ export class ModerationJobProcessor {
         }>;
       };
     }>(
-      `SELECT id, user_id, revision_number, payload_snapshot
+      `SELECT id, user_id, revision_number, status, payload_snapshot
        FROM app.profile_revisions
        WHERE moderation_item_id = $1::uuid
        ORDER BY revision_number DESC
@@ -889,109 +889,126 @@ export class ModerationJobProcessor {
        FOR UPDATE`,
       [moderationItemId],
     );
-    const rev = revRes.rows[0];
+    const rev = revRes.rows[0] as ((typeof revRes.rows)[number] & { status?: string }) | undefined;
 
     if (rev) {
       if (targetState === "approved") {
-        const snap = rev.payload_snapshot ?? {};
-        if (snap.displayName && snap.displayName.trim().length > 0) {
-          await client.query(
-            `UPDATE app.users
-             SET display_name = $2, updated_at = $3::timestamptz
-             WHERE id = $1::uuid`,
-            [rev.user_id, snap.displayName.trim(), nowIso],
-          );
-        }
-
-        await client.query(`DELETE FROM app.profile_sections WHERE user_id = $1::uuid`, [
-          rev.user_id,
-        ]);
-        const sections = snap.sections ?? [];
-        for (let i = 0; i < sections.length; i += 1) {
-          const sec = sections[i]!;
-          await client.query(
-            `INSERT INTO app.profile_sections (
-               user_id, section_key, section_kind, title, body_text, display_order,
-               is_protected, moderation_item_id, created_at, updated_at
-             ) VALUES (
-               $1::uuid, $2, 'standard', $3, $4, $5, false, $6::uuid, $7::timestamptz, $7::timestamptz
-             )`,
-            [
-              rev.user_id,
-              sec.sectionKey,
-              sec.title || sec.sectionKey,
-              sec.bodyText,
-              sec.displayOrder ?? i,
-              moderationItemId,
-              nowIso,
-            ],
-          );
-        }
-
-        await client.query(`DELETE FROM app.profile_social_handles WHERE user_id = $1::uuid`, [
-          rev.user_id,
-        ]);
-        for (const h of snap.socialHandles ?? []) {
-          await client.query(
-            `INSERT INTO app.profile_social_handles (
-               user_id, platform, handle_value, canonical_url, created_at, updated_at
-             ) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $5::timestamptz)`,
-            [rev.user_id, h.platform, h.handleValue, h.canonicalUrl, nowIso],
-          );
-        }
-
+        // P3-REV-01: lock app.profiles FOR UPDATE first and reject stale/out-of-order approvals
         const profRes = await client.query<{
           avatar_media_id: string | null;
           profile_completed_at: string | null;
+          published_revision_number: number | null;
         }>(
-          `SELECT avatar_media_id, profile_completed_at
+          `SELECT avatar_media_id, profile_completed_at, published_revision_number
            FROM app.profiles
            WHERE user_id = $1::uuid
            FOR UPDATE`,
           [rev.user_id],
         );
         const curProf = profRes.rows[0];
-        const aboutMe = snap.aboutMe ?? "";
-        const completed =
-          Boolean(curProf?.avatar_media_id) && aboutMe.trim().length >= 10 && sections.length >= 1;
+        const publishedRevNum = Number(curProf?.published_revision_number ?? 0);
 
-        await client.query(
-          `UPDATE app.profiles
-           SET headline = $2,
-               mood = $3,
-               personal_quote = $4,
-               about_me = $5,
-               who_id_like_to_meet = $6,
-               published_revision_number = $7,
-               latest_revision_number = GREATEST(latest_revision_number, $7),
-               profile_completed_at = CASE WHEN $8 THEN COALESCE(profile_completed_at, $9::timestamptz) ELSE NULL END,
-               updated_at = $9::timestamptz
-           WHERE user_id = $1::uuid`,
-          [
+        if (rev.status !== "pending_moderation" || rev.revision_number <= publishedRevNum) {
+          if (rev.status === "pending_moderation") {
+            await client.query(
+              `UPDATE app.profile_revisions
+               SET status = 'superseded', updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [rev.id, nowIso],
+            );
+          }
+        } else {
+          const snap = rev.payload_snapshot ?? {};
+          if (snap.displayName && snap.displayName.trim().length > 0) {
+            await client.query(
+              `UPDATE app.users
+               SET display_name = $2, updated_at = $3::timestamptz
+               WHERE id = $1::uuid`,
+              [rev.user_id, snap.displayName.trim(), nowIso],
+            );
+          }
+
+          await client.query(`DELETE FROM app.profile_sections WHERE user_id = $1::uuid`, [
             rev.user_id,
-            snap.headline ?? "",
-            snap.mood ?? "",
-            snap.personalQuote ?? "",
-            aboutMe,
-            snap.whoIdLikeToMeet ?? "",
-            rev.revision_number,
-            completed,
-            nowIso,
-          ],
-        );
+          ]);
+          const sections = snap.sections ?? [];
+          for (let i = 0; i < sections.length; i += 1) {
+            const sec = sections[i]!;
+            await client.query(
+              `INSERT INTO app.profile_sections (
+                 user_id, section_key, section_kind, title, body_text, display_order,
+                 is_protected, moderation_item_id, created_at, updated_at
+               ) VALUES (
+                 $1::uuid, $2, 'standard', $3, $4, $5, false, $6::uuid, $7::timestamptz, $7::timestamptz
+               )`,
+              [
+                rev.user_id,
+                sec.sectionKey,
+                sec.title || sec.sectionKey,
+                sec.bodyText,
+                sec.displayOrder ?? i,
+                moderationItemId,
+                nowIso,
+              ],
+            );
+          }
 
-        await client.query(
-          `UPDATE app.profile_revisions
-           SET status = 'approved_published', published_at = $2::timestamptz, updated_at = $2::timestamptz
-           WHERE id = $1::uuid`,
-          [rev.id, nowIso],
-        );
-        await client.query(
-          `UPDATE app.profile_revisions
-           SET status = 'superseded', updated_at = $3::timestamptz
-           WHERE user_id = $1::uuid AND id <> $2::uuid AND status = 'pending_moderation'`,
-          [rev.user_id, rev.id, nowIso],
-        );
+          await client.query(`DELETE FROM app.profile_social_handles WHERE user_id = $1::uuid`, [
+            rev.user_id,
+          ]);
+          for (const h of snap.socialHandles ?? []) {
+            await client.query(
+              `INSERT INTO app.profile_social_handles (
+                 user_id, platform, handle_value, canonical_url, created_at, updated_at
+               ) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $5::timestamptz)`,
+              [rev.user_id, h.platform, h.handleValue, h.canonicalUrl, nowIso],
+            );
+          }
+
+          const aboutMe = snap.aboutMe ?? "";
+          const completed =
+            Boolean(curProf?.avatar_media_id) &&
+            aboutMe.trim().length >= 10 &&
+            sections.length >= 1;
+
+          await client.query(
+            `UPDATE app.profiles
+             SET headline = $2,
+                 mood = $3,
+                 personal_quote = $4,
+                 about_me = $5,
+                 who_id_like_to_meet = $6,
+                 published_revision_number = $7,
+                 latest_revision_number = GREATEST(latest_revision_number, $7),
+                 profile_completed_at = CASE WHEN $8 THEN COALESCE(profile_completed_at, $9::timestamptz) ELSE NULL END,
+                 updated_at = $9::timestamptz
+             WHERE user_id = $1::uuid`,
+            [
+              rev.user_id,
+              snap.headline ?? "",
+              snap.mood ?? "",
+              snap.personalQuote ?? "",
+              aboutMe,
+              snap.whoIdLikeToMeet ?? "",
+              rev.revision_number,
+              completed,
+              nowIso,
+            ],
+          );
+
+          await client.query(
+            `UPDATE app.profile_revisions
+             SET status = 'approved_published', published_at = $2::timestamptz, updated_at = $2::timestamptz
+             WHERE id = $1::uuid`,
+            [rev.id, nowIso],
+          );
+          await client.query(
+            `UPDATE app.profile_revisions
+             SET status = 'superseded', updated_at = $4::timestamptz
+             WHERE user_id = $1::uuid AND id <> $2::uuid AND revision_number < $3 AND status = 'pending_moderation'`,
+            [rev.user_id, rev.id, rev.revision_number, nowIso],
+          );
+        }
       } else if (
         targetState === "rejected" ||
         targetState === "quarantined" ||
@@ -1031,6 +1048,30 @@ export class ModerationJobProcessor {
 
       for (const row of profRows.rows) {
         if (targetState === "approved") {
+          if (
+            row.pending_avatar_media_id === mediaObjectId &&
+            row.avatar_media_id &&
+            row.avatar_media_id !== mediaObjectId
+          ) {
+            await client.query(
+              `UPDATE app.media_objects
+               SET visibility_scope = 'private', updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [row.avatar_media_id, nowIso],
+            );
+          }
+          if (
+            row.pending_banner_media_id === mediaObjectId &&
+            row.banner_media_id &&
+            row.banner_media_id !== mediaObjectId
+          ) {
+            await client.query(
+              `UPDATE app.media_objects
+               SET visibility_scope = 'private', updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [row.banner_media_id, nowIso],
+            );
+          }
           const nextAvatar =
             row.pending_avatar_media_id === mediaObjectId ? mediaObjectId : row.avatar_media_id;
           const nextPendingAvatar =
