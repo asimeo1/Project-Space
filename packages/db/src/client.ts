@@ -94,6 +94,7 @@ export {
   type AuthOutboxEmailContent,
   type AuthOutboxEmailEventType,
   type AuthOutboxEmailTemplate,
+  type OutboxKeyRingConfig,
   type SealedOutboxEmailPayload,
 } from "./outbox-email.js";
 export {

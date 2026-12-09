@@ -87,6 +87,11 @@ export const authConfigSchema = z
       activeKeyVersion: z.string().min(1).max(64),
       localKeyRing: z.record(z.string(), z.string()),
     }),
+    outboxEncryption: z.object({
+      provider: z.enum(["local_key_ring", "kms_unconfigured"]),
+      activeKeyVersion: z.string().min(1).max(64),
+      localKeyRing: z.record(z.string(), z.string()),
+    }),
     tokens: z.object({
       emailVerifyTtlSeconds: z.number().int().min(300).max(172_800),
       passwordResetTtlSeconds: z.number().int().min(300).max(7_200),
@@ -160,6 +165,11 @@ export const serverConfigSchema = z
     auth: authConfigSchema,
     logLevel: z.enum(["debug", "info", "warn", "error"]),
     publicRegistrationEnabled: z.boolean(),
+    retention: z.object({
+      purgeEnabled: z.boolean(),
+      purgeBatchSize: z.number().int().min(1).max(500),
+      purgeIntervalMs: z.number().int().min(5_000).max(86_400_000),
+    }),
   })
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
@@ -196,6 +206,16 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.auth.mfa.encryptionProvider === "local_key_ring") {
       nonLocalFailures.push(
         "MFA_ENCRYPTION_PROVIDER=local_key_ring is forbidden in staging/production (production KMS pending owner approval)",
+      );
+    }
+    if (cfg.auth.outboxEncryption.provider === "local_key_ring") {
+      nonLocalFailures.push(
+        "OUTBOX_ENCRYPTION_PROVIDER=local_key_ring is forbidden in staging/production (production KMS pending owner approval)",
+      );
+    }
+    if (cfg.retention.purgeEnabled) {
+      nonLocalFailures.push(
+        "RETENTION_PURGE_ENABLED=true is forbidden in staging/production until legal retention schedules are approved (Decision Register RETENTION)",
       );
     }
     if (
@@ -426,6 +446,13 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         activeKeyVersion: env.MFA_ACTIVE_KEY_VERSION?.trim() || "local-v1",
         localKeyRing: parseLocalMfaKeyRing(env.MFA_ENCRYPTION_KEYS),
       },
+      outboxEncryption: {
+        provider: (env.OUTBOX_ENCRYPTION_PROVIDER ??
+          (isLocal ? "local_key_ring" : "kms_unconfigured")) as
+          "local_key_ring" | "kms_unconfigured",
+        activeKeyVersion: env.OUTBOX_ACTIVE_KEY_VERSION?.trim() || "outbox-local-v1",
+        localKeyRing: parseLocalMfaKeyRing(env.OUTBOX_ENCRYPTION_KEYS),
+      },
       tokens: {
         emailVerifyTtlSeconds: Number(env.EMAIL_VERIFY_TOKEN_TTL_SECONDS ?? "86400"),
         passwordResetTtlSeconds: Number(env.PASSWORD_RESET_TOKEN_TTL_SECONDS ?? "3600"),
@@ -457,6 +484,11 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     },
     logLevel: (env.LOG_LEVEL ?? "info") as ServerConfig["logLevel"],
     publicRegistrationEnabled: (env.PUBLIC_REGISTRATION_ENABLED ?? "false") === "true",
+    retention: {
+      purgeEnabled: (env.RETENTION_PURGE_ENABLED ?? "false") === "true",
+      purgeBatchSize: Number(env.RETENTION_PURGE_BATCH_SIZE ?? "50"),
+      purgeIntervalMs: Number(env.RETENTION_PURGE_INTERVAL_MS ?? "60000"),
+    },
   });
 
   assertSafeNonLocalConfig(cfg);

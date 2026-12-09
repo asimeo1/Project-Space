@@ -70,7 +70,7 @@ export interface PermissionDefinition {
 }
 
 export type InvestigationResourceScope =
-  "private_messages" | "age_assurance_evidence" | "security_records";
+  "moderation_evidence" | "private_messages" | "age_assurance_evidence" | "security_records";
 
 /**
  * Explicit granular permission keys from `docs/ADMIN_PERMISSIONS.md`.

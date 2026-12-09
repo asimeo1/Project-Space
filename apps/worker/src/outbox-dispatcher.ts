@@ -235,7 +235,10 @@ export class OutboxEmailDispatcher {
 
   constructor(
     private readonly dbHandle: DbHandle,
-    private readonly config: Pick<ServerConfig, "sessionSecret">,
+    private readonly config: {
+      sessionSecret: string;
+      auth?: Pick<ServerConfig["auth"], "outboxEncryption">;
+    },
     private readonly transport: OutboxEmailTransport,
     options?: OutboxDispatcherOptions,
   ) {
@@ -314,6 +317,7 @@ export class OutboxEmailDispatcher {
           idempotencyKey,
           payload: row.payload,
           sessionSecret: this.config.sessionSecret,
+          outboxKeyRing: this.config.auth?.outboxEncryption,
         });
 
         await this.transport.send({

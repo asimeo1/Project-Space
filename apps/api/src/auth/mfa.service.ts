@@ -1544,6 +1544,7 @@ export class MfaService {
         eventType: "auth.email.security_notice",
         idempotencyKey: input.idempotencyKey,
         sessionSecret: this.config.sessionSecret,
+        outboxKeyRing: this.config.auth.outboxEncryption,
         content: buildSecurityNoticeEmailContent({
           recipientEmail: primaryEmail.email,
           eventTitle: input.eventTitle,

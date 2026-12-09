@@ -352,41 +352,45 @@ export function fetchSafetyPolicies() {
   }>("/api/admin/safety/policies");
 }
 
-export function fetchAbuseSignals() {
-  return adminFetch<{
-    items: Array<{
-      id: string;
-      userId: string;
-      signalType: string;
-      confidenceBand: string;
-      requiresHumanReview: boolean;
-      autoActionProhibited: boolean;
-      retentionExpiresAt: string;
-      createdAt: string;
-    }>;
-  }>("/api/admin/safety/abuse-signals?limit=40");
+export async function fetchAbuseSignals() {
+  type SignalItem = {
+    id: string;
+    userId: string;
+    signalType: string;
+    confidenceBand: string;
+    requiresHumanReview: boolean;
+    autoActionProhibited: boolean;
+    retentionExpiresAt: string;
+    createdAt: string;
+  };
+  const res = await adminFetch<SignalItem[] | { items: SignalItem[] }>(
+    "/api/admin/safety/abuse-signals?limit=40",
+  );
+  return { items: Array.isArray(res) ? res : res.items };
 }
 
 // 5. Moderation Cases
-export function fetchModerationCases(params: { status?: string; priority?: string } = {}) {
+export async function fetchModerationCases(params: { status?: string; priority?: string } = {}) {
+  type CaseItem = {
+    id: string;
+    caseRef: string;
+    subjectUserId: string;
+    source: string;
+    violationCategory: string;
+    severityClass: string;
+    priority: string;
+    status: string;
+    assignedReviewerId: string | null;
+    summary: string;
+    createdAt: string;
+  };
   const qs = new URLSearchParams({ limit: "40" });
   if (params.status) qs.set("status", params.status);
   if (params.priority) qs.set("priority", params.priority);
-  return adminFetch<{
-    items: Array<{
-      id: string;
-      caseRef: string;
-      subjectUserId: string;
-      source: string;
-      violationCategory: string;
-      severityClass: string;
-      priority: string;
-      status: string;
-      assignedReviewerId: string | null;
-      summary: string;
-      createdAt: string;
-    }>;
-  }>(`/api/admin/safety/cases?${qs.toString()}`);
+  const res = await adminFetch<CaseItem[] | { items: CaseItem[] }>(
+    `/api/admin/safety/cases?${qs.toString()}`,
+  );
+  return { items: Array.isArray(res) ? res : res.items };
 }
 
 export function createModerationCase(
@@ -470,24 +474,26 @@ export function reverseEnforcementAction(
 }
 
 // 7. Appeals
-export function fetchAdminAppeals(params: { status?: string } = {}) {
+export async function fetchAdminAppeals(params: { status?: string } = {}) {
+  type AppealItem = {
+    id: string;
+    enforcementId: string;
+    userId: string;
+    status: string;
+    statement: string;
+    assignedReviewerId: string | null;
+    decidedByUserId: string | null;
+    decisionReason: string | null;
+    enforcementType?: string;
+    decisionRef?: string;
+    createdAt: string;
+  };
   const qs = new URLSearchParams({ limit: "40" });
   if (params.status) qs.set("status", params.status);
-  return adminFetch<{
-    items: Array<{
-      id: string;
-      enforcementId: string;
-      userId: string;
-      status: string;
-      statement: string;
-      assignedReviewerId: string | null;
-      decidedByUserId: string | null;
-      decisionReason: string | null;
-      enforcementType?: string;
-      decisionRef?: string;
-      createdAt: string;
-    }>;
-  }>(`/api/admin/safety/appeals?${qs.toString()}`);
+  const res = await adminFetch<AppealItem[] | { items: AppealItem[] }>(
+    `/api/admin/safety/appeals?${qs.toString()}`,
+  );
+  return { items: Array.isArray(res) ? res : res.items };
 }
 
 export function decideAdminAppeal(

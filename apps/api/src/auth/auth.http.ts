@@ -247,7 +247,7 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
 @Injectable()
 export class AuthSessionGuard implements CanActivate {
   constructor(
-    private readonly reflector: Reflector,
+    @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(AUTH_COOKIE_SERVICE) private readonly cookieService: CookieService,
     @Inject(AUTH_SESSION_SERVICE) private readonly sessionService: SessionService,
@@ -322,7 +322,7 @@ export class AuthSessionGuard implements CanActivate {
 @Injectable()
 export class AuthCsrfGuard implements CanActivate {
   constructor(
-    private readonly reflector: Reflector,
+    @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(AUTH_CSRF_SERVICE) private readonly csrfService: CsrfService,
     @Inject(AUTH_DB_HANDLE) private readonly dbHandle: DbHandle,
@@ -414,7 +414,7 @@ export class AuthCsrfGuard implements CanActivate {
 @Injectable()
 export class AuthRateLimitGuard implements CanActivate {
   constructor(
-    private readonly reflector: Reflector,
+    @Inject(Reflector) private readonly reflector: Reflector,
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(AUTH_RATE_LIMIT_SERVICE) private readonly rateLimitService: AuthRateLimitService,
     @Inject(AUTH_DB_HANDLE) private readonly dbHandle: DbHandle,

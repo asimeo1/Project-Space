@@ -8,4 +8,8 @@ export default defineConfig({
   clean: true,
   target: "node22",
   noExternal: [/@retro-social\//],
+  external: ["pg-native"],
+  banner: {
+    js: 'import { createRequire as __tsupCreateRequire } from "node:module"; const require = __tsupCreateRequire(import.meta.url);',
+  },
 });

@@ -664,6 +664,7 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
       idempotencyKey: outboxRows[0]!.idempotencyKey!,
       payload: outboxRows[0]!.payload as Record<string, unknown>,
       sessionSecret: config.sessionSecret,
+      outboxKeyRing: config.auth.outboxEncryption,
     });
     expect(decrypted.textBody).toContain("Decision reference:");
     expect(decrypted.textBody).not.toContain(modA.userId);
@@ -752,6 +753,7 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
     // 4. Unauthorised evidence access: even Owner without active target-bound grant is DENIED!
     const deniedEv = await request(app.getHttpServer())
       .get(`/v1/admin/safety/cases/${caseId}/evidence/${evidenceId}`)
+      .query({ reason: "Unauthorised inspection attempt without investigation grant." })
       .set("Cookie", owner.cookie);
     expect(deniedEv.status).toBe(403);
     expect(deniedEv.body.code).toBe("INVESTIGATION_GRANT_REQUIRED");
@@ -778,12 +780,47 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
       });
     expect(grantRes.status, JSON.stringify(grantRes.body)).toBe(201);
 
-    // With valid grant + fresh step-up, adminB CAN inspect evidence AND sensitive account PII
+    // Phase 1G P1G-06: Inspecting evidence without an explicit documented reason MUST fail with 400
+    await request(app.getHttpServer())
+      .get(`/v1/admin/safety/cases/${caseId}/evidence/${evidenceId}`)
+      .set("Cookie", adminB.cookie)
+      .expect(400);
+
+    // With valid grant + fresh step-up + documented reason, adminB CAN inspect evidence AND sensitive account PII
     const allowedEv = await request(app.getHttpServer())
       .get(`/v1/admin/safety/cases/${caseId}/evidence/${evidenceId}`)
+      .query({ reason: "Authorised case evidence inspection for age assurance verification." })
       .set("Cookie", adminB.cookie)
       .expect(200);
     expect(allowedEv.body.storageRef).toBe("s3://private-safety-vault/evidence-001.enc");
+
+    // Phase 1G P1G-03: `moderation_evidence` scope is supported on investigation grant creation
+    const modEvGrant = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", owner.cookie)
+      .set("X-CSRF-Token", owner.csrfToken)
+      .send({
+        granteeUserId: adminB.userId,
+        targetUserId: ordinary.userId,
+        resourceScope: "moderation_evidence",
+        caseRef,
+        purpose: "Authorised moderation evidence scope check for Phase 1G audit.",
+        ttlMinutes: 15,
+      });
+    expect(modEvGrant.status, JSON.stringify(modEvGrant.body)).toBe(201);
+
+    // Phase 1G P1G-01: Lower-ranked staff MUST NOT revoke sessions of equal/higher-ranked staff (`403 STAFF_HIERARCHY_VIOLATION`)
+    const badRevoke = await request(app.getHttpServer())
+      .post(`/v1/admin/accounts/${owner.userId}/revoke-sessions`)
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", adminB.cookie)
+      .set("X-CSRF-Token", adminB.csrfToken)
+      .send({ reason: "Unauthorized attempt by super_admin to revoke owner sessions." });
+    expect(badRevoke.status).toBe(403);
+    expect(badRevoke.body.code).toBe("STAFF_HIERARCHY_VIOLATION");
 
     // Safe account detail NEVER exposes secrets, DOB, or raw email
     const safeAcc = await request(app.getHttpServer())
@@ -796,7 +833,21 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
     expect(safeAccText).not.toContain("argon2id");
     expect(safeAccText).not.toContain("secretEncrypted");
 
-    // Audited sensitive endpoint succeeds with grant + fresh step-up, STILL excluding secrets
+    // Phase 1G P1G-02: Mismatched caseRef MUST be rejected even with an active grant on another caseRef
+    const mismatchedCase = await request(app.getHttpServer())
+      .post(`/v1/admin/accounts/${ordinary.userId}/sensitive`)
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", adminB.cookie)
+      .set("X-CSRF-Token", adminB.csrfToken)
+      .send({
+        caseRef: "CASE-UNRELATED-999",
+        accessReason: "Attempted PII lookup using wrong case reference.",
+      });
+    expect(mismatchedCase.status).toBe(403);
+    expect(mismatchedCase.body.code).toBe("INVESTIGATION_GRANT_CASE_MISMATCH");
+
+    // Audited sensitive endpoint succeeds with matching grant + fresh step-up, STILL excluding secrets
     const sensAcc = await request(app.getHttpServer())
       .post(`/v1/admin/accounts/${ordinary.userId}/sensitive`)
       .set("Origin", ORIGIN)
@@ -809,6 +860,7 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
       })
       .expect(200);
     expect(sensAcc.body.account.primaryEmail).toBe("ordinary_user@example.test");
+    expect(sensAcc.body.grantId).toBeTruthy();
     expect(JSON.stringify(sensAcc.body)).not.toContain("argon2id");
 
     // 5. Expired step-up MFA MUST block sensitive actions (`403 STEP_UP_MFA_REQUIRED`)
