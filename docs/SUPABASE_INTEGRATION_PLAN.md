@@ -1,6 +1,6 @@
 # Project Space — Supabase Managed PostgreSQL Integration Plan (Phase 1B-S)
 
-**Status:** **Stage A — Revision 1 (Targeted Correction) COMPLETE** on branch `phase-1bs-stage-a-hardening` — **Stage B (Hosted Supabase Setup) LOCKED / NOT EXECUTED** (zero hosted database modifications; no merge into `main`; Phase 1C remains paused)  
+**Status:** **Stage A — Revision 2 (Final Pre-Deployment Corrections) COMPLETE** on branch `phase-1bs-stage-a-hardening` — **Stage B (Hosted Supabase Setup) LOCKED / NOT EXECUTED** (zero hosted database modifications; no merge into `main`; Phase 1C remains paused)  
 **Target Hosted Project:** `Project Space`  
 **Supabase Project Reference:** `tiwkuxgetostpherkpsp`  
 **Project URL:** `https://tiwkuxgetostpherkpsp.supabase.co`  
@@ -56,10 +56,10 @@ Executed exclusively over read-only `user-supabase` (`session_user = supabase_re
 ## 3. Dedicated Application Schema (`app`) & Deterministic Migration Execution **[VERIFIED FACT — REPO/CI]**
 
 - **Committed migrations `0000`–`0003` preserved byte-for-byte untouched.**
-- **Deterministic `search_path` & zero DB-wide `CREATE` (`packages/db/src/migrate.ts`):**
+- **Deterministic `search_path`, mandatory hosted identity verification, & zero DB-wide `CREATE` (`packages/db/src/migrate.ts`, `migrate-cli.ts`, `db-guard.ts`):**
   - `applyMigrationsOnLockedClient()` uses Drizzle's `readMigrationFiles()` parser/hasher and checks `information_schema.schemata` before issuing `CREATE SCHEMA IF NOT EXISTS`, allowing restricted `retro_migrator` owning pre-provisioned `app` and `drizzle` schemas to execute all migrations with **zero** permanent database-wide `CREATE` privilege.
-  - When `app.users` does not exist yet (fresh `0000 -> 0003` or upgrading from `0000`/`0001`/`0002`), the migration session explicitly sets `SET search_path = public, app, pg_catalog` so legacy unqualified DDL in `0000`–`0002` targets `public` deterministically and `0003` atomically relocates all 26 tables to `app`.
-  - Immediately after `0003` completes (and for all future migrations `0004+`), the session pins `SET search_path = app, pg_catalog`.
+  - `syncMigrationSearchPath()` runs before and after **every** pending migration inside the transaction: `public, app, pg_catalog` while `app.users` does not exist (`0000`–`0003`), switching **immediately** to `app, pg_catalog` right after `0003` — before executing any `0004+` migration in the same fresh batch (`P1BS-R1-01`).
+  - `migrate-cli.ts` (`runMigrateCli()`) and `applyMigrations()` enforce fail-closed `resolveMigrationExecutionPolicy()` + `strictMigratorPrivileges: true` for hosted migrations (`APP_ENV=staging|production`, approved host/`SUPABASE_PROJECT_REF`, port `5432` rejecting `6543`, `sslmode=verify-full` + Root CA, and live verification of `current_database()`, `current_user = session_user = 'retro_migrator'`, non-superuser, zero elevated privileges/memberships BEFORE any DDL) (`P1BS-R1-02`).
 - **Comprehensive `pg_catalog` integrity verification (`packages/db/src/schema-integrity.integration.test.ts`):** Proves 100% equality across all 12 PostgreSQL catalogue dimensions (tables, columns, types, nullability, defaults, PKs, FKs including composite FK, unique/CHECK constraints, indexes & partial predicates, sequences, triggers/functions, ownership, table/column ACLs, RLS settings/policies, and migration history) between `0002` (`public`) and `0003` (`app`) on BOTH PostgreSQL 16.6 and PostgreSQL 17.12.
 
 ---

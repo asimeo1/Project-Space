@@ -3,10 +3,13 @@ import {
   assertDisposableTestDatabaseUrl,
   assertSeedTargetDatabaseUrl,
   DISPOSABLE_TEST_ROLE_RE,
+  HOSTED_MIGRATOR_ROLE_RE,
   parsePostgresUrl,
   redactPostgresUrl,
+  resolveMigrationExecutionPolicy,
   verifyConnectedDatabaseIdentity,
 } from "./db-guard.js";
+import { applyMigrations } from "./migrate.js";
 
 describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
   const TEST_ENV: NodeJS.ProcessEnv = { APP_ENV: "test", NODE_ENV: "test" };
@@ -316,5 +319,197 @@ describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
         { ...TEST_ENV, TEST_DB_ALLOWED_HOST: "postgres" },
       ).host,
     ).toBe("postgres");
+  });
+
+  it("enforces fail-closed hosted migration policy and preserves local/test workflows (P1BS-R1-02)", async () => {
+    const fakePem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+    const validHostedEnv: NodeJS.ProcessEnv = {
+      APP_ENV: "production",
+      SUPABASE_PROJECT_REF: "tiwkuxgetostpherkpsp",
+      DATABASE_SSL_CA: fakePem,
+    };
+    const validPoolerUrl =
+      "postgres://retro_migrator.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full";
+    const validDirectUrl =
+      "postgres://retro_migrator:pw@db.tiwkuxgetostpherkpsp.supabase.co:5432/postgres?sslmode=verify-full";
+
+    // Approved Supavisor session-mode (port 5432) and direct Supabase targets pass with strict verification
+    const poolerPolicy = resolveMigrationExecutionPolicy(validPoolerUrl, validHostedEnv);
+    expect(poolerPolicy.mode).toBe("hosted");
+    expect(poolerPolicy.verifyIdentity).toEqual({
+      expectedDatabase: "postgres",
+      allowedRolePattern: HOSTED_MIGRATOR_ROLE_RE,
+      allowSuperuser: false,
+      strictMigratorPrivileges: true,
+    });
+
+    const directPolicy = resolveMigrationExecutionPolicy(validDirectUrl, {
+      ...validHostedEnv,
+      APP_ENV: "staging",
+    });
+    expect(directPolicy.mode).toBe("hosted");
+    expect(directPolicy.verifyIdentity.strictMigratorPrivileges).toBe(true);
+
+    // Local development and disposable test workflows remain supported cleanly
+    expect(
+      resolveMigrationExecutionPolicy(
+        "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test",
+        TEST_ENV,
+      ),
+    ).toMatchObject({
+      mode: "test",
+      verifyIdentity: {
+        expectedDatabase: "retrosocial_test",
+        allowSuperuser: false,
+        strictMigratorPrivileges: false,
+      },
+    });
+    expect(
+      resolveMigrationExecutionPolicy(
+        "postgres://retrosocial_dev:pw@127.0.0.1:5433/retrosocial_dev",
+        LOCAL_ENV,
+      ),
+    ).toMatchObject({
+      mode: "local",
+      verifyIdentity: {
+        expectedDatabase: "retrosocial_dev",
+        allowSuperuser: false,
+        strictMigratorPrivileges: false,
+      },
+    });
+
+    // Reject all insecure or misconfigured hosted migration attempts
+    const rejectedHostedCases: Array<{
+      label: string;
+      url: string;
+      env: NodeJS.ProcessEnv;
+      pattern: RegExp;
+    }> = [
+      {
+        label: "Supavisor transaction-mode port 6543",
+        url: "postgres://retro_migrator.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /6543|session-affine/i,
+      },
+      {
+        label: "missing APP_ENV on hosted target",
+        url: validPoolerUrl,
+        env: { SUPABASE_PROJECT_REF: "tiwkuxgetostpherkpsp", DATABASE_SSL_CA: fakePem },
+        pattern: /APP_ENV/i,
+      },
+      {
+        label: "APP_ENV=test targeting hosted Supabase",
+        url: validPoolerUrl,
+        env: {
+          APP_ENV: "test",
+          SUPABASE_PROJECT_REF: "tiwkuxgetostpherkpsp",
+          DATABASE_SSL_CA: fakePem,
+        },
+        pattern: /APP_ENV/i,
+      },
+      {
+        label: "missing sslmode=verify-full",
+        url: "postgres://retro_migrator.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=require",
+        env: validHostedEnv,
+        pattern: /verify-full/i,
+      },
+      {
+        label: "missing Root CA pinning",
+        url: validPoolerUrl,
+        env: { APP_ENV: "production", SUPABASE_PROJECT_REF: "tiwkuxgetostpherkpsp" },
+        pattern: /Root CA/i,
+      },
+      {
+        label: "mismatched SUPABASE_PROJECT_REF",
+        url: validPoolerUrl,
+        env: {
+          APP_ENV: "production",
+          SUPABASE_PROJECT_REF: "otherprojectref123",
+          DATABASE_SSL_CA: fakePem,
+        },
+        pattern: /do not match approved/i,
+      },
+      {
+        label: "postgres role on hosted Supabase",
+        url: "postgres://postgres.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /do not match approved/i,
+      },
+      {
+        label: "retro_api_runtime on hosted Supabase",
+        url: "postgres://retro_api_runtime.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /do not match approved/i,
+      },
+      {
+        label: "retro_worker_runtime on hosted Supabase",
+        url: "postgres://retro_worker_runtime.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /do not match approved/i,
+      },
+      {
+        label: "retro_ops_readonly on hosted Supabase",
+        url: "postgres://retro_ops_readonly.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /do not match approved/i,
+      },
+      {
+        label: "unexpected database name on hosted Supabase",
+        url: "postgres://retro_migrator.tiwkuxgetostpherkpsp:pw@aws-0-eu-west-1.pooler.supabase.com:5432/other_db?sslmode=verify-full",
+        env: validHostedEnv,
+        pattern: /expected database/i,
+      },
+    ];
+
+    for (const c of rejectedHostedCases) {
+      expect(
+        () => resolveMigrationExecutionPolicy(c.url, c.env),
+        `Expected policy to reject: ${c.label}`,
+      ).toThrow(c.pattern);
+    }
+
+    // Defense-in-depth: applyMigrations() refuses hosted URLs if verifyIdentity is omitted (before any socket connect)
+    await expect(applyMigrations(validPoolerUrl, { env: validHostedEnv })).rejects.toThrow(
+      /mandatory strict identity verification/i,
+    );
+
+    // Live strictMigratorPrivileges checks reject elevated role attributes and memberships even if username matches
+    const privilegedMock = {
+      query: async <R extends Record<string, unknown>>(sql: string) => {
+        if (sql.includes("current_database() AS db_name")) {
+          return {
+            rows: [
+              {
+                db_name: "postgres",
+                role_name: "retro_migrator",
+                session_role_name: "retro_migrator",
+                is_superuser: "off",
+              } as unknown as R,
+            ],
+          };
+        }
+        return {
+          rows: [
+            {
+              rolsuper: false,
+              rolcreatedb: false,
+              rolcreaterole: true,
+              rolreplication: false,
+              rolbypassrls: true,
+              rolinherit: false,
+              has_db_create: true,
+              direct_memberships: ["pg_read_all_data"],
+            } as unknown as R,
+          ],
+        };
+      },
+    };
+
+    await expect(
+      verifyConnectedDatabaseIdentity(privilegedMock, "postgres", HOSTED_MIGRATOR_ROLE_RE, {
+        allowSuperuser: false,
+        strictMigratorPrivileges: true,
+      }),
+    ).rejects.toThrow(/CREATEROLE.*BYPASSRLS.*CREATE ON DATABASE.*pg_read_all_data/i);
   });
 });

@@ -2,7 +2,13 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { verifyConnectedDatabaseIdentity, type VerifyIdentityOptions } from "./db-guard.js";
+import {
+  isHostedMigrationTarget,
+  parsePostgresUrl,
+  resolveMigrationExecutionPolicy,
+  verifyConnectedDatabaseIdentity,
+  type VerifyIdentityOptions,
+} from "./db-guard.js";
 import { buildPostgresPoolConfig, type PostgresTlsOptions } from "./tls.js";
 
 const { Pool } = pg;
@@ -43,6 +49,8 @@ export interface ApplyMigrationsOptions {
   verifyIdentity?: MigrationIdentityExpectation;
   /** Optional verified TLS configuration (e.g. custom Root CA PEM for hosted Supabase). */
   tls?: PostgresTlsOptions;
+  /** Optional environment object for policy & TLS resolution (defaults to process.env). */
+  env?: NodeJS.ProcessEnv;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -110,11 +118,31 @@ async function schemaExists(client: pg.PoolClient, schemaName: string): Promise<
 }
 
 /**
+ * Synchronize the session `search_path` to the current schema state inside the migration
+ * session/transaction:
+ * - While `app.users` does not exist yet (legacy migrations `0000`..`0003`), pin
+ *   `public, app, pg_catalog` so unqualified DDL targets `public` deterministically.
+ * - Immediately once `app.users` exists (immediately after `0003` — BEFORE executing any
+ *   subsequent migration `0004+` in the SAME batch — and on all future runs), pin
+ *   `app, pg_catalog` strictly.
+ */
+async function syncMigrationSearchPath(client: pg.PoolClient): Promise<boolean> {
+  const state = await client.query<{ has_app_users: boolean }>(
+    `SELECT to_regclass('app.users') IS NOT NULL AS has_app_users`,
+  );
+  const hasAppUsers = state.rows[0]?.has_app_users === true;
+  await client.query(
+    hasAppUsers ? `SET search_path = app, pg_catalog` : `SET search_path = public, app, pg_catalog`,
+  );
+  return hasAppUsers;
+}
+
+/**
  * Apply migrations directly on an ALREADY-LOCKED pinned `PoolClient` without opening a second
  * connection or attempting to reacquire the advisory lock (prevents lock-reacquisition deadlocks
  * during coordinated reset-and-rebuild operations).
  *
- * Deterministic search_path & least-privilege schema handling (Phase 1B-S Stage A Rev 1):
+ * Deterministic search_path & least-privilege schema handling (Phase 1B-S Stage A Rev 1 + P1BS-R1-01):
  * - Uses Drizzle's `readMigrationFiles` parser/hasher and exact `drizzle.__drizzle_migrations`
  *   metadata table format, while checking `information_schema.schemata` before executing
  *   `CREATE SCHEMA IF NOT EXISTS`. That allows a restricted `retro_migrator` role owning
@@ -123,11 +151,10 @@ async function schemaExists(client: pg.PoolClient, schemaName: string): Promise<
  *   when the caller lacks `CREATE ON DATABASE`, even if the schema already exists).
  * - Committed migrations 0000..0002 create/alter unqualified tables in `public`, and 0003
  *   atomically relocates all 26 tables from `public` into `app`.
- * - If `app.users` does not exist yet (fresh install 0000->0003 or upgrade from 0000/0001/0002),
- *   pin `SET search_path = public, app, pg_catalog` for the legacy transition window so 0000..0002
- *   always target `public` even when `retro_migrator` has role-level `search_path = app, pg_catalog`.
- * - Once `app.users` exists (immediately after 0003 and for all future migrations 0004+),
- *   pin `SET search_path = app, pg_catalog` strictly.
+ * - Calls `syncMigrationSearchPath(client)` before AND after EVERY pending migration inside the
+ *   transaction so that in a fresh single-batch run of `0000 -> 0003 -> 0004+`, `search_path`
+ *   switches immediately from `public, app, pg_catalog` to `app, pg_catalog` right after `0003`,
+ *   BEFORE `0004` executes.
  */
 export async function applyMigrationsOnLockedClient(
   client: pg.PoolClient,
@@ -147,14 +174,7 @@ export async function applyMigrationsOnLockedClient(
     )
   `);
 
-  const preState = await client.query<{ has_app_users: boolean }>(
-    `SELECT to_regclass('app.users') IS NOT NULL AS has_app_users`,
-  );
-  const preHasApp = preState.rows[0]?.has_app_users === true;
-
-  await client.query(
-    preHasApp ? `SET search_path = app, pg_catalog` : `SET search_path = public, app, pg_catalog`,
-  );
+  await syncMigrationSearchPath(client);
 
   const lastRes = await client.query<{ id: number; hash: string; created_at: string }>(
     `SELECT id, hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`,
@@ -165,6 +185,10 @@ export async function applyMigrationsOnLockedClient(
   try {
     for (const migration of migrations) {
       if (!lastDbMigration || Number(lastDbMigration.created_at) < migration.folderMillis) {
+        // Re-evaluate search_path immediately before each pending migration so the transition
+        // to `app, pg_catalog` takes effect right after 0003, before 0004+ in the same batch.
+        await syncMigrationSearchPath(client);
+
         for (const stmt of migration.sql) {
           const cleaned = stripLeadingSqlComments(stmt);
           if (!cleaned) continue;
@@ -182,6 +206,9 @@ export async function applyMigrationsOnLockedClient(
           `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") VALUES ($1, $2)`,
           [migration.hash, migration.folderMillis],
         );
+
+        // Immediately sync search_path after completing this migration (e.g. immediately after 0003).
+        await syncMigrationSearchPath(client);
       }
     }
     await client.query("COMMIT");
@@ -190,20 +217,18 @@ export async function applyMigrationsOnLockedClient(
     throw err;
   }
 
-  const postState = await client.query<{ has_app_users: boolean }>(
-    `SELECT to_regclass('app.users') IS NOT NULL AS has_app_users`,
-  );
-  if (postState.rows[0]?.has_app_users === true) {
-    await client.query(`SET search_path = app, pg_catalog`);
-  }
+  await syncMigrationSearchPath(client);
 }
 
 /**
  * Apply committed migrations under a pinned PostgreSQL session advisory lock (P1B-03, REV1-04).
  *
+ * - For hosted/non-loopback targets (or `APP_ENV=staging|production`), fails closed BEFORE
+ *   connecting unless `verifyIdentity` with `strictMigratorPrivileges: true` is supplied AND
+ *   passes `resolveMigrationExecutionPolicy(...)` (P1BS-R1-02).
  * - Acquires one dedicated PoolClient inside try/finally so pool cleanup ALWAYS runs even if
  *   `pool.connect()` fails.
- * - Optionally verifies live PostgreSQL connected identity on the pinned client BEFORE DDL.
+ * - Verifies live PostgreSQL connected identity & privileges on the pinned client BEFORE DDL.
  * - Executes lock acquisition, migration DDL, and unlock on the exact same backend session.
  * - Intended for CLI / CI — never automatic production app startup.
  */
@@ -212,13 +237,38 @@ export async function applyMigrations(
   options: ApplyMigrationsOptions = {},
 ): Promise<void> {
   const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
-  const poolConfig = buildPostgresPoolConfig(connectionString, {
-    max: 1,
-    applicationName: "retro-social-migrate",
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
-    tls: options.tls,
-  });
+  const env = options.env ?? process.env;
+  const target = parsePostgresUrl(connectionString);
+
+  if (isHostedMigrationTarget(target, env)) {
+    const policy = resolveMigrationExecutionPolicy(connectionString, env, options.tls);
+    if (
+      !options.verifyIdentity ||
+      options.verifyIdentity.strictMigratorPrivileges !== true ||
+      options.verifyIdentity.allowSuperuser === true
+    ) {
+      throw new Error(
+        `Refusing hosted migration without mandatory strict identity verification (target: ${target.redacted})`,
+      );
+    }
+    if (options.verifyIdentity.expectedDatabase !== policy.verifyIdentity.expectedDatabase) {
+      throw new Error(
+        `Refusing hosted migration: verifyIdentity.expectedDatabase "${options.verifyIdentity.expectedDatabase}" does not match approved database "${policy.verifyIdentity.expectedDatabase}"`,
+      );
+    }
+  }
+
+  const poolConfig = buildPostgresPoolConfig(
+    connectionString,
+    {
+      max: 1,
+      applicationName: "retro-social-migrate",
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      tls: options.tls,
+    },
+    env,
+  );
 
   const pool = new Pool(poolConfig);
 
@@ -233,7 +283,10 @@ export async function applyMigrations(
         client,
         options.verifyIdentity.expectedDatabase,
         options.verifyIdentity.allowedRolePattern,
-        { allowSuperuser: options.verifyIdentity.allowSuperuser },
+        {
+          allowSuperuser: options.verifyIdentity.allowSuperuser,
+          strictMigratorPrivileges: options.verifyIdentity.strictMigratorPrivileges,
+        },
       );
     }
 

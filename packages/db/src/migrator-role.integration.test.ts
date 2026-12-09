@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { parsePostgresUrl } from "./db-guard.js";
+import { HOSTED_MIGRATOR_ROLE_RE, parsePostgresUrl } from "./db-guard.js";
 import { applyMigrations, MIGRATIONS_FOLDER } from "./migrate.js";
 import { resetTestDatabase } from "./reset-test-db.js";
 import { buildRoleConnectionString, DATABASE_ROLES } from "./roles.js";
@@ -270,6 +270,210 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       }
     } finally {
       rmSync(tmp0002Dir, { recursive: true, force: true });
+    }
+  });
+
+  it("switches search_path to app, pg_catalog immediately after 0003 within a single fresh 0000->0004 batch (P1BS-R1-01)", async () => {
+    const migratorUrl = await bootstrapCleanForRestrictedMigrator(testUrl);
+    const target = parsePostgresUrl(testUrl);
+    const tmpBatchDir = mkdtempSync(path.join(os.tmpdir(), "retro-0000-0004-batch-"));
+
+    try {
+      cpSync(MIGRATIONS_FOLDER, tmpBatchDir, { recursive: true });
+      const journalPath = path.join(tmpBatchDir, "meta", "_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+        entries: Array<Record<string, unknown>>;
+      };
+      journal.entries.push({
+        idx: 4,
+        version: "7",
+        when: 1796800200000,
+        tag: "0004_synthetic_unqualified_app_table",
+        breakpoints: true,
+      });
+      writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0003 + 0004 run in ONE invocation
+      writeFileSync(
+        path.join(tmpBatchDir, "0004_synthetic_unqualified_app_table.sql"),
+        `CREATE TABLE "_phase1bs_unqualified_0004_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
+      );
+
+      await applyMigrations(migratorUrl, {
+        migrationsFolder: tmpBatchDir,
+        verifyIdentity: {
+          expectedDatabase: target.database,
+          allowedRolePattern: HOSTED_MIGRATOR_ROLE_RE,
+          allowSuperuser: false,
+          strictMigratorPrivileges: true,
+        },
+      });
+      await revokeTemporaryPublicPrivileges(testUrl);
+
+      const verifyPool = new Pool(
+        buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-0004-batch-check" }),
+      );
+      try {
+        const probeLoc = await verifyPool.query<{ schemaname: string; tableowner: string }>(
+          `SELECT schemaname, tableowner FROM pg_tables WHERE tablename = '_phase1bs_unqualified_0004_probe'`,
+        );
+        expect(probeLoc.rows).toEqual([{ schemaname: "app", tableowner: DATABASE_ROLES.migrator }]);
+
+        const pubTables = await verifyPool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`,
+        );
+        expect(pubTables.rows[0]?.n).toBe(0);
+
+        const appTables = await verifyPool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
+        );
+        expect(appTables.rows[0]?.n).toBe(27);
+
+        const migCount = await verifyPool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
+        );
+        expect(migCount.rows[0]?.n).toBe(5);
+      } finally {
+        await verifyPool.end();
+      }
+    } finally {
+      rmSync(tmpBatchDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects wrong database identity, privileged admin roles, and runtime/ops roles BEFORE creating schemas or migration metadata (P1BS-R1-02)", async () => {
+    const target = parsePostgresUrl(testUrl);
+    const dbIdent = `"${target.database}"`;
+
+    // Drop drizzle + app + public tables so we can prove ZERO metadata or schema creation occurs on rejection
+    const adminPool = new Pool(
+      buildPostgresPoolConfig(testUrl, { max: 1, applicationName: "retro-p1bs-r1-02-setup" }),
+    );
+    const apiPw = "RetroApi_NegTestOnly_Pass_2026!";
+    const workerPw = "RetroWorker_NegTestOnly_Pass_2026!";
+    const opsPw = "RetroOps_NegTestOnly_Pass_2026!";
+    try {
+      await cleanupMigratorOwnedSchemas(testUrl);
+      await adminPool.query(`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+      await adminPool.query(`DROP SCHEMA IF EXISTS app CASCADE`);
+      await adminPool.query(`DROP SCHEMA IF EXISTS public CASCADE`);
+      await adminPool.query(`CREATE SCHEMA public`);
+      await adminPool.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
+
+      for (const [role, pw] of [
+        [DATABASE_ROLES.migrator, MIGRATOR_TEST_PW],
+        [DATABASE_ROLES.apiRuntime, apiPw],
+        [DATABASE_ROLES.workerRuntime, workerPw],
+        [DATABASE_ROLES.opsReadonly, opsPw],
+      ] as const) {
+        await adminPool.query(`
+          DO $$
+          BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN
+              CREATE ROLE "${role}" LOGIN NOINHERIT NOCREATEROLE PASSWORD '${pw}';
+            ELSE
+              ALTER ROLE "${role}" LOGIN NOINHERIT NOCREATEROLE PASSWORD '${pw}';
+            END IF;
+          END $$;
+        `);
+        await adminPool.query(`REVOKE ALL ON DATABASE ${dbIdent} FROM "${role}"`);
+        await adminPool.query(`GRANT CONNECT ON DATABASE ${dbIdent} TO "${role}"`);
+      }
+    } finally {
+      await adminPool.end();
+    }
+
+    const migratorUrl = buildRoleConnectionString(
+      testUrl,
+      DATABASE_ROLES.migrator,
+      MIGRATOR_TEST_PW,
+    );
+    const apiUrl = buildRoleConnectionString(testUrl, DATABASE_ROLES.apiRuntime, apiPw);
+    const workerUrl = buildRoleConnectionString(testUrl, DATABASE_ROLES.workerRuntime, workerPw);
+    const opsUrl = buildRoleConnectionString(testUrl, DATABASE_ROLES.opsReadonly, opsPw);
+
+    // 1. Incorrect expected database identity rejected before any DDL
+    await expect(
+      applyMigrations(migratorUrl, {
+        verifyIdentity: {
+          expectedDatabase: "wrong_database_identity",
+          allowedRolePattern: HOSTED_MIGRATOR_ROLE_RE,
+          allowSuperuser: false,
+          strictMigratorPrivileges: true,
+        },
+      }),
+    ).rejects.toThrow(/identity mismatch/i);
+
+    // 2. Privileged administrator connection (`retrosocial_test` has CREATEROLE + DB owner/CREATE, simulating postgres)
+    await expect(
+      applyMigrations(testUrl, {
+        verifyIdentity: {
+          expectedDatabase: target.database,
+          allowedRolePattern: HOSTED_MIGRATOR_ROLE_RE,
+          allowSuperuser: false,
+          strictMigratorPrivileges: true,
+        },
+      }),
+    ).rejects.toThrow(/not authorized/i);
+
+    // Even if allowedRolePattern matched the admin role name, strictMigratorPrivileges rejects CREATEROLE + DB CREATE
+    await expect(
+      applyMigrations(testUrl, {
+        verifyIdentity: {
+          expectedDatabase: target.database,
+          allowedRolePattern: new RegExp(`^${target.username}$`),
+          allowSuperuser: false,
+          strictMigratorPrivileges: true,
+        },
+      }),
+    ).rejects.toThrow(/prohibited privileges.*CREATEROLE.*CREATE ON DATABASE/i);
+
+    // 3. API runtime, worker runtime, and operational read-only roles rejected (even with permissive regex)
+    for (const [label, roleUrl] of [
+      ["retro_api_runtime", apiUrl],
+      ["retro_worker_runtime", workerUrl],
+      ["retro_ops_readonly", opsUrl],
+    ] as const) {
+      await expect(
+        applyMigrations(roleUrl, {
+          verifyIdentity: {
+            expectedDatabase: target.database,
+            allowedRolePattern: HOSTED_MIGRATOR_ROLE_RE,
+            allowSuperuser: false,
+            strictMigratorPrivileges: true,
+          },
+        }),
+        `Role pattern check should reject ${label}`,
+      ).rejects.toThrow(/not authorized/i);
+
+      await expect(
+        applyMigrations(roleUrl, {
+          verifyIdentity: {
+            expectedDatabase: target.database,
+            allowedRolePattern: /.+/,
+            allowSuperuser: false,
+            strictMigratorPrivileges: true,
+          },
+        }),
+        `Prohibited hosted role list should reject ${label}`,
+      ).rejects.toThrow(/prohibited PostgreSQL role/i);
+    }
+
+    // Prove ZERO schemas (`drizzle`, `app`) or tables were created by any rejected attempt
+    const inspectPool = new Pool(
+      buildPostgresPoolConfig(testUrl, { max: 1, applicationName: "retro-p1bs-r1-02-assert" }),
+    );
+    try {
+      const schemas = await inspectPool.query<{ schema_name: string }>(
+        `SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('drizzle', 'app')`,
+      );
+      expect(schemas.rows).toEqual([]);
+
+      const tables = await inspectPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname IN ('public', 'app', 'drizzle')`,
+      );
+      expect(tables.rows[0]?.n).toBe(0);
+    } finally {
+      await inspectPool.end();
     }
   });
 });
