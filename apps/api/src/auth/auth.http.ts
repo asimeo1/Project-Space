@@ -43,12 +43,14 @@ export type CsrfProtectionMode = "unauthenticated" | "authenticated" | "logout";
 
 export const CSRF_MODE_KEY = "auth:csrf_mode";
 export const RATE_LIMIT_CONTROL_KEY = "auth:rate_limit_control";
+export const ALLOW_RESTRICTED_APPEALS_KEY = "auth:allow_restricted_appeals";
 
 export type AuthRateLimitActionControl = Exclude<AuthRateLimitControl, "global_auth">;
 
 export const CsrfMode = (mode: CsrfProtectionMode) => SetMetadata(CSRF_MODE_KEY, mode);
 export const RateLimitAction = (control: AuthRateLimitActionControl) =>
   SetMetadata(RATE_LIMIT_CONTROL_KEY, control);
+export const AllowRestrictedAppealsSession = () => SetMetadata(ALLOW_RESTRICTED_APPEALS_KEY, true);
 
 export interface AuthRequest extends Request {
   requestId?: string;
@@ -112,7 +114,9 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       req.path === "/v1/auth" ||
       req.path.startsWith("/v1/auth/") ||
       req.path === "/v1/admin" ||
-      req.path.startsWith("/v1/admin/");
+      req.path.startsWith("/v1/admin/") ||
+      req.path === "/v1/appeals" ||
+      req.path.startsWith("/v1/appeals/");
     if (isProtectedSecurityRoute) {
       applyAuthSecurityHeaders(res);
     }
@@ -243,6 +247,7 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
 @Injectable()
 export class AuthSessionGuard implements CanActivate {
   constructor(
+    private readonly reflector: Reflector,
     @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(AUTH_COOKIE_SERVICE) private readonly cookieService: CookieService,
     @Inject(AUTH_SESSION_SERVICE) private readonly sessionService: SessionService,
@@ -288,6 +293,21 @@ export class AuthSessionGuard implements CanActivate {
         statusCode: HttpStatus.UNAUTHORIZED,
         code: "AUTHENTICATION_REQUIRED",
         message: "Valid authentication session is required.",
+      });
+    }
+
+    // Strict separation between restricted appeal sessions and ordinary authenticated sessions.
+    const allowRestrictedAppeals = Boolean(
+      this.reflector.getAllAndOverride<boolean>(ALLOW_RESTRICTED_APPEALS_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]),
+    );
+    if (validated.sessionScope === "restricted_appeals" && !allowRestrictedAppeals) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "RESTRICTED_SESSION_SCOPE",
+        message: "Restricted appeal sessions cannot access standard platform endpoints.",
       });
     }
 

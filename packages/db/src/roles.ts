@@ -71,6 +71,12 @@ const API_MUTABLE_TABLES = [
   "user_roles",
   "staff_invites",
   "investigation_access_grants",
+  "moderation_cases",
+  "moderation_reports",
+  "moderation_evidence_items",
+  "account_enforcements",
+  "account_appeals",
+  "account_abuse_signals",
   "outbox_events",
   "branding_config",
   "platform_settings",
@@ -83,6 +89,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "audit_logs",
   "security_events",
   "role_assignment_history",
+  "evidence_access_history",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */

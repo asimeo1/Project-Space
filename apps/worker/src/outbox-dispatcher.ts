@@ -15,6 +15,8 @@ export const AUTH_EMAIL_OUTBOX_EVENT_TYPES: readonly AuthOutboxEmailEventType[] 
   "auth.email.password_recovery_requested",
   "auth.email.email_change_requested",
   "auth.email.security_notice",
+  "auth.email.enforcement_notice",
+  "auth.email.appeal_decision",
 ];
 
 export interface OutboxEmailTransport {

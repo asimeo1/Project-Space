@@ -1,6 +1,7 @@
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
+  accountEnforcements,
   mfaFactors,
   roles,
   sessions,
@@ -17,6 +18,7 @@ import {
   eq,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lte,
   or,
@@ -28,6 +30,7 @@ import {
   type Tx,
 } from "@retro-social/db/client";
 import type { AccountStatus, AgeEligibility } from "@retro-social/shared";
+import { deriveEffectiveRestrictionsFromActiveRows } from "../safety/moderation-policy.js";
 import {
   AccountEligibilityService,
   type AccountEligibilityDecision,
@@ -94,7 +97,23 @@ export interface ValidatedSessionContext {
 export async function loadLiveAccountEligibilitySnapshot(
   db: Database | Tx,
   userId: string,
+  now: Date = new Date(),
 ): Promise<AccountEligibilitySnapshot | null> {
+  // Automatically reconcile any elapsed temporary account enforcements so expired
+  // temporary mutes/suspensions never linger while preserving all other active punishments.
+  const expiredRows = await db
+    .update(accountEnforcements)
+    .set({ status: "expired" })
+    .where(
+      and(
+        eq(accountEnforcements.userId, userId),
+        eq(accountEnforcements.status, "active"),
+        isNotNull(accountEnforcements.endsAt),
+        lte(accountEnforcements.endsAt, now),
+      ),
+    )
+    .returning({ id: accountEnforcements.id });
+
   const [userRow] = await db
     .select({
       id: users.id,
@@ -110,6 +129,64 @@ export async function loadLiveAccountEligibilitySnapshot(
     .limit(1);
 
   if (!userRow) return null;
+
+  if (expiredRows.length > 0) {
+    const remainingActive = await db
+      .select({
+        id: accountEnforcements.id,
+        enforcementType: accountEnforcements.enforcementType,
+        violationCategory: accountEnforcements.violationCategory,
+        severityClass: accountEnforcements.severityClass,
+        policyReason: accountEnforcements.policyReason,
+        decisionRef: accountEnforcements.decisionRef,
+        appealEligible: accountEnforcements.appealEligible,
+        startsAt: accountEnforcements.startsAt,
+        endsAt: accountEnforcements.endsAt,
+        capabilityRestrictions: accountEnforcements.capabilityRestrictions,
+      })
+      .from(accountEnforcements)
+      .where(and(eq(accountEnforcements.userId, userId), eq(accountEnforcements.status, "active")));
+
+    const currentStatus = userRow.accountStatus as AccountStatus;
+    const isEnforcementManagedStatus =
+      currentStatus === "active" ||
+      currentStatus === "restricted" ||
+      currentStatus === "suspended" ||
+      currentStatus === "terminated";
+
+    if (isEnforcementManagedStatus) {
+      const derived = deriveEffectiveRestrictionsFromActiveRows(
+        "active",
+        remainingActive.map((r) => ({
+          id: r.id,
+          enforcementType: r.enforcementType as
+            | "warning"
+            | "temporary_mute"
+            | "extended_mute"
+            | "emergency_restriction"
+            | "temporary_suspension"
+            | "indefinite_suspension"
+            | "account_termination",
+          violationCategory: r.violationCategory,
+          severityClass: r.severityClass,
+          policyReason: r.policyReason,
+          decisionRef: r.decisionRef,
+          appealEligible: r.appealEligible,
+          startsAt: r.startsAt.toISOString(),
+          endsAt: r.endsAt ? r.endsAt.toISOString() : null,
+          capabilityRestrictions: (r.capabilityRestrictions ?? {}) as Record<string, boolean>,
+        })),
+      );
+
+      if (derived.derivedAccountStatus !== currentStatus) {
+        await db
+          .update(users)
+          .set({ accountStatus: derived.derivedAccountStatus, updatedAt: now })
+          .where(eq(users.id, userId));
+        userRow.accountStatus = derived.derivedAccountStatus;
+      }
+    }
+  }
 
   // Execute sequentially so calling inside a Drizzle/pg transaction (`tx`) NEVER pipelines
   // concurrent queries onto a single `pg.Client` connection.
@@ -376,7 +453,11 @@ export class SessionService {
     if (sessionRow.idleExpiresAt.getTime() <= now.getTime()) return null;
     if (sessionRow.absoluteExpiresAt.getTime() <= now.getTime()) return null;
 
-    const snapshot = await loadLiveAccountEligibilitySnapshot(this.dbHandle.db, sessionRow.userId);
+    const snapshot = await loadLiveAccountEligibilitySnapshot(
+      this.dbHandle.db,
+      sessionRow.userId,
+      now,
+    );
     if (!snapshot) return null;
 
     const sessionPrivilegeTier = sessionRow.sessionPrivilegeTier as SessionPrivilegeTier;
@@ -404,7 +485,13 @@ export class SessionService {
     const eligibility = await this.eligibilityService.evaluate(snapshot, now, sessionScope, {
       mfaSatisfied,
     });
-    if (!eligibility.allowStandardSession) {
+    if (sessionScope === "restricted_appeals") {
+      // Restricted appeal sessions are strictly isolated by AuthSessionGuard to `/v1/appeals/*`
+      // and remain valid for restricted/suspended/terminated non-deleted accounts.
+      if (snapshot.accountStatus === "deleted" || snapshot.deletedAt !== null) {
+        return null;
+      }
+    } else if (!eligibility.allowStandardSession) {
       return null;
     }
 

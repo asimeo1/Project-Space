@@ -426,16 +426,23 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
 
-      // 5. Upgrade forward from approved foundation 0003 -> 0004, 0005 & 0006 (Phase 1C + Phase 1D)
+      // 5. Upgrade forward from approved foundation 0003 -> 0004..0007 (Phase 1C + 1D + 1E)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(7);
+      expect(afterLatest.migrations).toHaveLength(8);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
           ...after0003.tables.map((t) => t.table),
+          "account_abuse_signals",
+          "account_appeals",
+          "account_enforcements",
+          "evidence_access_history",
           "investigation_access_grants",
           "mfa_challenges",
+          "moderation_cases",
+          "moderation_evidence_items",
+          "moderation_reports",
         ].sort(),
       );
 

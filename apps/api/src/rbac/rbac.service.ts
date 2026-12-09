@@ -8,6 +8,7 @@ import {
   rolePermissions,
   roles,
   sessions,
+  userAgeState,
   userRoles,
   users,
 } from "@retro-social/db";
@@ -334,13 +335,35 @@ export class RbacService {
         !targetUser ||
         targetUser.deletedAt !== null ||
         targetUser.accountStatus === "deleted" ||
-        targetUser.accountStatus === "terminated"
+        targetUser.accountStatus === "terminated" ||
+        targetUser.accountStatus === "suspended" ||
+        targetUser.accountStatus === "age_restricted"
       ) {
         throw new AuthApiError({
           statusCode: HttpStatus.NOT_FOUND,
           code: "TARGET_USER_NOT_ELIGIBLE",
           message: "Target account does not exist or is ineligible for role assignment.",
         });
+      }
+
+      // Phase 1E Section 9: Staff role assignment MUST NEVER silently bypass age eligibility.
+      if (isStaffRoleKey(input.roleKey)) {
+        const [ageRow] = await tx
+          .select({
+            ageEligibility: userAgeState.ageEligibility,
+            manualAgeLock: userAgeState.manualAgeLock,
+          })
+          .from(userAgeState)
+          .where(eq(userAgeState.userId, input.targetUserId))
+          .limit(1);
+
+        if (!ageRow || ageRow.manualAgeLock || ageRow.ageEligibility !== "eligible_18_plus") {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "AGE_ELIGIBILITY_REQUIRED",
+            message: "Staff role assignment cannot bypass account age eligibility requirements.",
+          });
+        }
       }
 
       const [targetRole] = await tx
