@@ -32,7 +32,72 @@ export interface AuthSessionResponse {
   publicRegistrationEnabled: boolean;
   csrfToken: string | null;
   sessionScope: "standard" | "restricted_appeals" | null;
+  sessionPrivilegeTier?: "user" | "staff" | null;
+  mfaVerifiedAt?: string | null;
+  isStaff?: boolean;
   account: AuthenticatedAccountSummary | null;
+}
+
+export interface LoginMfaChallengeResponse {
+  authenticated: false;
+  mfaRequired: true;
+  mfaState: "challenge_required" | "enrollment_required";
+  challengeToken: string;
+  expiresAt: string;
+  methods: Array<"totp" | "recovery_code">;
+  redirectTo: string;
+}
+
+export type LoginEndpointResponse =
+  (AuthSessionResponse & { mfaRequired?: false; redirectTo?: string }) | LoginMfaChallengeResponse;
+
+export interface MfaStatusResponse {
+  enrolled: boolean;
+  required: boolean;
+  isStaffAccount: boolean;
+  sessionPrivilegeTier: "user" | "staff";
+  mfaVerifiedAt: string | null;
+  lastStepUpAt: string | null;
+  activeFactor: {
+    id: string;
+    method: string;
+    label: string | null;
+    keyVersion: string | null;
+    verifiedAt: string;
+  } | null;
+  remainingRecoveryCodes: number;
+}
+
+export interface MfaEnrollmentStartResponse {
+  factorId: string;
+  issuer: string;
+  accountLabel: string;
+  manualEntryKey: string;
+  otpauthUri: string;
+  qrCodeDataUrl: string;
+  keyVersion: string;
+}
+
+export interface MfaEnrollmentConfirmResponse {
+  enrolled: true;
+  factorId: string;
+  recoveryCodes: string[];
+  session?: AuthSessionResponse & {
+    sessionPrivilegeTier: "user" | "staff";
+    redirectTo: string;
+  };
+}
+
+export interface MfaChallengeVerifyResponse extends AuthSessionResponse {
+  sessionPrivilegeTier: "user" | "staff";
+  redirectTo: string;
+  remainingRecoveryCodes?: number;
+}
+
+export interface MfaRegenerateRecoveryCodesResponse {
+  recoveryCodes: string[];
+  otherSessionsRevoked: number;
+  csrfToken: string;
 }
 
 export interface ActiveSessionView {
@@ -62,6 +127,10 @@ export type RestrictedAccountStateKind =
   | "suspended"
   | "terminated"
   | "mfa_required"
+  | "mfa_enrollment_required"
+  | "staff_mfa_session_required"
+  | "step_up_mfa_required"
+  | "insufficient_permissions"
   | "registration_disabled";
 
 export const RESTRICTED_ERROR_CODE_TO_STATE: Record<string, RestrictedAccountStateKind> = {
@@ -71,6 +140,11 @@ export const RESTRICTED_ERROR_CODE_TO_STATE: Record<string, RestrictedAccountSta
   ACCOUNT_SUSPENDED: "suspended",
   ACCOUNT_TERMINATED: "terminated",
   MFA_REQUIRED_UNAVAILABLE: "mfa_required",
+  MFA_ENROLLMENT_REQUIRED: "mfa_enrollment_required",
+  STAFF_MFA_SESSION_REQUIRED: "staff_mfa_session_required",
+  STEP_UP_MFA_REQUIRED: "step_up_mfa_required",
+  INSUFFICIENT_PERMISSIONS: "insufficient_permissions",
+  INVESTIGATION_GRANT_REQUIRED: "insufficient_permissions",
   REGISTRATION_DISABLED: "registration_disabled",
 };
 

@@ -158,6 +158,56 @@ export const revokeSessionParamsSchema = z
 
 export type RevokeSessionParams = z.infer<typeof revokeSessionParamsSchema>;
 
+const TOTP_CODE_RE = /^\d{6}$/;
+
+export const mfaEnrollStartRequestSchema = z
+  .object({
+    challengeToken: z.string().regex(OPAQUE_TOKEN_RE, "Invalid challenge token format").optional(),
+    label: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+
+export type MfaEnrollStartRequest = z.infer<typeof mfaEnrollStartRequestSchema>;
+
+export const mfaEnrollConfirmRequestSchema = z
+  .object({
+    factorId: z.string().uuid(),
+    code: z.string().regex(TOTP_CODE_RE, "Verification code must be 6 digits"),
+    challengeToken: z.string().regex(OPAQUE_TOKEN_RE, "Invalid challenge token format").optional(),
+  })
+  .strict();
+
+export type MfaEnrollConfirmRequest = z.infer<typeof mfaEnrollConfirmRequestSchema>;
+
+export const mfaChallengeVerifyRequestSchema = z
+  .object({
+    challengeToken: z.string().regex(OPAQUE_TOKEN_RE, "Invalid challenge token format"),
+    method: z.enum(["totp", "recovery_code"]),
+    code: z.string().trim().min(6).max(32),
+  })
+  .strict();
+
+export type MfaChallengeVerifyRequest = z.infer<typeof mfaChallengeVerifyRequestSchema>;
+
+export const mfaStepUpRequestSchema = z
+  .object({
+    code: z.string().regex(TOTP_CODE_RE, "Verification code must be 6 digits"),
+  })
+  .strict();
+
+export type MfaStepUpRequest = z.infer<typeof mfaStepUpRequestSchema>;
+
+export const mfaRegenerateRecoveryCodesRequestSchema = z
+  .object({
+    currentPassword: existingPasswordSchema,
+    totpCode: z.string().regex(TOTP_CODE_RE, "Verification code must be 6 digits"),
+  })
+  .strict();
+
+export type MfaRegenerateRecoveryCodesRequest = z.infer<
+  typeof mfaRegenerateRecoveryCodesRequestSchema
+>;
+
 /** Problem+JSON style structured API error contract. Never includes secrets or hashes. */
 export interface AuthErrorResponse {
   code: string;
@@ -184,6 +234,9 @@ export interface AuthSessionResponse {
   publicRegistrationEnabled: boolean;
   csrfToken: string | null;
   sessionScope: SessionScope | null;
+  sessionPrivilegeTier?: "user" | "staff" | null;
+  mfaVerifiedAt?: string | null;
+  isStaff?: boolean;
   account: AuthenticatedAccountSummary | null;
 }
 

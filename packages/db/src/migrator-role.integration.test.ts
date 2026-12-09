@@ -129,7 +129,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const appTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
       );
-      expect(appTables.rows[0]?.n).toBe(26);
+      expect(appTables.rows[0]?.n).toBe(28);
 
       const pubTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`,
@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(6);
+      expect(migs.rows[0]?.n).toBe(7);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -287,15 +287,15 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       journal.entries.push({
         idx: journal.entries.length,
         version: "7",
-        when: 1797100000000,
-        tag: "0006_synthetic_unqualified_app_table",
+        when: 1797200000000,
+        tag: "0007_synthetic_unqualified_app_table",
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0005 + 0006 run in ONE invocation
+      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0006 + 0007 run in ONE invocation
       writeFileSync(
-        path.join(tmpBatchDir, "0006_synthetic_unqualified_app_table.sql"),
-        `CREATE TABLE "_phase1bs_unqualified_0005_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
+        path.join(tmpBatchDir, "0007_synthetic_unqualified_app_table.sql"),
+        `CREATE TABLE "_phase1bs_unqualified_0007_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
       );
 
       await applyMigrations(migratorUrl, {
@@ -310,11 +310,11 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       await revokeTemporaryPublicPrivileges(testUrl);
 
       const verifyPool = new Pool(
-        buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-0005-batch-check" }),
+        buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-0007-batch-check" }),
       );
       try {
         const probeLoc = await verifyPool.query<{ schemaname: string; tableowner: string }>(
-          `SELECT schemaname, tableowner FROM pg_tables WHERE tablename = '_phase1bs_unqualified_0005_probe'`,
+          `SELECT schemaname, tableowner FROM pg_tables WHERE tablename = '_phase1bs_unqualified_0007_probe'`,
         );
         expect(probeLoc.rows).toEqual([{ schemaname: "app", tableowner: DATABASE_ROLES.migrator }]);
 
@@ -326,12 +326,12 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const appTables = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
         );
-        expect(appTables.rows[0]?.n).toBe(27);
+        expect(appTables.rows[0]?.n).toBe(29);
 
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(7);
+        expect(migCount.rows[0]?.n).toBe(8);
       } finally {
         await verifyPool.end();
       }

@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src --max-warnings=0",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "owner:bootstrap": "tsx src/cli/bootstrap-owner.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.15",
@@ -21,6 +22,8 @@
     "@retro-social/logger": "workspace:*",
     "@retro-social/shared": "workspace:*",
     "ioredis": "^5.4.2",
+    "otpauth": "^9.6.0",
+    "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "uuid": "^11.0.3",
@@ -29,10 +32,11 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.2",
+    "@types/qrcode": "^1.5.6",
     "@types/supertest": "^6.0.2",
     "supertest": "^7.0.0",
-    "tsx": "^4.19.2",
     "tsup": "^8.3.5",
+    "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^4.1.12"
   }

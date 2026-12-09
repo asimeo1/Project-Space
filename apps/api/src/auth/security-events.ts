@@ -78,6 +78,8 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
         "invalid_request_id_header",
         "excessive_failed_logins",
         "unsafe_stored_password_hash",
+        "totp_replay_detected",
+        "mfa_challenge_replay",
       ]),
       severity: shortEnum(["low", "medium", "high"]),
     })
@@ -111,6 +113,8 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
         "account_suspended",
         "account_terminated",
         "security_incident",
+        "staff_role_revoked",
+        "mfa_changed",
       ]),
     })
     .strict(),
@@ -177,6 +181,57 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
         "action_mismatch",
         "provider_unavailable",
       ]),
+    })
+    .strict(),
+  "auth.mfa.challenge_created": z
+    .object({
+      purpose: shortEnum(["mfa_login_verify", "mfa_enrollment_required"]),
+      isStaff: z.boolean(),
+    })
+    .strict(),
+  "auth.mfa.enrolled": z
+    .object({
+      method: shortEnum(["totp"]),
+      keyVersion: shortCode,
+      codesIssuedCount: z.number().int().min(1).max(20),
+    })
+    .strict(),
+  "auth.mfa.verified": z
+    .object({
+      method: shortEnum(["totp", "recovery_code"]),
+      context: shortEnum(["login_challenge", "step_up"]),
+      sessionPrivilegeTier: shortEnum(["user", "staff"]),
+    })
+    .strict(),
+  "auth.mfa.failed": z
+    .object({
+      method: shortEnum(["totp", "recovery_code"]),
+      reason: shortEnum([
+        "invalid_code",
+        "totp_replay",
+        "challenge_expired",
+        "challenge_exhausted",
+        "crypto_error",
+      ]),
+    })
+    .strict(),
+  "auth.mfa.recovery_codes_regenerated": z
+    .object({
+      codesIssued: z.number().int().min(1).max(20),
+      otherSessionsRevoked: z.number().int().min(0).max(10_000),
+    })
+    .strict(),
+  "auth.rbac.role_assigned": z
+    .object({
+      roleKey: shortCode,
+      targetUserId: z.string().uuid(),
+    })
+    .strict(),
+  "auth.rbac.role_revoked": z
+    .object({
+      roleKey: shortCode,
+      targetUserId: z.string().uuid(),
+      sessionsRevoked: z.number().int().min(0).max(10_000),
     })
     .strict(),
 } as const;

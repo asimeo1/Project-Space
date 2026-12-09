@@ -78,8 +78,36 @@ export {
   type SealedOutboxEmailPayload,
 } from "./outbox-email.js";
 export {
+  isStaffRoleKey,
+  PERMISSION_DEFINITIONS,
+  PERMISSION_MAP,
+  ROLE_DEFINITIONS,
+  ROLE_HIERARCHY_RANK,
+  ROLE_KEYS,
+  seedRbacCatalogue,
+  STAFF_ROLE_KEYS,
+  STAFF_ROLE_KEY_SET,
+  type InvestigationResourceScope,
+  type PermissionDefinition,
+  type PermissionKey,
+  type RoleKey,
+  type RoleSeedDefinition,
+} from "./rbac-catalogue.js";
+export {
+  bootstrapInitialOwner,
+  OwnerBootstrapError,
+  type BootstrapInitialOwnerInput,
+  type BootstrapInitialOwnerResult,
+} from "./owner-bootstrap.js";
+export {
   buildPostgresPoolConfig,
   resolvePostgresTlsConfig,
   type BuildPostgresPoolConfigOptions,
   type PostgresTlsOptions,
 } from "./tls.js";
+export {
+  assertDisposableTestDatabaseUrl,
+  assertSeedTargetDatabaseUrl,
+  DISPOSABLE_TEST_ROLE_RE,
+  verifyConnectedDatabaseIdentity,
+} from "./db-guard.js";

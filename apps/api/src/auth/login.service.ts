@@ -7,6 +7,7 @@ import { AuthApiError } from "./auth.errors.js";
 import type { AuthSessionResponse, LoginRequest } from "./contracts/auth.contracts.js";
 import { CsrfService } from "./csrf.service.js";
 import { classifyLoginIdentifier } from "./identity-policy.js";
+import type { IssuedMfaChallengeResult, MfaService } from "./mfa.service.js";
 import { PasswordService } from "./password.service.js";
 import type { AntiBotProvider } from "./providers/antibot.provider.js";
 import { AuthRateLimitService, type RateLimitRequestScope } from "./rate-limit.service.js";
@@ -24,11 +25,25 @@ export interface LoginRequestContext {
   requestScope: RateLimitRequestScope;
 }
 
-export interface LoginResult {
-  response: AuthSessionResponse & { redirectTo: string };
-  rawSessionToken: string;
-  cookieMaxAgeSeconds: number;
-}
+export type LoginResult =
+  | {
+      kind: "session";
+      response: AuthSessionResponse & { redirectTo: string };
+      rawSessionToken: string;
+      cookieMaxAgeSeconds: number;
+    }
+  | {
+      kind: "mfa_challenge";
+      response: {
+        authenticated: false;
+        mfaRequired: true;
+        mfaState: IssuedMfaChallengeResult["mfaState"];
+        challengeToken: string;
+        expiresAt: string;
+        methods: IssuedMfaChallengeResult["methods"];
+        redirectTo: string;
+      };
+    };
 
 const GENERIC_INVALID_CREDENTIALS_ERROR = () =>
   new AuthApiError({
@@ -47,6 +62,7 @@ export class LoginService {
     private readonly eligibilityService: AccountEligibilityService,
     private readonly sessionService: SessionService,
     private readonly csrfService: CsrfService,
+    private readonly mfaService?: MfaService,
   ) {}
 
   /**
@@ -299,6 +315,57 @@ export class LoginService {
 
       const eligibility = await this.eligibilityService.evaluate(liveSnapshot, now, "standard");
       if (!eligibility.allowStandardSession) {
+        // Phase 1D: Replace fail-closed MFA placeholder with purpose-bound MFA challenge issuance
+        // ONLY after confirming all non-MFA eligibility gates (email verified, age, not suspended/terminated).
+        if (eligibility.state === "mfa_required" && this.mfaService) {
+          const nonMfaEligibility = await this.eligibilityService.evaluate(
+            liveSnapshot,
+            now,
+            "standard",
+            { mfaSatisfied: true },
+          );
+          if (!nonMfaEligibility.allowStandardSession) {
+            const nonMfaReason =
+              nonMfaEligibility.denial?.loginFailureEventReason ?? "invalid_credentials";
+            await recordAuthSecurityEvent(tx, {
+              category: "auth.login.failed",
+              outcome: "denied",
+              userId: candidate.userId,
+              requestId: ctx.requestId,
+              ip: ctx.ip,
+              countryApprox: ctx.countryApprox,
+              meta: {
+                identifierKind: classified.kind,
+                reason: nonMfaReason,
+              },
+            });
+            return {
+              ok: false as const,
+              error: this.eligibilityService.toDenialError(nonMfaEligibility),
+              eventReason: nonMfaReason,
+            };
+          }
+
+          const hasVerifiedFactor = Boolean(liveSnapshot.hasVerifiedMfaFactor);
+          const challenge = await this.mfaService.issueChallengeInTx(tx, {
+            userId: candidate.userId,
+            purpose: hasVerifiedFactor ? "mfa_login_verify" : "mfa_enrollment_required",
+            isStaff: liveSnapshot.isStaffAccount,
+            redirectTo: sanitizeSafeRedirectPath(body.redirectTo, "/account/security"),
+            ip: ctx.ip,
+            countryApprox: ctx.countryApprox,
+            userAgent: ctx.userAgent,
+            requestId: ctx.requestId,
+            now,
+          });
+
+          return {
+            ok: true as const,
+            kind: "mfa_challenge" as const,
+            challenge,
+          };
+        }
+
         const failureReason = eligibility.denial?.loginFailureEventReason ?? "invalid_credentials";
         await recordAuthSecurityEvent(tx, {
           category: "auth.login.failed",
@@ -344,6 +411,7 @@ export class LoginService {
       const createdSession = await this.sessionService.createSessionInTx(tx, {
         userId: candidate.userId,
         sessionScope: "standard",
+        sessionPrivilegeTier: "user",
         ip: ctx.ip,
         countryApprox: ctx.countryApprox,
         userAgent: ctx.userAgent,
@@ -369,6 +437,7 @@ export class LoginService {
 
       return {
         ok: true as const,
+        kind: "session" as const,
         createdSession,
         accountSummary: eligibility.accountSummary,
       };
@@ -378,10 +447,26 @@ export class LoginService {
       throw txOutcome.error;
     }
 
+    if (txOutcome.kind === "mfa_challenge") {
+      return {
+        kind: "mfa_challenge",
+        response: {
+          authenticated: false,
+          mfaRequired: true,
+          mfaState: txOutcome.challenge.mfaState,
+          challengeToken: txOutcome.challenge.challengeToken,
+          expiresAt: txOutcome.challenge.expiresAt,
+          methods: txOutcome.challenge.methods,
+          redirectTo: txOutcome.challenge.redirectTo,
+        },
+      };
+    }
+
     const csrfToken = this.csrfService.generateTokenForSession(txOutcome.createdSession.sessionId);
     const redirectTo = sanitizeSafeRedirectPath(body.redirectTo);
 
     return {
+      kind: "session",
       rawSessionToken: txOutcome.createdSession.rawToken,
       cookieMaxAgeSeconds: this.sessionService.cookieMaxAgeSeconds,
       response: {

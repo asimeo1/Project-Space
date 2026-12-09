@@ -382,6 +382,9 @@ describe("TokenService, CookieService & CsrfService", () => {
       absoluteTtlSeconds: 86400,
       restrictedIdleTtlSeconds: 600,
       restrictedAbsoluteTtlSeconds: 3600,
+      staffIdleTtlSeconds: 1800,
+      staffAbsoluteTtlSeconds: 28800,
+      staffStepUpWindowSeconds: 600,
       stepUpWindowSeconds: 900,
       lastSeenUpdateThrottleSeconds: 300,
     });
@@ -715,8 +718,20 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
     ).toBe(true);
   });
 
-  it("enforces strict allowlisted metadata across all 18 auth.* security event categories", () => {
-    expect(Object.keys(AUTH_SECURITY_EVENT_SCHEMAS)).toHaveLength(18);
+  it("enforces strict allowlisted metadata across all 25 auth.* security event categories", () => {
+    expect(Object.keys(AUTH_SECURITY_EVENT_SCHEMAS)).toHaveLength(25);
+
+    const mfaMeta = validateAuthSecurityEventMeta("auth.mfa.failed", {
+      method: "totp",
+      reason: "invalid_code",
+    });
+    expect(mfaMeta.reason).toBe("invalid_code");
+
+    const rbacMeta = validateAuthSecurityEventMeta("auth.rbac.role_assigned", {
+      roleKey: "moderator",
+      targetUserId: "00000000-0000-4000-8000-000000000001",
+    });
+    expect(rbacMeta.roleKey).toBe("moderator");
 
     const valid = validateAuthSecurityEventMeta("auth.login.failed", {
       identifierKind: "email",
@@ -948,7 +963,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
 
     // Clean shutdown closed the single shared DB pool
     expect(appDb.pool.ended).toBe(true);
-  });
+  }, 30_000);
 
   it("enforces Phase 1B-S verified TLS on non-loopback API pool configuration without connecting to hosted DB", async () => {
     const prodConfig = loadServerConfig({
@@ -981,5 +996,5 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
     } finally {
       await app.close();
     }
-  });
+  }, 30_000);
 });

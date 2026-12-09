@@ -16,14 +16,18 @@ const WEB_SRC_FILES = [
   "app/forgot-password/page.tsx",
   "app/reset-password/page.tsx",
   "app/account/security/page.tsx",
+  "app/mfa/enroll/page.tsx",
+  "app/mfa/challenge/page.tsx",
   "components/LoginForm.tsx",
+  "components/MfaFlowPanel.tsx",
+  "components/MfaRecoveryCodesPanel.tsx",
   "components/RestrictedStatePanel.tsx",
   "components/RetroChrome.tsx",
   "lib/auth-api.ts",
 ];
 
-describe("Stage 1C.4 retro auth frontend invariants", () => {
-  it("maps all 7 restricted account error codes accurately and defines non-fake copy", () => {
+describe("Phase 1C + 1D retro auth & MFA frontend invariants", () => {
+  it("maps all 11 restricted account and RBAC/MFA error codes accurately and defines non-fake copy", () => {
     const expectedStates = [
       "pending_verification",
       "age_assurance_pending",
@@ -31,6 +35,10 @@ describe("Stage 1C.4 retro auth frontend invariants", () => {
       "suspended",
       "terminated",
       "mfa_required",
+      "mfa_enrollment_required",
+      "staff_mfa_session_required",
+      "step_up_mfa_required",
+      "insufficient_permissions",
       "registration_disabled",
     ] as const;
 

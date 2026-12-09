@@ -122,3 +122,51 @@ export const staffInvites = appSchema.table(
     ),
   ],
 );
+
+/**
+ * Foundational time-boxed, purpose-documented case investigation access grants.
+ * Even Owner/SuperAdmin cannot access private messages, age-assurance evidence, or
+ * restricted security records without an active, unrevoked grant linked to a case reference.
+ */
+export const investigationAccessGrants = appSchema.table(
+  "investigation_access_grants",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    caseRef: text("case_ref").notNull(),
+    granteeUserId: uuid("grantee_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    grantedByUserId: uuid("granted_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    targetUserId: uuid("target_user_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    resourceScope: text("resource_scope").notNull(),
+    purpose: text("purpose").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+  (t) => [
+    index("investigation_grants_active_idx")
+      .on(t.granteeUserId, t.resourceScope, t.expiresAt)
+      .where(sql`${t.revokedAt} is null`),
+    check("investigation_grants_case_ref_chk", sql`${t.caseRef} ~ '^[A-Za-z0-9._:-]{3,64}$'`),
+    check(
+      "investigation_grants_scope_chk",
+      sql`${t.resourceScope} in ('private_messages', 'age_assurance_evidence', 'security_records')`,
+    ),
+    check(
+      "investigation_grants_purpose_chk",
+      sql`length(btrim(${t.purpose})) >= 10 and length(${t.purpose}) <= 1000`,
+    ),
+    check(
+      "investigation_grants_lifecycle_chk",
+      sql`${t.expiresAt} > ${t.createdAt} and (${t.revokedAt} is null or ${t.revokedAt} >= ${t.createdAt})`,
+    ),
+  ],
+);

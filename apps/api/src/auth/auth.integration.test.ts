@@ -1096,23 +1096,31 @@ describe("Phase 1C Stage 1C.2 — Real PostgreSQL, Redis & HTTP Auth Integration
       .expect(200);
     expect(muted.body.account.accountStatus).toBe("restricted");
 
-    // Staff account & MFA-enrolled account -> fail closed 403 MFA_REQUIRED_UNAVAILABLE (NO session!)
+    // Phase 1D: Staff account without verified MFA receives `enrollment_required` challenge (NO session cookie!)
     const staffRes = await request(app.getHttpServer())
       .post("/v1/auth/login")
       .set("Origin", ORIGIN)
       .set("Sec-Fetch-Site", "same-origin")
       .send({ identifier: "staff_mod", password: VALID_PASSWORD })
-      .expect(403);
-    expect(staffRes.body.code).toBe("MFA_REQUIRED_UNAVAILABLE");
+      .expect(200);
+    expect(staffRes.body.authenticated).toBe(false);
+    expect(staffRes.body.mfaRequired).toBe(true);
+    expect(staffRes.body.mfaState).toBe("enrollment_required");
+    expect(typeof staffRes.body.challengeToken).toBe("string");
     expect(staffRes.headers["set-cookie"]).toBeUndefined();
 
+    // MFA-enrolled account receives `challenge_required` challenge (NO session cookie!)
     const totpRes = await request(app.getHttpServer())
       .post("/v1/auth/login")
       .set("Origin", ORIGIN)
       .set("Sec-Fetch-Site", "same-origin")
       .send({ identifier: "totp_user", password: VALID_PASSWORD })
-      .expect(403);
-    expect(totpRes.body.code).toBe("MFA_REQUIRED_UNAVAILABLE");
+      .expect(200);
+    expect(totpRes.body.authenticated).toBe(false);
+    expect(totpRes.body.mfaRequired).toBe(true);
+    expect(totpRes.body.mfaState).toBe("challenge_required");
+    expect(typeof totpRes.body.challengeToken).toBe("string");
+    expect(totpRes.headers["set-cookie"]).toBeUndefined();
 
     // Concurrent account suspension during session creation (`FOR UPDATE` race protection)
     const { userId: raceStatusUserId } = await createActiveVerifiedUser(dbHandle, passwordService, {

@@ -16,11 +16,12 @@ import {
   desc,
   eq,
   gt,
+  inArray,
   isNull,
   lte,
-  ne,
   or,
   sql,
+  STAFF_ROLE_KEYS,
   withTransaction,
   type Database,
   type DbHandle,
@@ -38,9 +39,14 @@ import { summarizeUserAgent } from "./redirect.js";
 import { recordAuthSecurityEvent } from "./security-events.js";
 import { TokenService, type SessionScope } from "./token.service.js";
 
+export type SessionPrivilegeTier = "user" | "staff";
+
 export interface SessionCreationMetadata {
   userId: string;
   sessionScope?: SessionScope;
+  sessionPrivilegeTier?: SessionPrivilegeTier;
+  mfaVerifiedAt?: Date | null;
+  lastStepUpAt?: Date | null;
   ip: string | null;
   countryApprox: string | null;
   userAgent: string | null;
@@ -54,6 +60,9 @@ export interface CreatedSessionResult {
   sessionId: string;
   rawToken: string;
   sessionScope: SessionScope;
+  sessionPrivilegeTier: SessionPrivilegeTier;
+  mfaVerifiedAt: Date | null;
+  lastStepUpAt: Date | null;
   createdAt: Date;
   idleExpiresAt: Date;
   absoluteExpiresAt: Date;
@@ -65,6 +74,11 @@ export interface ValidatedSessionContext {
   sessionId: string;
   userId: string;
   sessionScope: SessionScope;
+  sessionPrivilegeTier: SessionPrivilegeTier;
+  mfaVerifiedAt: Date | null;
+  lastStepUpAt: Date | null;
+  isStaffAccount: boolean;
+  hasVerifiedMfaFactor: boolean;
   createdAt: Date;
   lastSeenAt: Date;
   idleExpiresAt: Date;
@@ -121,7 +135,7 @@ export async function loadLiveAccountEligibilitySnapshot(
     .limit(1);
 
   const activeMfaRows = await db
-    .select({ id: mfaFactors.id })
+    .select({ id: mfaFactors.id, verifiedAt: mfaFactors.verifiedAt, required: mfaFactors.required })
     .from(mfaFactors)
     .where(
       and(
@@ -129,14 +143,21 @@ export async function loadLiveAccountEligibilitySnapshot(
         isNull(mfaFactors.revokedAt),
         or(sql`${mfaFactors.verifiedAt} is not null`, eq(mfaFactors.required, true)),
       ),
-    )
-    .limit(1);
+    );
+
+  const hasVerifiedMfaFactor = activeMfaRows.some((r) => r.verifiedAt !== null);
 
   const activeStaffRoleRows = await db
     .select({ id: userRoles.id })
     .from(userRoles)
     .innerJoin(roles, eq(userRoles.roleId, roles.id))
-    .where(and(eq(userRoles.userId, userId), isNull(userRoles.revokedAt), ne(roles.key, "user")))
+    .where(
+      and(
+        eq(userRoles.userId, userId),
+        isNull(userRoles.revokedAt),
+        inArray(roles.key, [...STAFF_ROLE_KEYS]),
+      ),
+    )
     .limit(1);
 
   const storedAgeState: StoredAgeProjection | null = ageRow
@@ -163,6 +184,7 @@ export async function loadLiveAccountEligibilitySnapshot(
     primaryEmailVerifiedAt: primaryEmail?.verifiedAt ?? null,
     ageState: storedAgeState,
     hasEnrolledMfaFactor: activeMfaRows.length > 0,
+    hasVerifiedMfaFactor,
     isStaffAccount: activeStaffRoleRows.length > 0,
   };
 }
@@ -190,19 +212,42 @@ export class SessionService {
     return this.config.auth.sessions.absoluteTtlSeconds;
   }
 
+  getCookieMaxAgeSecondsForTier(tier: SessionPrivilegeTier): number {
+    return tier === "staff"
+      ? this.config.auth.sessions.staffAbsoluteTtlSeconds
+      : this.config.auth.sessions.absoluteTtlSeconds;
+  }
+
   /**
-   * Creates a new opaque session inside an existing transaction (used by login and session rotation).
+   * Creates a new opaque session inside an existing transaction (used by login, MFA verify, and session rotation).
    * If `rotateFromRawToken` is supplied, revokes the prior session atomically to prevent session fixation.
    */
   async createSessionInTx(tx: Tx, input: SessionCreationMetadata): Promise<CreatedSessionResult> {
     const now = input.now ?? new Date();
     const sessionScope: SessionScope = input.sessionScope ?? "standard";
+    const sessionPrivilegeTier: SessionPrivilegeTier = input.sessionPrivilegeTier ?? "user";
+    const mfaVerifiedAt = input.mfaVerifiedAt ?? null;
+    const lastStepUpAt = input.lastStepUpAt ?? null;
+
+    if (sessionPrivilegeTier === "staff" && !mfaVerifiedAt) {
+      throw new Error("Cannot issue a staff-tier session without verified MFA timestamp");
+    }
+
     const { rawToken, tokenHash } = this.tokenService.generateOpaqueToken();
 
-    const idleMs = this.config.auth.sessions.idleTtlSeconds * 1000;
-    const absoluteMs = this.config.auth.sessions.absoluteTtlSeconds * 1000;
-    const absoluteExpiresAt = new Date(now.getTime() + absoluteMs);
-    const idleExpiresAt = new Date(Math.min(now.getTime() + idleMs, absoluteExpiresAt.getTime()));
+    const idleSeconds =
+      sessionPrivilegeTier === "staff"
+        ? this.config.auth.sessions.staffIdleTtlSeconds
+        : this.config.auth.sessions.idleTtlSeconds;
+    const absoluteSeconds =
+      sessionPrivilegeTier === "staff"
+        ? this.config.auth.sessions.staffAbsoluteTtlSeconds
+        : this.config.auth.sessions.absoluteTtlSeconds;
+
+    const absoluteExpiresAt = new Date(now.getTime() + absoluteSeconds * 1000);
+    const idleExpiresAt = new Date(
+      Math.min(now.getTime() + idleSeconds * 1000, absoluteExpiresAt.getTime()),
+    );
 
     let rotatedFromSessionId: string | undefined;
     if (input.rotateFromRawToken) {
@@ -248,6 +293,9 @@ export class SessionService {
         absoluteExpiresAt,
         lastReauthenticatedAt: now,
         sessionScope,
+        sessionPrivilegeTier,
+        mfaVerifiedAt,
+        lastStepUpAt,
         ip: input.ip,
         userAgent: boundedUa,
         deviceSummary,
@@ -280,6 +328,9 @@ export class SessionService {
       sessionId: created.id,
       rawToken,
       sessionScope,
+      sessionPrivilegeTier,
+      mfaVerifiedAt,
+      lastStepUpAt,
       createdAt: created.createdAt,
       idleExpiresAt: created.idleExpiresAt,
       absoluteExpiresAt: created.absoluteExpiresAt,
@@ -306,6 +357,9 @@ export class SessionService {
         id: sessions.id,
         userId: sessions.userId,
         sessionScope: sessions.sessionScope,
+        sessionPrivilegeTier: sessions.sessionPrivilegeTier,
+        mfaVerifiedAt: sessions.mfaVerifiedAt,
+        lastStepUpAt: sessions.lastStepUpAt,
         createdAt: sessions.createdAt,
         lastSeenAt: sessions.lastSeenAt,
         idleExpiresAt: sessions.idleExpiresAt,
@@ -325,8 +379,31 @@ export class SessionService {
     const snapshot = await loadLiveAccountEligibilitySnapshot(this.dbHandle.db, sessionRow.userId);
     if (!snapshot) return null;
 
+    const sessionPrivilegeTier = sessionRow.sessionPrivilegeTier as SessionPrivilegeTier;
+    const hasVerifiedMfaFactor = Boolean(snapshot.hasVerifiedMfaFactor);
+
+    // Staff-tier sessions MUST immediately become invalid when staff role or verified MFA is revoked.
+    if (
+      sessionPrivilegeTier === "staff" &&
+      (!snapshot.isStaffAccount || !hasVerifiedMfaFactor || !sessionRow.mfaVerifiedAt)
+    ) {
+      await this.dbHandle.db
+        .update(sessions)
+        .set({
+          revokedAt: sql`GREATEST(now(), ${sessions.createdAt})`,
+          revokedReason: "staff_role_revoked",
+        })
+        .where(and(eq(sessions.id, sessionRow.id), isNull(sessions.revokedAt)));
+      return null;
+    }
+
+    // MFA is satisfied ONLY when the session itself recorded `mfaVerifiedAt` AND an active verified factor exists.
+    const mfaSatisfied = Boolean(sessionRow.mfaVerifiedAt && hasVerifiedMfaFactor);
+
     const sessionScope = sessionRow.sessionScope as SessionScope;
-    const eligibility = await this.eligibilityService.evaluate(snapshot, now, sessionScope);
+    const eligibility = await this.eligibilityService.evaluate(snapshot, now, sessionScope, {
+      mfaSatisfied,
+    });
     if (!eligibility.allowStandardSession) {
       return null;
     }
@@ -339,11 +416,12 @@ export class SessionService {
       touchActivity && now.getTime() - sessionRow.lastSeenAt.getTime() >= throttleMs;
 
     if (shouldTouch) {
+      const idleTtlSeconds =
+        sessionPrivilegeTier === "staff"
+          ? this.config.auth.sessions.staffIdleTtlSeconds
+          : this.config.auth.sessions.idleTtlSeconds;
       const candidateIdleExpiresAt = new Date(
-        Math.min(
-          now.getTime() + this.config.auth.sessions.idleTtlSeconds * 1000,
-          sessionRow.absoluteExpiresAt.getTime(),
-        ),
+        Math.min(now.getTime() + idleTtlSeconds * 1000, sessionRow.absoluteExpiresAt.getTime()),
       );
       const throttleCutoff = new Date(now.getTime() - throttleMs);
 
@@ -402,6 +480,11 @@ export class SessionService {
       sessionId: sessionRow.id,
       userId: sessionRow.userId,
       sessionScope,
+      sessionPrivilegeTier,
+      mfaVerifiedAt: sessionRow.mfaVerifiedAt,
+      lastStepUpAt: sessionRow.lastStepUpAt,
+      isStaffAccount: snapshot.isStaffAccount,
+      hasVerifiedMfaFactor,
       createdAt: sessionRow.createdAt,
       lastSeenAt: effectiveLastSeenAt,
       idleExpiresAt: effectiveIdleExpiresAt,

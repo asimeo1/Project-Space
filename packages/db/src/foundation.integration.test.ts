@@ -101,7 +101,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     await truncateAllAppTables(handle);
   });
 
-  it("reports healthy connectivity and idempotent migration re-application with 26 tables", async () => {
+  it("reports healthy connectivity and idempotent migration re-application with 28 tables", async () => {
     expect(await checkDatabaseHealth(handle.pool)).toEqual({ ok: true });
     await applyMigrations(url);
     await applyMigrations(url);
@@ -109,7 +109,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(26);
+    expect(tables.rows[0]?.n).toBe(28);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {

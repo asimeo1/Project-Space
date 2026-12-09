@@ -48,15 +48,20 @@ export class TokenService {
     now: Date,
     scope: SessionScope,
     sessionsConfig: AuthConfig["sessions"],
+    privilegeTier: "user" | "staff" = "user",
   ): SessionExpirySchedule {
     const idleSec =
       scope === "restricted_appeals"
         ? sessionsConfig.restrictedIdleTtlSeconds
-        : sessionsConfig.idleTtlSeconds;
+        : privilegeTier === "staff"
+          ? sessionsConfig.staffIdleTtlSeconds
+          : sessionsConfig.idleTtlSeconds;
     const absSec =
       scope === "restricted_appeals"
         ? sessionsConfig.restrictedAbsoluteTtlSeconds
-        : sessionsConfig.absoluteTtlSeconds;
+        : privilegeTier === "staff"
+          ? sessionsConfig.staffAbsoluteTtlSeconds
+          : sessionsConfig.absoluteTtlSeconds;
 
     return {
       idleExpiresAt: new Date(now.getTime() + idleSec * 1000),
@@ -69,11 +74,14 @@ export class TokenService {
     absoluteExpiresAt: Date,
     scope: SessionScope,
     sessionsConfig: AuthConfig["sessions"],
+    privilegeTier: "user" | "staff" = "user",
   ): Date {
     const idleSec =
       scope === "restricted_appeals"
         ? sessionsConfig.restrictedIdleTtlSeconds
-        : sessionsConfig.idleTtlSeconds;
+        : privilegeTier === "staff"
+          ? sessionsConfig.staffIdleTtlSeconds
+          : sessionsConfig.idleTtlSeconds;
     const proposed = new Date(now.getTime() + idleSec * 1000);
     return proposed.getTime() > absoluteExpiresAt.getTime() ? absoluteExpiresAt : proposed;
   }

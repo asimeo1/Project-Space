@@ -1,0 +1,436 @@
+import { eq } from "drizzle-orm";
+import type { Database, Tx } from "./client.js";
+import { permissions, rolePermissions, roles } from "./schema/rbac.js";
+
+/**
+ * Canonical Phase 1D Role Keys (`docs/ADMIN_PERMISSIONS.md` & Master Spec §35).
+ * Pro Supporter is an entitlement, NOT a staff role.
+ * Official Creator is a promotional badge role, NOT a staff role (zero moderation/PII permissions).
+ */
+export const ROLE_KEYS = {
+  owner: "owner",
+  superAdmin: "super_admin",
+  admin: "admin",
+  trustSafetyLead: "trust_safety_lead",
+  moderator: "moderator",
+  supportAgent: "support_agent",
+  businessAnalyst: "business_analyst",
+  contentManager: "content_manager",
+  officialCreator: "official_creator",
+  user: "user",
+} as const;
+
+export type RoleKey = (typeof ROLE_KEYS)[keyof typeof ROLE_KEYS];
+
+/**
+ * Staff roles requiring mandatory MFA, staff-tier sessions, and explicit RBAC enforcement.
+ * Excludes `user` and `official_creator` (separation of ordinary/creator accounts and staff privileges).
+ */
+export const STAFF_ROLE_KEYS: readonly RoleKey[] = [
+  ROLE_KEYS.owner,
+  ROLE_KEYS.superAdmin,
+  ROLE_KEYS.admin,
+  ROLE_KEYS.trustSafetyLead,
+  ROLE_KEYS.moderator,
+  ROLE_KEYS.supportAgent,
+  ROLE_KEYS.businessAnalyst,
+  ROLE_KEYS.contentManager,
+] as const;
+
+export const STAFF_ROLE_KEY_SET: ReadonlySet<string> = new Set<string>(STAFF_ROLE_KEYS);
+
+export function isStaffRoleKey(key: string): boolean {
+  return STAFF_ROLE_KEY_SET.has(key);
+}
+
+/**
+ * Role authority ranks used strictly for anti-escalation and self-promotion guards
+ * (never for permission bypasses — all feature checks use explicit permission keys).
+ */
+export const ROLE_HIERARCHY_RANK: Record<RoleKey, number> = {
+  owner: 100,
+  super_admin: 90,
+  admin: 80,
+  trust_safety_lead: 70,
+  moderator: 50,
+  support_agent: 40,
+  business_analyst: 30,
+  content_manager: 30,
+  official_creator: 10,
+  user: 0,
+};
+
+export interface PermissionDefinition {
+  key: string;
+  description: string;
+  /** True when the permission requires a recent MFA step-up window in addition to staff MFA session. */
+  requiresStepUp?: boolean;
+  /** When set, additionally requires an active case-based `investigation_access_grants` row. */
+  requiresInvestigationScope?: InvestigationResourceScope;
+}
+
+export type InvestigationResourceScope =
+  "private_messages" | "age_assurance_evidence" | "security_records";
+
+/**
+ * Explicit granular permission keys from `docs/ADMIN_PERMISSIONS.md`.
+ * No wildcards (`*`) exist anywhere in the permission model.
+ */
+export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
+  { key: "users.lookup.basic", description: "Lookup username, account id, status, and level" },
+  {
+    key: "users.lookup.pii",
+    description: "Inspect email and sensitive profile fields (audited)",
+    requiresStepUp: true,
+  },
+  {
+    key: "users.security.ip_history",
+    description: "Inspect raw IP history under an active security investigation grant",
+    requiresStepUp: true,
+    requiresInvestigationScope: "security_records",
+  },
+  {
+    key: "users.security.device_history",
+    description: "Inspect device/session security metadata under an active security grant",
+    requiresInvestigationScope: "security_records",
+  },
+  { key: "users.edit.limited", description: "Perform non-privileged profile corrections" },
+  {
+    key: "users.sessions.revoke",
+    description: "Revoke active user sessions",
+    requiresStepUp: true,
+  },
+  {
+    key: "users.password.require_reset",
+    description: "Require password reset for an account",
+    requiresStepUp: true,
+  },
+  { key: "punishments.create.warning", description: "Issue a warning punishment" },
+  { key: "punishments.create.mute", description: "Issue a mute punishment" },
+  {
+    key: "punishments.create.suspend",
+    description: "Issue a suspension punishment",
+    requiresStepUp: true,
+  },
+  {
+    key: "punishments.create.terminate",
+    description: "Terminate an account",
+    requiresStepUp: true,
+  },
+  {
+    key: "punishments.create.emergency",
+    description: "Apply an emergency safety restriction",
+    requiresStepUp: true,
+  },
+  {
+    key: "punishments.reverse",
+    description: "Reverse or lift a punishment",
+    requiresStepUp: true,
+  },
+  {
+    key: "punishments.restore_account",
+    description: "Restore a terminated account",
+    requiresStepUp: true,
+  },
+  { key: "reports.queue", description: "Review and process moderation reports" },
+  {
+    key: "investigations.conversation",
+    description: "Access private messages strictly within an active case investigation grant",
+    requiresStepUp: true,
+    requiresInvestigationScope: "private_messages",
+  },
+  {
+    key: "evidence.view",
+    description: "Inspect age-assurance or safety evidence strictly within an active case grant",
+    requiresStepUp: true,
+    requiresInvestigationScope: "age_assurance_evidence",
+  },
+  {
+    key: "evidence.export",
+    description: "Export case evidence (requires active case grant + MFA step-up + audit)",
+    requiresStepUp: true,
+    requiresInvestigationScope: "age_assurance_evidence",
+  },
+  {
+    key: "incidents.manage",
+    description: "Manage critical safety incidents and case investigation grants",
+    requiresStepUp: true,
+  },
+  { key: "filters.dry_run", description: "Test moderation filters in dry-run mode" },
+  {
+    key: "filters.activate",
+    description: "Activate or rollback moderation filter versions",
+    requiresStepUp: true,
+  },
+  { key: "layouts.review", description: "Approve or reject submitted profile layouts" },
+  { key: "content.remove", description: "Quarantine or remove reported public content" },
+  {
+    key: "staff.invite",
+    description: "Create time-limited staff invitations",
+    requiresStepUp: true,
+  },
+  {
+    key: "staff.roles.assign",
+    description: "Assign or revoke staff roles within hierarchy and non-escalation limits",
+    requiresStepUp: true,
+  },
+  {
+    key: "staff.permissions.delegate",
+    description: "Inspect and delegate permissions strictly <= actor permission set",
+    requiresStepUp: true,
+  },
+  { key: "billing.read", description: "Read aggregated billing metrics" },
+  {
+    key: "billing.manage",
+    description: "Perform billing administration operations",
+    requiresStepUp: true,
+  },
+  { key: "analytics.aggregated", description: "Read aggregated non-PII business analytics" },
+  {
+    key: "platform.config",
+    description: "Modify platform settings (step-up + audit required)",
+    requiresStepUp: true,
+  },
+  { key: "seo.manage", description: "Manage SEO metadata and configuration" },
+  { key: "assets.manage", description: "Manage creative asset library entries" },
+  {
+    key: "blogs.overview.read",
+    description: "View Blogs department overview and aggregated blog analytics",
+  },
+  {
+    key: "blogs.review",
+    description: "Review pending or reported public blog entries and spam queue",
+  },
+  {
+    key: "blogs.quality.inspect",
+    description: "Inspect blog quality and ranking decisions without private-entry access",
+  },
+  {
+    key: "blogs.categories.manage",
+    description: "Manage centrally configured blog categories and Official Announcements",
+  },
+  {
+    key: "blogs.ranking.config",
+    description: "Edit versioned blog organic ranking parameters",
+    requiresStepUp: true,
+  },
+  {
+    key: "blogs.ai_quality.config",
+    description: "Edit Blog Quality Engine weights and thresholds",
+    requiresStepUp: true,
+  },
+  {
+    key: "blogs.fraud.investigate",
+    description: "Investigate blog engagement fraud and reverse manipulated Kudos/XP",
+    requiresStepUp: true,
+  },
+  {
+    key: "blogs.featured.manage",
+    description: "Manage editorially featured blog entries (distinct from organic rank)",
+  },
+  { key: "audit.read", description: "Inspect privileged administrative audit logs" },
+] as const;
+
+export type PermissionKey = (typeof PERMISSION_DEFINITIONS)[number]["key"];
+
+export const PERMISSION_MAP: ReadonlyMap<string, PermissionDefinition> = new Map(
+  PERMISSION_DEFINITIONS.map((d) => [d.key, d]),
+);
+
+const ALL_PERMISSION_KEYS: readonly PermissionKey[] = PERMISSION_DEFINITIONS.map((d) => d.key);
+
+export interface RoleSeedDefinition {
+  key: RoleKey;
+  name: string;
+  description: string;
+  /** Conservative proposed default permission bundle (Decision Register STAFF-MATRIX remains Proposed). */
+  permissions: readonly PermissionKey[];
+}
+
+export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
+  {
+    key: ROLE_KEYS.owner,
+    name: "Owner",
+    description:
+      "Platform owner with full explicit permission bundle; case-based investigation rules still apply.",
+    permissions: ALL_PERMISSION_KEYS,
+  },
+  {
+    key: ROLE_KEYS.superAdmin,
+    name: "Super Administrator",
+    description:
+      "Senior administrator excluding owner-only destructive platform configuration controls (proposed default).",
+    permissions: ALL_PERMISSION_KEYS.filter((k) => k !== "platform.config"),
+  },
+  {
+    key: ROLE_KEYS.admin,
+    name: "Administrator",
+    description:
+      "Operational administrator with moderation, staff coordination, and read-only audit oversight (proposed default).",
+    permissions: [
+      "users.lookup.basic",
+      "users.lookup.pii",
+      "users.edit.limited",
+      "users.sessions.revoke",
+      "users.password.require_reset",
+      "punishments.create.warning",
+      "punishments.create.mute",
+      "punishments.create.suspend",
+      "punishments.reverse",
+      "reports.queue",
+      "incidents.manage",
+      "filters.dry_run",
+      "layouts.review",
+      "content.remove",
+      "staff.invite",
+      "staff.roles.assign",
+      "analytics.aggregated",
+      "blogs.overview.read",
+      "blogs.review",
+      "blogs.quality.inspect",
+      "blogs.categories.manage",
+      "blogs.featured.manage",
+      "audit.read",
+    ],
+  },
+  {
+    key: ROLE_KEYS.trustSafetyLead,
+    name: "Trust & Safety Lead",
+    description:
+      "Trust and safety leadership with case-gated investigation, punishment, filter activation, and incident authority (proposed default).",
+    permissions: [
+      "users.lookup.basic",
+      "users.lookup.pii",
+      "users.security.ip_history",
+      "users.security.device_history",
+      "users.sessions.revoke",
+      "punishments.create.warning",
+      "punishments.create.mute",
+      "punishments.create.suspend",
+      "punishments.create.terminate",
+      "punishments.create.emergency",
+      "punishments.reverse",
+      "reports.queue",
+      "investigations.conversation",
+      "evidence.view",
+      "evidence.export",
+      "incidents.manage",
+      "filters.dry_run",
+      "filters.activate",
+      "content.remove",
+      "blogs.overview.read",
+      "blogs.review",
+      "blogs.fraud.investigate",
+      "audit.read",
+    ],
+  },
+  {
+    key: ROLE_KEYS.moderator,
+    name: "Moderator",
+    description:
+      "Frontline content moderation without PII/IP/evidence export or staff management permissions (proposed default).",
+    permissions: [
+      "users.lookup.basic",
+      "punishments.create.warning",
+      "punishments.create.mute",
+      "reports.queue",
+      "filters.dry_run",
+      "content.remove",
+      "blogs.review",
+    ],
+  },
+  {
+    key: ROLE_KEYS.supportAgent,
+    name: "Support Agent",
+    description:
+      "Account support with basic lookup, session revocation, and non-privileged profile help (proposed default).",
+    permissions: ["users.lookup.basic", "users.edit.limited", "users.sessions.revoke"],
+  },
+  {
+    key: ROLE_KEYS.businessAnalyst,
+    name: "Business Analyst",
+    description:
+      "Aggregated non-PII business metrics and billing read access only (proposed default).",
+    permissions: ["analytics.aggregated", "billing.read", "blogs.overview.read"],
+  },
+  {
+    key: ROLE_KEYS.contentManager,
+    name: "Content Manager",
+    description:
+      "Creative assets, layouts review, SEO, and editorial blog curation without investigations or user PII (proposed default).",
+    permissions: [
+      "layouts.review",
+      "seo.manage",
+      "assets.manage",
+      "blogs.overview.read",
+      "blogs.categories.manage",
+      "blogs.featured.manage",
+    ],
+  },
+  {
+    key: ROLE_KEYS.officialCreator,
+    name: "Official Creator",
+    description:
+      "Promotional creator badge role with zero moderation, staff, or private-user permissions.",
+    permissions: [],
+  },
+  {
+    key: ROLE_KEYS.user,
+    name: "Regular User",
+    description: "Ordinary platform member with zero administrative permissions.",
+    permissions: [],
+  },
+] as const;
+
+/**
+ * Idempotently seeds all canonical Phase 1D permissions, roles, and role_permissions bundles.
+ * Safe to invoke inside a DB transaction during CLI bootstrap or integration setup.
+ */
+export async function seedRbacCatalogue(db: Database | Tx): Promise<void> {
+  for (const perm of PERMISSION_DEFINITIONS) {
+    await db
+      .insert(permissions)
+      .values({ key: perm.key, description: perm.description })
+      .onConflictDoUpdate({
+        target: permissions.key,
+        set: { description: perm.description },
+      });
+  }
+
+  for (const roleDef of ROLE_DEFINITIONS) {
+    await db
+      .insert(roles)
+      .values({
+        key: roleDef.key,
+        name: roleDef.name,
+        description: roleDef.description,
+      })
+      .onConflictDoUpdate({
+        target: roles.key,
+        set: {
+          name: roleDef.name,
+          description: roleDef.description,
+        },
+      });
+
+    const [roleRow] = await db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(eq(roles.key, roleDef.key))
+      .limit(1);
+
+    if (!roleRow) {
+      throw new Error(`Failed to resolve role row for key "${roleDef.key}"`);
+    }
+
+    for (const permKey of roleDef.permissions) {
+      await db
+        .insert(rolePermissions)
+        .values({
+          roleId: roleRow.id,
+          permissionKey: permKey,
+        })
+        .onConflictDoNothing();
+    }
+  }
+}

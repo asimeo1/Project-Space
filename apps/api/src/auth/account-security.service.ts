@@ -19,7 +19,6 @@ import {
   isNull,
   maskEmailAddress,
   ne,
-  or,
   sealAuthOutboxEmailPayload,
   sql,
   withTransaction,
@@ -146,7 +145,7 @@ export class AccountSecurityService {
         and(
           eq(mfaFactors.userId, userId),
           isNull(mfaFactors.revokedAt),
-          or(sql`${mfaFactors.verifiedAt} is not null`, eq(mfaFactors.required, true)),
+          sql`${mfaFactors.verifiedAt} is not null`,
         ),
       )
       .limit(1);
@@ -315,10 +314,13 @@ export class AccountSecurityService {
 
       const otherSessionsRevoked = revokedOthers.length;
 
-      // Rotate the current session atomically (old session revoked as `session_rotated`, new cookie issued).
+      // Rotate the current session atomically (preserving MFA tier/timestamps if already verified).
       const rotatedSession = await this.sessionService.createSessionInTx(tx, {
         userId: session.userId,
         sessionScope: session.sessionScope,
+        sessionPrivilegeTier: session.sessionPrivilegeTier,
+        mfaVerifiedAt: session.mfaVerifiedAt,
+        lastStepUpAt: session.lastStepUpAt,
         ip: ctx.ip,
         countryApprox: ctx.countryApprox,
         userAgent: ctx.userAgent,

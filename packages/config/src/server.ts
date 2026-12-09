@@ -63,6 +63,9 @@ export const authConfigSchema = z
         absoluteTtlSeconds: z.number().int().min(900).max(7_776_000),
         restrictedIdleTtlSeconds: z.number().int().min(300).max(86_400),
         restrictedAbsoluteTtlSeconds: z.number().int().min(900).max(604_800),
+        staffIdleTtlSeconds: z.number().int().min(300).max(28_800),
+        staffAbsoluteTtlSeconds: z.number().int().min(900).max(86_400),
+        staffStepUpWindowSeconds: z.number().int().min(60).max(3_600),
         stepUpWindowSeconds: z.number().int().min(60).max(3_600),
         lastSeenUpdateThrottleSeconds: z.number().int().min(30).max(3_600),
       })
@@ -71,7 +74,19 @@ export const authConfigSchema = z
       })
       .refine((s) => s.restrictedAbsoluteTtlSeconds >= s.restrictedIdleTtlSeconds, {
         message: "restrictedAbsoluteTtlSeconds must be >= restrictedIdleTtlSeconds",
+      })
+      .refine((s) => s.staffAbsoluteTtlSeconds >= s.staffIdleTtlSeconds, {
+        message: "staffAbsoluteTtlSeconds must be >= staffIdleTtlSeconds",
       }),
+    mfa: z.object({
+      challengeTtlSeconds: z.number().int().min(60).max(900),
+      challengeMaxAttempts: z.number().int().min(3).max(10),
+      totpWindowSteps: z.number().int().min(0).max(2),
+      recoveryCodeCount: z.number().int().min(6).max(16),
+      encryptionProvider: z.enum(["local_key_ring", "kms_unconfigured"]),
+      activeKeyVersion: z.string().min(1).max(64),
+      localKeyRing: z.record(z.string(), z.string()),
+    }),
     tokens: z.object({
       emailVerifyTtlSeconds: z.number().int().min(300).max(172_800),
       passwordResetTtlSeconds: z.number().int().min(300).max(7_200),
@@ -138,6 +153,8 @@ export const serverConfigSchema = z
       emailVerifySubmitPerIpHour: z.number().int().positive(),
       sessionCreatePerIpHour: z.number().int().positive(),
       sensitiveChangePerAccountHour: z.number().int().positive(),
+      mfaVerifyPerAccount15m: z.number().int().positive(),
+      mfaVerifyPerIpHour: z.number().int().positive(),
       globalAuthPerMinute: z.number().int().positive(),
     }),
     auth: authConfigSchema,
@@ -174,6 +191,11 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.auth.ageAssurance.provider === "local_test_stub") {
       nonLocalFailures.push(
         "AGE_ASSURANCE_PROVIDER=local_test_stub is forbidden in staging/production",
+      );
+    }
+    if (cfg.auth.mfa.encryptionProvider === "local_key_ring") {
+      nonLocalFailures.push(
+        "MFA_ENCRYPTION_PROVIDER=local_key_ring is forbidden in staging/production (production KMS pending owner approval)",
       );
     }
     if (
@@ -287,6 +309,28 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
   }
 }
 
+function parseLocalMfaKeyRing(raw: string | undefined): Record<string, string> {
+  if (!raw || !raw.trim()) return {};
+  const ring: Record<string, string> = {};
+  for (const entry of raw.split(",")) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const sep = trimmed.indexOf(":");
+    if (sep <= 0) {
+      throw new ConfigValidationError("MFA_ENCRYPTION_KEYS entries must follow 'version:hex64'");
+    }
+    const version = trimmed.slice(0, sep).trim();
+    const keyHex = trimmed.slice(sep + 1).trim();
+    if (!/^[a-zA-Z0-9._-]{1,64}$/.test(version) || !/^[0-9a-fA-F]{64}$/.test(keyHex)) {
+      throw new ConfigValidationError(
+        `Invalid MFA_ENCRYPTION_KEYS entry for version "${version}" (requires 64-char hex 256-bit key)`,
+      );
+    }
+    ring[version] = keyHex.toLowerCase();
+  }
+  return ring;
+}
+
 export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const publicConfig = loadPublicConfig(env);
   const isLocal = publicConfig.appEnv === "local";
@@ -338,6 +382,8 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       sensitiveChangePerAccountHour: Number(
         env.RATE_LIMIT_SENSITIVE_CHANGE_PER_ACCOUNT_HOUR ?? "5",
       ),
+      mfaVerifyPerAccount15m: Number(env.RATE_LIMIT_MFA_VERIFY_PER_ACCOUNT_15M ?? "10"),
+      mfaVerifyPerIpHour: Number(env.RATE_LIMIT_MFA_VERIFY_PER_IP_HOUR ?? "30"),
       globalAuthPerMinute: Number(env.RATE_LIMIT_GLOBAL_AUTH_PER_MINUTE ?? "600"),
     },
     auth: {
@@ -361,10 +407,24 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         restrictedAbsoluteTtlSeconds: Number(
           env.SESSION_RESTRICTED_ABSOLUTE_TTL_SECONDS ?? "86400",
         ),
+        staffIdleTtlSeconds: Number(env.STAFF_SESSION_IDLE_TTL_SECONDS ?? "1800"),
+        staffAbsoluteTtlSeconds: Number(env.STAFF_SESSION_ABSOLUTE_TTL_SECONDS ?? "28800"),
+        staffStepUpWindowSeconds: Number(env.STAFF_SESSION_STEP_UP_WINDOW_SECONDS ?? "600"),
         stepUpWindowSeconds: Number(env.SESSION_STEP_UP_WINDOW_SECONDS ?? "900"),
         lastSeenUpdateThrottleSeconds: Number(
           env.SESSION_LAST_SEEN_UPDATE_THROTTLE_SECONDS ?? "300",
         ),
+      },
+      mfa: {
+        challengeTtlSeconds: Number(env.MFA_CHALLENGE_TTL_SECONDS ?? "300"),
+        challengeMaxAttempts: Number(env.MFA_CHALLENGE_MAX_ATTEMPTS ?? "5"),
+        totpWindowSteps: Number(env.MFA_TOTP_WINDOW_STEPS ?? "1"),
+        recoveryCodeCount: Number(env.MFA_RECOVERY_CODE_COUNT ?? "10"),
+        encryptionProvider: (env.MFA_ENCRYPTION_PROVIDER ??
+          (isLocal ? "local_key_ring" : "kms_unconfigured")) as
+          "local_key_ring" | "kms_unconfigured",
+        activeKeyVersion: env.MFA_ACTIVE_KEY_VERSION?.trim() || "local-v1",
+        localKeyRing: parseLocalMfaKeyRing(env.MFA_ENCRYPTION_KEYS),
       },
       tokens: {
         emailVerifyTtlSeconds: Number(env.EMAIL_VERIFY_TOKEN_TTL_SECONDS ?? "86400"),

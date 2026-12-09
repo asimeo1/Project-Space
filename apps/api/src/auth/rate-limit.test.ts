@@ -19,6 +19,8 @@ const DEFAULT_LIMITS = {
   emailVerifySubmitPerIpHour: 20,
   sessionCreatePerIpHour: 30,
   sensitiveChangePerAccountHour: 5,
+  mfaVerifyPerAccount15m: 10,
+  mfaVerifyPerIpHour: 40,
   globalAuthPerMinute: 600,
 };
 

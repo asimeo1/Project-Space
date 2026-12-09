@@ -96,8 +96,8 @@ export class AppModule implements OnModuleInit, OnModuleDestroy {
       imports: [AuthModule.forRoot(config, dbHandle)],
       controllers: [HealthController],
       providers: [
-        { provide: APP_CONFIG, useValue: config },
-        { provide: APP_DB_HANDLE, useValue: dbHandle },
+        { provide: APP_CONFIG, useFactory: () => config },
+        { provide: APP_DB_HANDLE, useFactory: () => dbHandle },
       ],
       exports: [APP_CONFIG, APP_DB_HANDLE, AuthModule],
     };

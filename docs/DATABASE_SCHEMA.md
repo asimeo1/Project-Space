@@ -158,3 +158,13 @@ User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ 
   - Preserves migrations `0000`–`0004` verbatim and operates strictly within dedicated schema `app`.
   - Extends `account_tokens_purpose_chk` and `account_tokens_email_binding_chk` on `app.account_tokens` to support `'email_change_verification'` with immutable `(target_email_id, target_email_normalized)` binding isolated from `'email_verification'` and `'password_recovery'`.
   - **Runtime privilege impact:** **None.** Verified on both PostgreSQL `16.6` and PostgreSQL `17.12` (fresh `0000 -> 0005`, upgrade `0004 -> 0005`, reset-rebuild, concurrency, and restricted `retro_migrator` execution).
+
+## Phase 1D Forward Migration (`0006` Implemented Locally Only)
+
+- **Phase 1D local forward migration (`0006_phase1d_rbac_mfa.sql`, local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0005` verbatim and operates strictly within dedicated schema `app` (`28` total tables in `app`).
+  - Extends `app.mfa_factors` with `last_used_totp_step bigint` (`>= 0`, monotonic RFC 6238 TOTP replay prevention) and `label text` (`1..64` chars).
+  - Adds `app.mfa_challenges` (purpose-bound `'mfa_login_verify' | 'mfa_enrollment_required'`, SHA-256 `token_hash`, `attempt_count <= max_attempts`, `expires_at > created_at`, mutually exclusive `consumed_at` / `revoked_at`).
+  - Extends `app.sessions` with `session_privilege_tier` (`'user' | 'staff'`, default `'user'`), `mfa_verified_at` (with DB CHECK `session_privilege_tier <> 'staff' OR mfa_verified_at IS NOT NULL`), and `last_step_up_at` (`>= created_at`).
+  - Adds `app.investigation_access_grants` (foundational time-boxed, case-documented grants for `'private_messages' | 'age_assurance_evidence' | 'security_records'`, mutually exclusive `revoked_at`, `expires_at > created_at`).
+  - **Runtime privilege impact:** `retro_api_runtime` receives least-privilege `SELECT, INSERT, UPDATE, DELETE` on `app.mfa_challenges` and `app.investigation_access_grants`; `retro_worker_runtime` and `retro_ops_readonly` retain **zero** access to MFA factors, recovery codes, challenges, or investigation grants. Verified on PostgreSQL `16.6` and `17.12`.

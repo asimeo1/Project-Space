@@ -108,3 +108,31 @@ Authorize join per room; never subscribe to another user’s private channel wit
 ## Expansion rule
 
 Each phase merges OpenAPI fragments and contract tests before marking the phase complete.
+
+## Phase 1D — Mandatory Staff MFA, Challenge Lifecycle & Centralised RBAC (Local/CI Only)
+
+All `/v1/auth/mfa/*` and `/v1/admin/rbac/*` endpoints inherit the `16 KiB` pre-parse body cap, strict `application/json` content-type enforcement, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, and `X-Frame-Options: DENY`.
+
+### MFA endpoints (`/v1/auth/mfa/*`)
+
+- `GET /v1/auth/mfa/status` (`AuthSessionGuard`): returns non-sensitive MFA state (`enrolled`, `required`, `isStaffAccount`, `sessionPrivilegeTier`, `mfaVerifiedAt`, `lastStepUpAt`, active factor label/keyVersion/verifiedAt, `remainingRecoveryCodes`).
+- `POST /v1/auth/mfa/enroll/start` (`AuthCsrfGuard`, `AuthRateLimitGuard("mfa_verify")`): accepts either an active CSRF-verified session OR a `mfa_enrollment_required` challenge token; generates a 160-bit CSPRNG TOTP secret, stores versioned AES-256-GCM ciphertext (`verified_at = NULL`), and returns `{ factorId, issuer, accountLabel, manualEntryKey, otpauthUri, qrCodeDataUrl, keyVersion }`.
+- `POST /v1/auth/mfa/enroll/confirm` (`AuthCsrfGuard`, `AuthRateLimitGuard("mfa_verify")`): verifies a live 6-digit TOTP code (`±1` step), activates the factor, records `last_used_totp_step`, revokes prior factors, generates 10 single-use HMAC-SHA256 hashed recovery codes (returned ONCE), revokes other active sessions, queues an encrypted security notice email, and issues/rotates a fresh MFA-verified session cookie.
+- `POST /v1/auth/mfa/challenge/verify` (`AuthCsrfGuard("unauthenticated")`, `AuthRateLimitGuard("mfa_verify")`): verifies an active short-lived `mfa_login_verify` challenge via `"totp"` (with monotonic replay protection) or `"recovery_code"` (atomic single-use `WHERE used_at IS NULL`), enforces attempt limits (`max_attempts = 5`), re-verifies live account eligibility & staff roles inside the transaction, atomically consumes the challenge, and issues a fresh session cookie ONLY on success.
+- `POST /v1/auth/mfa/step-up` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AuthRateLimitGuard("mfa_verify")`): verifies a live 6-digit TOTP code and refreshes `sessions.last_step_up_at` for sensitive administrative operations.
+- `POST /v1/auth/mfa/recovery-codes/regenerate` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AuthRateLimitGuard("sensitive_account_change")`): requires current password + live 6-digit TOTP code; atomically replaces all prior recovery codes, revokes all other sessions, rotates the current session cookie + CSRF token, and queues a security notice email.
+
+### Centralised RBAC & Investigation Boundary endpoints (`/v1/admin/rbac/*`)
+
+- `GET /v1/admin/rbac/me` (`AuthSessionGuard`, `RbacPermissionGuard` with `RequireStaffSession`): requires a live staff-tier MFA-verified session (`session_privilege_tier = 'staff'` + active staff role in PostgreSQL); returns live roles, staff roles, permissions, and step-up timestamps.
+- `GET /v1/admin/rbac/roles` (`RequirePermission("staff.roles.assign")`): returns the canonical 10-role hierarchy and conservative proposed default permission bundles (zero wildcards).
+- `POST /v1/admin/rbac/roles/assign` (`AuthCsrfGuard`, `RequirePermission("staff.roles.assign", { requireStepUp: true })`): advisory-locked transactional role assignment enforcing anti-self-assignment, anti-escalation (strict hierarchy rank + permission superset), mandatory staff MFA flag creation, and complete `role_assignment_history` + `audit_logs` + `security_events` recording.
+- `POST /v1/admin/rbac/roles/revoke` (`AuthCsrfGuard`, `RequirePermission("staff.roles.assign", { requireStepUp: true })`): advisory-locked transactional role revocation enforcing anti-self-revocation, hierarchy checks, strict **Last-Owner Protection** (`409 LAST_OWNER_PROTECTED`), and **immediate revocation** of the target's active staff sessions & open MFA challenges.
+- `POST /v1/admin/rbac/investigations/grants` (`AuthCsrfGuard`, `RequirePermission("incidents.manage", { requireStepUp: true })`): creates a time-boxed, purpose-documented, case-referenced `investigation_access_grants` record (`private_messages | age_assurance_evidence | security_records`).
+- `POST /v1/admin/rbac/investigations/grants/:grantId/revoke` (`AuthCsrfGuard`, `RequirePermission("incidents.manage", { requireStepUp: true })`): immediately revokes an active investigation grant and records an audit log entry.
+- `GET /v1/admin/rbac/investigations/access-check` (`AuthSessionGuard`): foundational server-side boundary verification enforcing granular permission + step-up + active case-based grant (even for `owner`).
+
+### Restricted CLI Owner Bootstrap
+
+- Command: `pnpm owner:bootstrap --username <name> --email <email> --dob <YYYY-MM-DD> [--display-name <name>] [--password-stdin]`
+- Hard-rejects `--password` CLI arguments (prevents shell history exposure), enforces local-only DB target & live PostgreSQL role identity checks (blocks hosted Supabase), serializes concurrent runs via PostgreSQL advisory lock, rejects repeated bootstrap (`OWNER_ALREADY_EXISTS`), requires adult DOB (`>= 18`), provisions mandatory unverified MFA (`required = true, verified_at = NULL`), and writes `audit_logs` + `security_events`.

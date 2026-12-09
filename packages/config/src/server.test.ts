@@ -272,4 +272,37 @@ describe("loadServerConfig", () => {
       }),
     ).toThrow();
   });
+
+  it("enforces staff session ordering and forbids local MFA key ring in staging/production", () => {
+    const defaults = loadServerConfig(localEnv);
+    expect(defaults.auth.sessions.staffIdleTtlSeconds).toBe(1_800);
+    expect(defaults.auth.sessions.staffAbsoluteTtlSeconds).toBe(28_800);
+    expect(defaults.auth.sessions.staffStepUpWindowSeconds).toBe(600);
+    expect(defaults.auth.mfa.encryptionProvider).toBe("local_key_ring");
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        STAFF_SESSION_IDLE_TTL_SECONDS: "7200",
+        STAFF_SESSION_ABSOLUTE_TTL_SECONDS: "3600",
+      }),
+    ).toThrow();
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        MFA_ENCRYPTION_KEYS: "v1:not-hex",
+      }),
+    ).toThrow(ConfigValidationError);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        MFA_ENCRYPTION_PROVIDER: "local_key_ring",
+      }),
+    ).toThrow(/MFA_ENCRYPTION_PROVIDER=local_key_ring/i);
+  });
 });

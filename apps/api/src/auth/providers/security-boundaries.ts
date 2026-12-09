@@ -155,19 +155,19 @@ export type MfaRequirementDecision =
   | {
       status: "not_required";
       required: false;
-      mfaSatisfied: false;
+      mfaSatisfied: boolean;
       reason: "no_mfa_policy";
     }
   | {
       status: "blocked_unimplemented";
       required: true;
-      mfaSatisfied: false;
+      mfaSatisfied: boolean;
       reason: "user_totp_enabled" | "staff_mfa_mandatory";
     }
   | {
       status: "challenge_required";
       required: true;
-      mfaSatisfied: false;
+      mfaSatisfied: boolean;
       reason: "user_totp_enabled" | "staff_mfa_mandatory";
     };
 

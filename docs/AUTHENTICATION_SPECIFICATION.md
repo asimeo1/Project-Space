@@ -139,6 +139,24 @@ All Stage 1C.2 security controls are wired end-to-end via `configureApiApp()` (`
 | `suspended` | `account_status = 'suspended'` | **No** (`403 ACCOUNT_SUSPENDED`) | Immediate active-session rejection; `futureRestrictedAppealsEligible: true` documented for future Phase 2 appeals without granting unimplemented appeal privileges |
 | `terminated` | `account_status = 'terminated'` | **No** (`403 ACCOUNT_TERMINATED`) | Permanently denied ordinary platform access |
 | `deleted` | `account_status = 'deleted'` or `deleted_at IS NOT NULL` | **No** (`401 INVALID_CREDENTIALS`) | Indistinguishable from unknown account on login |
-| `mfa_required` | Active non-`user` staff role in `app.user_roles` OR active verified/required row in `app.mfa_factors` | **No** (`403 MFA_REQUIRED_UNAVAILABLE`) | Fail-closed via `Phase1CMfaBoundaryEvaluator` until Phase 1D implements MFA challenge verification |
+| `mfa_required` | Active non-`user` staff role in `app.user_roles` OR active verified/required row in `app.mfa_factors` | **No** (Phase 1D issues short-lived MFA challenge) | Login returns `{ mfaRequired: true, challengeToken, challengePurpose }` without setting any session cookie; standard/staff session is created ONLY after `POST /v1/auth/mfa/enroll/confirm` or `POST /v1/auth/mfa/challenge/verify` |
 
-*Stage 1C.3 routes (`/v1/auth/email/verify`, `/v1/auth/email/resend`, `/v1/auth/password/forgot`, `/v1/auth/password/reset`, `/v1/auth/password/change`, `/v1/auth/email/change`, `/v1/auth/email/change/confirm`) remain intentionally unimplemented (`404`) until Stage 1C.3 is approved.*
+---
+
+## 8. Phase 1D — RBAC, Secure CLI Owner Bootstrap & Mandatory Staff MFA (Local/CI Only)
+
+- **Centralised server-side RBAC (`apps/api/src/rbac/` + `packages/db/src/rbac-catalogue.ts`):**
+  - Deny-by-default `RbacPermissionGuard` resolves active roles and permissions directly from PostgreSQL on every request (zero frontend visibility reliance, zero stale role cache).
+  - Supports all 10 master-spec roles (`owner`, `super_admin`, `admin`, `trust_safety_lead`, `moderator`, `support_agent`, `business_analyst`, `content_manager`, `official_creator`, `user`) with 41 explicit granular permissions and zero wildcards.
+  - Ordinary `'user'` sessions NEVER gain staff privileges after role assignment (`session_privilege_tier = 'staff'` requires fresh MFA-verified authentication; enforced both in application guards and PostgreSQL `CHECK` constraint `session_privilege_tier <> 'staff' OR mfa_verified_at IS NOT NULL`).
+  - Anti-self-assignment/revocation (`SELF_ROLE_MODIFICATION_FORBIDDEN`), anti-escalation (`PRIVILEGE_ESCALATION_DENIED`), advisory-locked **Last-Owner Protection** (`409 LAST_OWNER_PROTECTED`), immediate staff session & MFA challenge revocation on role removal, and case-based time-boxed `investigation_access_grants` (enforced even for `owner`).
+- **Restricted CLI Owner Bootstrap (`apps/api/src/cli/bootstrap-owner.ts` / `packages/db/src/owner-bootstrap.ts`):**
+  - Local CLI only (`pnpm owner:bootstrap`); zero public HTTP endpoint, zero default passwords, zero startup auto-creation, hard rejection of `--password` CLI flags (TTY hidden prompt or `--password-stdin` only).
+  - Enforces local-only DB target & live PostgreSQL role identity checks (blocks hosted Supabase), serializes concurrent execution via PostgreSQL advisory lock, blocks repeated bootstrap (`OWNER_ALREADY_EXISTS`), enforces adult DOB (`>= 18`), provisions mandatory unverified MFA (`required = true, verified_at = NULL`), and writes `audit_logs` + `security_events`.
+- **Mandatory Staff MFA & Encryption (`apps/api/src/auth/mfa.service.ts`, `mfa-key-provider.ts`):**
+  - RFC 6238 TOTP (6 digits, 30s period, `±1` step window, 160-bit CSPRNG secret) via `otpauth` + `qrcode`.
+  - Secrets encrypted at rest via AES-256-GCM with unique 96-bit nonces, versioned key metadata (`key_version`), and AAD binding `(userId, factorId, keyVersion)`. `LocalVersionedMfaKeyProvider` is permitted ONLY when `APP_ENV=local`; `UnconfiguredKmsMfaKeyProvider` fails closed (`503`) in `staging`/`production` until `MFA-KMS-PROVIDER` is approved.
+  - Monotonic `last_used_totp_step` prevents same-window TOTP replay; 10 single-use HMAC-SHA256 hashed recovery codes are consumed atomically (`WHERE used_at IS NULL`); recovery-code regeneration revokes other sessions and rotates the active session.
+  - Short-lived purpose-bound `mfa_challenges` (`300s` TTL, max `5` attempts, SHA-256 `token_hash`) enforce atomic consumption and prevent MFA bypass through password recovery, email changes, session restoration, or mid-auth role changes.
+- **Proposed Staff Session Durations (awaiting owner approval under `STAFF-SESSION-DURATIONS`):**
+  - Staff idle TTL: `30 minutes` (`1800s`), staff absolute TTL: `8 hours` (`28800s`), staff sensitive-action step-up window: `10 minutes` (`600s`).
