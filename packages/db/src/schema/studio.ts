@@ -1,6 +1,7 @@
 import { boolean, index, integer, jsonb, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { appSchema } from "./app-schema.js";
 import { moderationItems } from "./moderation.js";
+import { sessions } from "./sessions.js";
 import { users } from "./users.js";
 
 export type StudioAssetType =
@@ -206,6 +207,9 @@ export const sandboxRenderBundles = appSchema.table("sandbox_render_bundles", {
     .notNull()
     .default({}),
   securityPolicyVersion: text("security_policy_version").notNull(),
+  assetRefsJson: jsonb("asset_refs_json").$type<string[]>().notNull().default([]),
+  ownerSessionId: uuid("owner_session_id").references(() => sessions.id, { onDelete: "set null" }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -185,6 +185,7 @@ export class StudioController {
     @Query("dominantColor") dominantColor?: string,
     @Query("q") q?: string,
     @Query("favoritesOnly") favoritesOnly?: string,
+    @Query("recentOnly") recentOnly?: string,
     @Query("sort") sort?: "featured" | "name" | "recent",
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
@@ -196,10 +197,20 @@ export class StudioController {
       dominantColor,
       q,
       favoritesOnly: favoritesOnly === "true",
+      recentOnly: recentOnly === "true",
       sort,
       limit: limit ? Number(limit) : undefined,
       offset: offset ? Number(offset) : undefined,
     });
+  }
+
+  @Post("profile/studio/assets/:assetId/use")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @Header("Cache-Control", "no-store")
+  async recordAssetUse(@Req() req: AuthRequest, @Param("assetId") assetId: string) {
+    return this.assetsService.recordAssetUse(req.authSession!, assetId);
   }
 
   @Post("profile/studio/assets/:assetId/favorite")

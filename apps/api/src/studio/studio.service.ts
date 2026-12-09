@@ -8,6 +8,7 @@ import {
   profileLayoutRevisions,
   profileLayouts,
   sandboxRenderBundles,
+  sessions,
   users,
   type StudioEditorMode,
 } from "@retro-social/db";
@@ -45,8 +46,8 @@ import { AccountEnforcementService } from "../safety/account-enforcement.service
 import { StudioAssetsService } from "./studio-assets.service.js";
 import { applyStudioLayoutModerationOutcomeInTx } from "./studio-promotion.js";
 
-const DRAFT_PREVIEW_TTL_MS = 15 * 60 * 1000;
-const PUBLISHED_RENDER_TTL_MS = 10 * 60 * 1000;
+const DRAFT_PREVIEW_TTL_MS = 3 * 60 * 1000;
+const PUBLISHED_RENDER_TTL_MS = 2 * 60 * 1000;
 const IMPORT_RETENTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SANDBOX_SIG_MAX_SKEW_SEC = 60;
 
@@ -422,11 +423,13 @@ export class StudioService {
   private async mintSandboxBundle(params: {
     targetUserId: string;
     viewerUserId: string | null;
+    ownerSessionId?: string | null;
     sourceKind: "draft_preview" | "published" | "revision_preview";
     revisionId: string | null;
     sanitizedHtml: string;
     sanitizedCss: string;
     resolvedAssetUrls: Record<string, string>;
+    assetRefs?: { assetSlugs: string[]; mediaIds: string[] };
     securityPolicyVersion: string;
     contentHash: string;
     ttlMs: number;
@@ -436,15 +439,22 @@ export class StudioService {
     const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
     const expiresAt = new Date(params.now.getTime() + params.ttlMs);
 
+    const assetRefsList: string[] = [
+      ...(params.assetRefs?.assetSlugs ?? []).map((s) => `asset:${s}`),
+      ...(params.assetRefs?.mediaIds ?? []).map((m) => `media:${m}`),
+    ];
+
     await this.dbHandle.db.insert(sandboxRenderBundles).values({
       tokenHash,
       targetUserId: params.targetUserId,
       viewerUserId: params.viewerUserId,
+      ownerSessionId: params.ownerSessionId ?? null,
       sourceKind: params.sourceKind,
       revisionId: params.revisionId,
       sanitizedHtml: params.sanitizedHtml,
       sanitizedCss: params.sanitizedCss,
       resolvedAssetUrlsJson: params.resolvedAssetUrls,
+      assetRefsJson: assetRefsList,
       securityPolicyVersion: params.securityPolicyVersion,
       expiresAt,
       createdAt: params.now,
@@ -514,11 +524,13 @@ export class StudioService {
     const minted = await this.mintSandboxBundle({
       targetUserId: actorSession.userId,
       viewerUserId: actorSession.userId,
+      ownerSessionId: actorSession.sessionId,
       sourceKind: "draft_preview",
       revisionId: null,
       sanitizedHtml: compiled.sanitizedHtml,
       sanitizedCss: compiled.sanitizedCss,
       resolvedAssetUrls: absMediaUrls,
+      assetRefs: { assetSlugs, mediaIds },
       securityPolicyVersion: compiled.securityPolicyVersion,
       contentHash: compiled.contentHash,
       ttlMs: DRAFT_PREVIEW_TTL_MS,
@@ -854,6 +866,14 @@ export class StudioService {
           },
         });
 
+      // P4-REV-03: Immediately revoke all live render bundles for this user on reset
+      await tx.execute(sql`
+        UPDATE app.sandbox_render_bundles
+        SET revoked_at = ${now.toISOString()}::timestamptz
+        WHERE target_user_id = ${actorSession.userId}::uuid
+          AND revoked_at IS NULL
+      `);
+
       let newDraftVersion: number | null = null;
       if (resetDraft) {
         const defaultDoc = createDefaultProfileLayoutDocument();
@@ -1038,17 +1058,18 @@ export class StudioService {
     let policyVersion = rev.securityPolicyVersion;
     let resolvedAssetUrls: Record<string, string> = {};
 
+    const revDoc = validateProfileLayoutDocument(rev.canonicalDocumentJson);
+    const revRefs = extractAssetSlugsAndMediaIds(revDoc);
+
     if (policyVersion !== CURRENT_SECURITY_POLICY_VERSION) {
-      const doc = validateProfileLayoutDocument(rev.canonicalDocumentJson);
-      const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(doc);
       const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
         ownerUserId: targetUser.id,
-        assetSlugs,
-        mediaIds,
+        assetSlugs: revRefs.assetSlugs,
+        mediaIds: revRefs.mediaIds,
         strictPublish: false,
       });
       resolvedAssetUrls = this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls);
-      const recompiled = compileLayoutForSandbox(doc, {
+      const recompiled = compileLayoutForSandbox(revDoc, {
         assetSpecsBySlug: entitlements.assetSpecsBySlug,
         resolvedMediaUrls: resolvedAssetUrls,
         allowPlaceholders: false,
@@ -1075,6 +1096,7 @@ export class StudioService {
       sanitizedHtml,
       sanitizedCss,
       resolvedAssetUrls,
+      assetRefs: revRefs,
       securityPolicyVersion: policyVersion,
       contentHash,
       ttlMs: PUBLISHED_RENDER_TTL_MS,
@@ -1092,6 +1114,7 @@ export class StudioService {
     tokenHash: string,
     timestampHeader: string | undefined,
     signatureHeader: string | undefined,
+    keyIdHeader?: string | undefined,
     now: Date = new Date(),
   ) {
     if (!/^[0-9a-f]{64}$/.test(tokenHash)) {
@@ -1104,7 +1127,10 @@ export class StudioService {
 
     const tsNum = Number.parseInt(timestampHeader ?? "", 10);
     const nowSec = Math.floor(now.getTime() / 1000);
+    const keyId = (keyIdHeader ?? "v1").trim() || "v1";
+    const keySecret = this.config.sandboxRenderSigningKeys[keyId];
     if (
+      !keySecret ||
       !Number.isFinite(tsNum) ||
       Math.abs(nowSec - tsNum) > SANDBOX_SIG_MAX_SKEW_SEC ||
       !signatureHeader ||
@@ -1117,8 +1143,9 @@ export class StudioService {
       });
     }
 
-    const expected = createHmac("sha256", this.config.sandboxRenderSigningSecret)
-      .update(`${tsNum}:${tokenHash}`)
+    // P4-REV-04: Canonical versioned HMAC-SHA256 verification supporting key rotation
+    const expected = createHmac("sha256", keySecret)
+      .update(`v1:${keyId}:${tsNum}:GET:${tokenHash}`)
       .digest("hex");
 
     const sigBuf = Buffer.from(signatureHeader.toLowerCase(), "hex");
@@ -1145,12 +1172,131 @@ export class StudioService {
       });
     }
 
-    if (bundle.expiresAt.getTime() <= now.getTime()) {
+    // P4-REV-03: Fail closed if explicitly revoked or expired
+    if (bundle.revokedAt || bundle.expiresAt.getTime() <= now.getTime()) {
       throw new AuthApiError({
         statusCode: HttpStatus.GONE,
         code: "BUNDLE_EXPIRED",
-        message: "Render bundle has expired.",
+        message: "Render bundle has expired or been revoked.",
       });
+    }
+
+    // P4-REV-03: Re-verify target user standing (suspension / termination immediately revokes render)
+    const [targetUser] = await this.dbHandle.db
+      .select({ id: users.id, accountStatus: users.accountStatus })
+      .from(users)
+      .where(eq(users.id, bundle.targetUserId))
+      .limit(1);
+
+    if (!targetUser || targetUser.accountStatus !== "active") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.GONE,
+        code: "BUNDLE_REVOKED",
+        message: "Render bundle is no longer available.",
+      });
+    }
+
+    // P4-REV-03: Re-verify draft preview owner session is still active & unrevoked
+    if (bundle.sourceKind === "draft_preview" && bundle.ownerSessionId) {
+      const [sess] = await this.dbHandle.db
+        .select({
+          id: sessions.id,
+          revokedAt: sessions.revokedAt,
+          idleExpiresAt: sessions.idleExpiresAt,
+          absoluteExpiresAt: sessions.absoluteExpiresAt,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, bundle.ownerSessionId))
+        .limit(1);
+
+      if (
+        !sess ||
+        sess.revokedAt ||
+        sess.idleExpiresAt.getTime() <= now.getTime() ||
+        sess.absoluteExpiresAt.getTime() <= now.getTime()
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Preview session is no longer active.",
+        });
+      }
+    }
+
+    // P4-REV-03: Re-verify live visibility, blocks, and live custom-layout pointer for published renders
+    if (bundle.sourceKind === "published") {
+      const visibilityDecision = await this.visibilityPolicy.canViewProfile(
+        bundle.targetUserId,
+        bundle.viewerUserId,
+      );
+      if (!visibilityDecision.allowed) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Render bundle is no longer authorized.",
+        });
+      }
+
+      const [layout] = await this.dbHandle.db
+        .select({
+          hasCustomLayout: profileLayouts.hasCustomLayout,
+          publishedRevisionId: profileLayouts.publishedRevisionId,
+        })
+        .from(profileLayouts)
+        .where(eq(profileLayouts.userId, bundle.targetUserId))
+        .limit(1);
+
+      if (
+        !layout ||
+        !layout.hasCustomLayout ||
+        !layout.publishedRevisionId ||
+        (bundle.revisionId && layout.publishedRevisionId !== bundle.revisionId)
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Published layout is no longer active.",
+        });
+      }
+
+      if (bundle.revisionId) {
+        const [rev] = await this.dbHandle.db
+          .select({ status: profileLayoutRevisions.status })
+          .from(profileLayoutRevisions)
+          .where(eq(profileLayoutRevisions.id, bundle.revisionId))
+          .limit(1);
+        if (!rev || rev.status !== "approved_published") {
+          throw new AuthApiError({
+            statusCode: HttpStatus.GONE,
+            code: "BUNDLE_REVOKED",
+            message: "Published layout revision is no longer approved.",
+          });
+        }
+      }
+    }
+
+    // P4-REV-03: Re-verify referenced starter assets & custom media are still active & approved
+    const refsArr = Array.isArray(bundle.assetRefsJson) ? bundle.assetRefsJson : [];
+    const assetSlugs = refsArr
+      .filter((r): r is string => typeof r === "string" && r.startsWith("asset:"))
+      .map((r) => r.slice("asset:".length));
+    const mediaIds = refsArr
+      .filter((r): r is string => typeof r === "string" && r.startsWith("media:"))
+      .map((r) => r.slice("media:".length));
+    if (assetSlugs.length > 0 || mediaIds.length > 0) {
+      const check = await this.assetsService.resolveAndVerifyEntitlements({
+        ownerUserId: bundle.targetUserId,
+        assetSlugs,
+        mediaIds,
+        strictPublish: false,
+      });
+      if (check.invalidAssetSlugs.length > 0 || check.unapprovedMediaIds.length > 0) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_ASSET_REVOKED",
+          message: "One or more assets referenced by this layout have been revoked.",
+        });
+      }
     }
 
     const contentHash = computeBundleHash(

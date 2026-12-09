@@ -2,7 +2,7 @@
 
 > **Status:** Implemented & verified via unit, API integration, DB role isolation, and real headless Chromium Playwright adversarial containment tests.
 > **Service:** `apps/sandbox-renderer` + `packages/moderation/src/studio/*`.
-> **Policy Version:** `CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v1"`.
+> **Policy Version:** `CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v2"` (hardened in Phase 4 Security Closure `P4-REV-01`..`P4-REV-08`).
 
 ---
 

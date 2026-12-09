@@ -37,8 +37,10 @@ export interface HtmlSanitizeResult {
 }
 
 export interface CssSanitizeOptions {
-  /** Optional map of `ps-media://<uuid>` -> resolved safe first-party URL */
+  /** Optional map of `ps-media://<uuid>` or `ps-asset://<slug>` -> resolved safe first-party URL */
   resolvedMediaUrls?: Record<string, string>;
+  /** Allow internal `ps-media://` or `ps-asset://` placeholders before backend URL resolution */
+  allowPlaceholders?: boolean;
   /** Maximum permitted CSS bytes (defaults to STUDIO_BUDGETS.maxCssBytes = 48 KiB) */
   maxBytes?: number;
   /** Maximum permitted selectors (defaults to STUDIO_BUDGETS.maxCssSelectors = 300) */
@@ -56,10 +58,12 @@ export interface CssSanitizeResult {
 
 const SAFE_CLASS_TOKEN_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SAFE_DATA_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
-const INTERNAL_MEDIA_URL_RE = /^\/v1\/media\/[0-9a-f-]{36}(?:\?variant=(?:display|thumb))?$/i;
+const INTERNAL_MEDIA_URL_RE =
+  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/(?:media\/[0-9a-f-]{36}(?:\/file)?(?:\?variant=(?:display|thumb|thumbnail))?|studio\/assets\/[a-z0-9][a-z0-9_-]{2,80}\/file(?:\?variant=(?:display|thumb))?)$/i;
 const PS_MEDIA_PLACEHOLDER_RE =
   /^ps-media:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const PS_ASSET_PLACEHOLDER_RE = /^ps-asset:\/\/([a-z0-9][a-z0-9_-]{2,80})$/;
+const ALLOWED_CSS_UNITS = new Set<string>(["px", "%", "em", "rem", "fr", "deg", "turn"]);
 
 function isSafeHttpsHref(raw: string): string | null {
   const trimmed = raw.trim();
@@ -425,8 +429,24 @@ function sanitizeSingleSelector(
   let hasNonCombinator = false;
   let targetsPsClassOnly = false;
 
-  const rawText = decodeCssEscapes(csstree.generate(selectorNode)).trim();
-  if (!rawText) return null;
+  const generatedRaw = csstree.generate(selectorNode).trim();
+  if (!generatedRaw) return null;
+
+  // P4-REV-02a: Reject any backslash escape sequence in selectors outright so post-parse
+  // decoding can never introduce commas, spaces, or host selectors (e.g. `.ps-a\2c \20 body`).
+  if (generatedRaw.includes("\\")) {
+    diagnostics.push({
+      severity: "warning",
+      code: "CSS_ESCAPE_SELECTOR_BLOCKED",
+      message: `Blocked backslash escape sequence in selector "${generatedRaw}".`,
+      source: "css",
+      line: selectorNode.loc?.start.line,
+      column: selectorNode.loc?.start.column,
+    });
+    return null;
+  }
+
+  const rawText = generatedRaw;
 
   csstree.walk(selectorNode, (node) => {
     if (rejected) return;
@@ -535,13 +555,111 @@ function sanitizeSingleSelector(
 
   if (rejected || !hasNonCombinator) return null;
 
-  // Deterministic strict scoping under `.ps-canvas`
+  // Deterministic strict scoping under `.ps-canvas` (never allow stray selector list commas)
+  if (rawText.includes(",") || rawText.includes("{") || rawText.includes("}")) {
+    return null;
+  }
   const cleanSelector = rawText.replace(/\s+/g, " ").trim();
   if (cleanSelector === ".ps-canvas" || cleanSelector.startsWith(".ps-canvas ")) {
     return cleanSelector;
   }
   void targetsPsClassOnly;
   return `.ps-canvas ${cleanSelector}`;
+}
+
+function checkNumericBound(prop: string, num: number, unit: string): string | null {
+  if (!Number.isFinite(num)) return "Non-finite numeric value";
+
+  // Unit-specific conversion to approximate px for upper-bound checking
+  const approxPx =
+    unit === "px"
+      ? num
+      : unit === "em" || unit === "rem"
+        ? num * 16
+        : unit === "%"
+          ? num * 10
+          : num;
+
+  if (prop.startsWith("margin")) {
+    if (num < 0) return `Blocked negative margin "${num}${unit}" (prevents layout escape/overlay).`;
+    if (unit === "%" && num > 15) return `Blocked excessive percentage margin "${num}%".`;
+    if (unit !== "%" && approxPx > 64)
+      return `Blocked out-of-bounds margin "${num}${unit}" (max 64px equivalent).`;
+  }
+  if (prop.startsWith("padding")) {
+    if (num < 0) return `Blocked negative padding "${num}${unit}".`;
+    if (unit === "%" && num > 15) return `Blocked excessive percentage padding "${num}%".`;
+    if (unit !== "%" && approxPx > 64)
+      return `Blocked out-of-bounds padding "${num}${unit}" (max 64px equivalent).`;
+  }
+  if (prop === "gap") {
+    if (num < 0 || approxPx > 48)
+      return `Blocked out-of-bounds gap "${num}${unit}" (max 48px equivalent).`;
+  }
+  if (prop === "font-size") {
+    if (unit === "%" && (num < 65 || num > 300)) {
+      return `Blocked font-size "${num}%" (allowed 65%..300%).`;
+    }
+    if (unit !== "%" && (approxPx < 10 || approxPx > 48)) {
+      return `Blocked font-size "${num}${unit}" (allowed 10px..48px equivalent).`;
+    }
+  }
+  if (prop === "letter-spacing") {
+    if (approxPx < -1 || approxPx > 8) {
+      return `Blocked out-of-bounds letter-spacing "${num}${unit}" (-1px..8px equivalent).`;
+    }
+  }
+  if (prop === "line-height") {
+    if (unit === "%" && (num < 100 || num > 240)) {
+      return `Blocked line-height "${num}%" (allowed 100%..240%).`;
+    }
+    if (unit !== "%" && (approxPx < 12 || approxPx > 64)) {
+      return `Blocked line-height "${num}${unit}".`;
+    }
+  }
+  if (
+    prop === "border" ||
+    prop === "border-top" ||
+    prop === "border-right" ||
+    prop === "border-bottom" ||
+    prop === "border-left" ||
+    prop === "border-width" ||
+    prop === "border-spacing"
+  ) {
+    if (num < 0 || approxPx > 8) {
+      return `Blocked excessive border dimension "${num}${unit}" (max 8px).`;
+    }
+  }
+  if (prop === "border-radius") {
+    if (num < 0 || (unit !== "%" && approxPx > 32) || (unit === "%" && num > 50)) {
+      return `Blocked excessive border-radius "${num}${unit}".`;
+    }
+  }
+  if (prop === "outline" || prop === "outline-offset") {
+    if (num < 0 || approxPx > 4) {
+      return `Blocked excessive outline dimension "${num}${unit}" (max 4px).`;
+    }
+  }
+  if (prop === "box-shadow" || prop === "text-shadow") {
+    if (Math.abs(approxPx) > 32) {
+      return `Blocked oversized shadow offset/blur/spread "${num}${unit}" (max 32px; prevents overlay blackout).`;
+    }
+  }
+  if (
+    prop === "width" ||
+    prop === "max-width" ||
+    prop === "min-width" ||
+    prop === "height" ||
+    prop === "max-height" ||
+    prop === "min-height"
+  ) {
+    if (num < 0) return `Blocked negative dimension "${num}${unit}" on "${prop}".`;
+    if (unit === "%" && num > 100) return `Blocked dimension "${num}%" > 100% on "${prop}".`;
+    if (unit !== "%" && approxPx > 1400) {
+      return `Blocked extreme dimension "${num}${unit}" on "${prop}" (max 1400px equivalent).`;
+    }
+  }
+  return null;
 }
 
 function validateDeclarationValue(
@@ -553,11 +671,27 @@ function validateDeclarationValue(
   referencedAssetSlugs: Set<string>,
 ): string | null {
   const rawVal = csstree.generate(decl.value).trim();
+  if (!rawVal) return null;
+
+  // P4-REV-02a: Block backslash escape sequences in declaration values outright.
+  if (rawVal.includes("\\")) {
+    diagnostics.push({
+      severity: "warning",
+      code: "CSS_ESCAPE_VALUE_BLOCKED",
+      message: `Blocked backslash escape sequence in CSS value on "${prop}".`,
+      source: "css",
+      line: decl.loc?.start.line,
+      column: decl.loc?.start.column,
+    });
+    return null;
+  }
+
   const decodedVal = decodeCssEscapes(rawVal);
+  const allowPlaceholders = options.allowPlaceholders ?? true;
 
   // Hard block on dangerous keywords, comments, url smuggling, expressions, or CSS variables
   if (
-    /expression\s*\(|javascript:|vbscript:|data:|@import|behavior\s*:|-moz-binding|var\s*\(|env\s*\(|attr\s*\(|calc\s*\(/i.test(
+    /expression\s*\(|javascript:|vbscript:|data:|@import|behavior\s*:|-moz-binding|var\s*\(|env\s*\(|attr\s*\(|calc\s*\(|image-set\s*\(|cross-fade\s*\(/i.test(
       decodedVal,
     )
   ) {
@@ -572,94 +706,118 @@ function validateDeclarationValue(
     return null;
   }
 
-  // Block external URLs or unauthorized url(...) anywhere in CSS AST
-  let astRejected = false;
-  let rewrittenValue: string | null = null;
-
-  csstree.walk(decl.value, (node) => {
-    if (astRejected) return;
-
-    if (node.type === "Url") {
-      const rawUrl = decodeCssEscapes(String(node.value))
-        .trim()
-        .replace(/^["']|["']$/g, "");
-      const mediaMatch = PS_MEDIA_PLACEHOLDER_RE.exec(rawUrl);
-      const assetMatch = PS_ASSET_PLACEHOLDER_RE.exec(rawUrl);
-
-      if (prop !== "background-image") {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_URL_DISALLOWED_PROP",
-          message: `url(...) is only permitted inside background-image with first-party approved media.`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
-      }
-
-      if (mediaMatch) {
-        const mediaId = mediaMatch[1]!;
-        referencedMediaIds.add(mediaId);
-        const resolved =
-          options.resolvedMediaUrls?.[rawUrl] ?? options.resolvedMediaUrls?.[mediaId];
-        if (resolved) {
-          rewrittenValue = `url("${resolved}")`;
-        } else {
-          rewrittenValue = `url("${rawUrl}")`;
-        }
-        return;
-      }
-
-      if (assetMatch) {
-        const slug = assetMatch[1]!;
-        referencedAssetSlugs.add(slug);
-        const resolved = options.resolvedMediaUrls?.[rawUrl] ?? options.resolvedMediaUrls?.[slug];
-        if (resolved) {
-          rewrittenValue = `url("${resolved}")`;
-        } else {
-          rewrittenValue = `url("${rawUrl}")`;
-        }
-        return;
-      }
-
+  // Bound shadow layer counts (prevents GPU paint DoS & blackout stacks)
+  if (prop === "box-shadow" || prop === "text-shadow") {
+    const shadowParts = decodedVal.split(",");
+    if (shadowParts.length > 2) {
       diagnostics.push({
         severity: "warning",
-        code: "CSS_EXTERNAL_URL_BLOCKED",
-        message: `Blocked external/untrusted CSS url() on "${prop}". Only first-party approved assets are permitted.`,
+        code: "CSS_SHADOW_BUDGET_EXCEEDED",
+        message: `Blocked "${prop}" with ${shadowParts.length} layers (max 2 shadows).`,
         source: "css",
-        line: node.loc?.start.line,
-        column: node.loc?.start.column,
+        line: decl.loc?.start.line,
+        column: decl.loc?.start.column,
       });
-      astRejected = true;
-      return;
+      return null;
     }
+  }
 
-    if (node.type === "Function") {
-      const fn = decodeCssEscapes(node.name).toLowerCase();
-      if (!ALLOWED_CSS_FUNCTIONS.has(fn)) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_FUNCTION_BLOCKED",
-          message: `Blocked disallowed CSS function "${fn}()" on "${prop}".`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
-      }
+  // Bound bare unitless line-height (e.g. `line-height: 9999`)
+  if (prop === "line-height" && /^-?\d+(?:\.\d+)?$/.test(decodedVal)) {
+    const lh = Number.parseFloat(decodedVal);
+    if (!Number.isFinite(lh) || lh < 1.1 || lh > 2.4) {
+      diagnostics.push({
+        severity: "warning",
+        code: "CSS_LINE_HEIGHT_OUT_OF_RANGE",
+        message: `Blocked line-height "${decodedVal}" (allowed 1.1..2.4).`,
+        source: "css",
+        line: decl.loc?.start.line,
+        column: decl.loc?.start.column,
+      });
+      return null;
     }
+  }
 
-    if (node.type === "Dimension") {
-      const unit = decodeCssEscapes(node.unit).toLowerCase();
-      const num = Number.parseFloat(node.value);
-      if (BANNED_CSS_UNITS.has(unit)) {
+  // Block external URLs, enforce unit/dimension/function-depth/repeat bounds, and rewrite AST URLs cleanly
+  let astRejected = false;
+  let urlMutated = false;
+  let fnDepth = 0;
+
+  csstree.walk(decl.value, {
+    enter(node: csstree.CssNode) {
+      if (astRejected) return;
+
+      if (node.type === "Url") {
+        const rawUrl = decodeCssEscapes(String(node.value))
+          .trim()
+          .replace(/^["']|["']$/g, "");
+        const mediaMatch = PS_MEDIA_PLACEHOLDER_RE.exec(rawUrl);
+        const assetMatch = PS_ASSET_PLACEHOLDER_RE.exec(rawUrl);
+
+        if (prop !== "background-image") {
+          diagnostics.push({
+            severity: "warning",
+            code: "CSS_URL_DISALLOWED_PROP",
+            message: `url(...) is only permitted inside background-image with first-party approved media.`,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
+
+        if (mediaMatch) {
+          const mediaId = mediaMatch[1]!;
+          referencedMediaIds.add(mediaId);
+          const resolved =
+            options.resolvedMediaUrls?.[rawUrl] ?? options.resolvedMediaUrls?.[mediaId];
+          if (resolved) {
+            node.value = resolved;
+            urlMutated = true;
+          } else if (!allowPlaceholders) {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_UNRESOLVED_MEDIA_DROPPED",
+              message: `Dropped unresolved media reference "${rawUrl}" on "${prop}".`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+          }
+          return;
+        }
+
+        if (assetMatch) {
+          const slug = assetMatch[1]!;
+          referencedAssetSlugs.add(slug);
+          const resolved = options.resolvedMediaUrls?.[rawUrl] ?? options.resolvedMediaUrls?.[slug];
+          if (resolved) {
+            node.value = resolved;
+            urlMutated = true;
+          } else if (!allowPlaceholders) {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_UNRESOLVED_ASSET_DROPPED",
+              message: `Dropped unresolved asset reference "${rawUrl}" on "${prop}".`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+          }
+          return;
+        }
+
+        if (INTERNAL_MEDIA_URL_RE.test(rawUrl)) {
+          return;
+        }
+
         diagnostics.push({
           severity: "warning",
-          code: "CSS_VIEWPORT_UNIT_BLOCKED",
-          message: `Blocked viewport/container unit "${node.value}${unit}" on "${prop}".`,
+          code: "CSS_EXTERNAL_URL_BLOCKED",
+          message: `Blocked external/untrusted CSS url() on "${prop}". Only first-party approved assets are permitted.`,
           source: "css",
           line: node.loc?.start.line,
           column: node.loc?.start.column,
@@ -667,75 +825,141 @@ function validateDeclarationValue(
         astRejected = true;
         return;
       }
-      if (prop.startsWith("margin") && num < 0) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_NEGATIVE_MARGIN_BLOCKED",
-          message: `Blocked negative margin "${node.value}${unit}" (prevents layout escape/overlay).`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
+
+      if (node.type === "Function") {
+        fnDepth += 1;
+        if (fnDepth > 3) {
+          diagnostics.push({
+            severity: "warning",
+            code: "CSS_FUNCTION_DEPTH_EXCEEDED",
+            message: `Blocked deeply nested CSS function (> 3 levels) on "${prop}".`,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
+        const fn = decodeCssEscapes(node.name).toLowerCase();
+        if (!ALLOWED_CSS_FUNCTIONS.has(fn)) {
+          diagnostics.push({
+            severity: "warning",
+            code: "CSS_FUNCTION_BLOCKED",
+            message: `Blocked disallowed CSS function "${fn}()" on "${prop}".`,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
+
+        // P4-REV-02c: Bound CSS grid `repeat(N, ...)` count (prevents 100k-column browser hang DoS)
+        if (fn === "repeat") {
+          const firstChild = node.children.first;
+          if (!firstChild || firstChild.type !== "Number") {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_REPEAT_BOUND_BLOCKED",
+              message: `repeat() requires an explicit integer track count between 1 and 12.`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+            return;
+          }
+          const repeatCount = Number.parseFloat(firstChild.value);
+          if (!Number.isInteger(repeatCount) || repeatCount < 1 || repeatCount > 12) {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_REPEAT_BOUND_BLOCKED",
+              message: `Blocked excessive repeat(${firstChild.value}, ...) track count (allowed 1..12).`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+            return;
+          }
+        }
+
+        // Bound gradient stop complexity (max 12 commas inside any gradient function)
+        if (fn.includes("gradient")) {
+          const fnText = csstree.generate(node);
+          const stopCount = fnText.split(",").length;
+          if (stopCount > 13) {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_GRADIENT_COMPLEXITY_EXCEEDED",
+              message: `Blocked overly complex gradient (${stopCount} stops; max 12).`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+            return;
+          }
+        }
       }
-      if (prop.startsWith("padding") && (num < 0 || (unit === "px" && num > 64))) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_DIMENSION_OUT_OF_RANGE",
-          message: `Blocked out-of-bounds padding "${node.value}${unit}" (max 64px).`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
+
+      if (node.type === "Percentage") {
+        const num = Number.parseFloat(node.value);
+        const err = checkNumericBound(prop, num, "%");
+        if (err) {
+          diagnostics.push({
+            severity: "warning",
+            code: "CSS_DIMENSION_OUT_OF_RANGE",
+            message: err,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
       }
-      if (prop.startsWith("margin") && unit === "px" && num > 64) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_DIMENSION_OUT_OF_RANGE",
-          message: `Blocked out-of-bounds margin "${node.value}${unit}" (max 64px).`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
+
+      if (node.type === "Dimension") {
+        const unit = decodeCssEscapes(node.unit).toLowerCase();
+        const num = Number.parseFloat(node.value);
+        if (BANNED_CSS_UNITS.has(unit) || !ALLOWED_CSS_UNITS.has(unit)) {
+          diagnostics.push({
+            severity: "warning",
+            code: "CSS_VIEWPORT_UNIT_BLOCKED",
+            message: `Blocked unsupported or viewport CSS unit "${node.value}${unit}" on "${prop}".`,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
+        const err = checkNumericBound(prop, num, unit);
+        if (err) {
+          diagnostics.push({
+            severity: "warning",
+            code:
+              prop.startsWith("margin") && num < 0
+                ? "CSS_NEGATIVE_MARGIN_BLOCKED"
+                : prop === "font-size"
+                  ? "CSS_FONT_SIZE_OUT_OF_RANGE"
+                  : "CSS_DIMENSION_OUT_OF_RANGE",
+            message: err,
+            source: "css",
+            line: node.loc?.start.line,
+            column: node.loc?.start.column,
+          });
+          astRejected = true;
+          return;
+        }
       }
-      if (prop === "font-size" && unit === "px" && (num < 10 || num > 48)) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_FONT_SIZE_OUT_OF_RANGE",
-          message: `Blocked font-size "${node.value}${unit}" (allowed 10px..48px).`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
+    },
+    leave(node: csstree.CssNode) {
+      if (node.type === "Function") {
+        fnDepth = Math.max(0, fnDepth - 1);
       }
-      if (
-        (prop === "width" ||
-          prop === "max-width" ||
-          prop === "min-width" ||
-          prop === "height" ||
-          prop === "max-height") &&
-        unit === "px" &&
-        (num < 0 || num > 1400)
-      ) {
-        diagnostics.push({
-          severity: "warning",
-          code: "CSS_SIZE_OUT_OF_RANGE",
-          message: `Blocked extreme dimension "${node.value}${unit}" on "${prop}".`,
-          source: "css",
-          line: node.loc?.start.line,
-          column: node.loc?.start.column,
-        });
-        astRejected = true;
-        return;
-      }
-    }
+    },
   });
 
   if (astRejected) return null;
@@ -800,7 +1024,7 @@ function validateDeclarationValue(
     return families.map((f) => (f.includes(" ") ? `"${f}"` : f)).join(", ");
   }
 
-  return rewrittenValue ?? decodedVal;
+  return urlMutated ? csstree.generate(decl.value).trim() : rawVal;
 }
 
 /**

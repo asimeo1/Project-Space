@@ -46,9 +46,12 @@ const logger = createLogger({
   level: "info",
 });
 
+const signingKeyId = (process.env.SANDBOX_RENDER_ACTIVE_KEY_ID ?? "v1").trim() || "v1";
+
 const handler = createSandboxHandler({
   apiInternalOrigin,
   signingSecret,
+  signingKeyId,
   frameAncestors,
   imgSrcOrigins,
 });

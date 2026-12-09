@@ -16,9 +16,10 @@ export class StudioInternalController {
   @Header("Cache-Control", "no-store")
   async getBundle(
     @Param("tokenHash") tokenHash: string,
+    @Headers("x-sandbox-key-id") keyId?: string,
     @Headers("x-sandbox-timestamp") timestamp?: string,
     @Headers("x-sandbox-signature") signature?: string,
   ) {
-    return this.studioService.fetchInternalSandboxBundle(tokenHash, timestamp, signature);
+    return this.studioService.fetchInternalSandboxBundle(tokenHash, timestamp, signature, keyId);
   }
 }

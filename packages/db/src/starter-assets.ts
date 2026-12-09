@@ -54,7 +54,7 @@ function makePattern(
     isSeamless: true,
     width: 64,
     height: 64,
-    mimeType: "image/png",
+    mimeType: null,
     previewSpec: {
       kind: "css_pattern",
       backgroundColor: dominantColor,
@@ -88,7 +88,7 @@ function makeScene(
     isSeamless: false,
     width: 800,
     height: 600,
-    mimeType: "image/webp",
+    mimeType: null,
     previewSpec: {
       kind: "css_scene",
       backgroundColor: dominantColor,

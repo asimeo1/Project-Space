@@ -33,6 +33,7 @@ export default function StandardProfilePage() {
   const [profile, setProfile] = useState<PublicProfileResponse | null>(null);
   const [customLayout, setCustomLayout] = useState<PublicUserLayoutResponse | null>(null);
   const [forceStandardView, setForceStandardView] = useState(false);
+  const [layoutFallbackNotice, setLayoutFallbackNotice] = useState<string | null>(null);
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -52,7 +53,15 @@ export default function StandardProfilePage() {
 
       if (profRes.ok) {
         setProfile(profRes.data);
-        setCustomLayout(layoutRes.ok ? layoutRes.data : null);
+        if (layoutRes.ok) {
+          setCustomLayout(layoutRes.data);
+          setLayoutFallbackNotice(null);
+        } else {
+          setCustomLayout(null);
+          setLayoutFallbackNotice(
+            "Custom profile layout is temporarily unavailable; displaying the Standard Profile automatically.",
+          );
+        }
         if (profRes.data.profile.bannerMediaId) {
           const bRes = await publicApiRequest<MediaAccessResponse>(
             `/media/${encodeURIComponent(profRes.data.profile.bannerMediaId)}/access?variant=display`,
@@ -126,6 +135,16 @@ export default function StandardProfilePage() {
                 </div>
               )}
             </>
+          )}
+
+          {layoutFallbackNotice && (
+            <div
+              className="retro-alert retro-alert-warning"
+              role="status"
+              data-testid="layout-auto-fallback"
+            >
+              <strong>Standard Profile Fallback Active:</strong> {layoutFallbackNotice}
+            </div>
           )}
 
           {customLayout?.hasCustomLayout && customLayout.sandboxRenderUrl && (
@@ -421,6 +440,12 @@ export default function StandardProfilePage() {
                       referrerPolicy="no-referrer"
                       data-testid="public-custom-layout-iframe"
                       className="public-sandbox-iframe"
+                      onError={() => {
+                        setForceStandardView(true);
+                        setLayoutFallbackNotice(
+                          "Sandboxed layout failed to load safely; automatically switched to Standard Profile.",
+                        );
+                      }}
                     />
                   </div>
                 </section>

@@ -748,6 +748,114 @@ export class MediaQuarantineService {
   }
 
   /**
+   * P4-REV-01: First-party binary streaming of verified, sanitized, approved media derivatives.
+   * Re-evaluates moderation state, owner account standing, and domain visibility policy on every
+   * request so quarantined, revoked, private, or blocked media fails closed immediately.
+   */
+  async getApprovedMediaFile(
+    viewerSession: ValidatedSessionContext | null,
+    mediaId: string,
+    variant: "display" | "thumbnail" = "display",
+    now: Date = new Date(),
+  ): Promise<{ buffer: Buffer; mimeType: string; sizeBytes: number }> {
+    const [media] = await this.dbHandle.db
+      .select()
+      .from(mediaObjects)
+      .where(eq(mediaObjects.id, mediaId))
+      .limit(1);
+
+    if (!media || !media.moderationItemId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "MEDIA_NOT_FOUND",
+        message: "Media asset not found.",
+      });
+    }
+
+    const [item] = await this.dbHandle.db
+      .select()
+      .from(moderationItems)
+      .where(eq(moderationItems.id, media.moderationItemId))
+      .limit(1);
+
+    if (!item) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "MEDIA_NOT_FOUND",
+        message: "Media moderation record not found.",
+      });
+    }
+
+    const ownerRestrictions = await this.enforcementService.getEffectiveRestrictions(
+      media.ownerUserId,
+      now,
+    );
+    const ownerSuspendedOrTerminated =
+      ownerRestrictions.derivedAccountStatus === "suspended" ||
+      ownerRestrictions.derivedAccountStatus === "terminated";
+
+    const access = canAccessModeratedResource({
+      moderationState: item.lifecycleState as ModerationLifecycleState,
+      visibilityScope: media.visibilityScope as MediaVisibilityScope,
+      ownerUserId: media.ownerUserId,
+      viewerUserId: viewerSession?.userId ?? null,
+      ownerAccountSuspendedOrTerminated: ownerSuspendedOrTerminated,
+    });
+
+    if (!access.allowed || media.uploadState !== "approved") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "MEDIA_NOT_ACCESSIBLE",
+        message: "Media is not accessible under current moderation and visibility controls.",
+      });
+    }
+
+    if (this.accessPolicyEvaluator) {
+      const domainDecision = await this.accessPolicyEvaluator({
+        mediaId: media.id,
+        ownerUserId: media.ownerUserId,
+        viewerUserId: viewerSession?.userId ?? null,
+        visibilityScope: media.visibilityScope as MediaVisibilityScope,
+        now,
+      });
+      if (!domainDecision.allowed) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "MEDIA_NOT_ACCESSIBLE",
+          message: "Media is not accessible under current moderation and visibility controls.",
+        });
+      }
+    }
+
+    const [deriv] = await this.dbHandle.db
+      .select()
+      .from(mediaDerivatives)
+      .where(
+        and(eq(mediaDerivatives.mediaObjectId, media.id), eq(mediaDerivatives.variant, variant)),
+      )
+      .limit(1);
+
+    if (!deriv || deriv.revokedAt || deriv.deletedAt) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "MEDIA_DERIVATIVE_UNAVAILABLE",
+        message: "Approved media derivative is unavailable or revoked.",
+      });
+    }
+
+    const buffer = await this.storage.getObjectBuffer({
+      bucket: "approved",
+      objectKey: deriv.objectKey,
+    });
+
+    return {
+      buffer,
+      mimeType: deriv.mimeType || "image/webp",
+      sizeBytes: buffer.byteLength,
+    };
+  }
+
+  /**
    * Admin metadata listing of quarantined / pending / all media assets.
    * NEVER exposes raw quarantine URLs or ordinary admin thumbnails of prohibited content (Section 18).
    */

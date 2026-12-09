@@ -9,9 +9,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from "@nestjs/common";
+import type { Response } from "express";
 import { z } from "zod";
 import { ALLOWED_UPLOAD_MIME_TYPES, MEDIA_VISIBILITY_SCOPES } from "@retro-social/moderation";
 import {
@@ -85,5 +87,32 @@ export class MediaController {
     const id = uuidParamSchema.parse(mediaId);
     const safeVariant = variant === "thumbnail" ? "thumbnail" : "display";
     return this.mediaService.getApprovedMediaAccess(req.authSession ?? null, id, safeVariant);
+  }
+
+  /**
+   * P4-REV-01: First-party binary streaming for verified, sanitized, approved media.
+   * Consumed by sandboxed profile renders and first-party web views under strict CSP/CORP headers.
+   */
+  @Get(":mediaId/file")
+  @UseGuards(OptionalAuthSessionGuard)
+  async streamApprovedMediaFile(
+    @Req() req: AuthRequest,
+    @Param("mediaId") mediaId: string,
+    @Res() res: Response,
+    @Query("variant") variant?: "display" | "thumbnail" | "thumb",
+  ) {
+    const id = uuidParamSchema.parse(mediaId);
+    const safeVariant = variant === "thumbnail" || variant === "thumb" ? "thumbnail" : "display";
+    const file = await this.mediaService.getApprovedMediaFile(
+      req.authSession ?? null,
+      id,
+      safeVariant,
+    );
+    res.setHeader("Content-Type", file.mimeType);
+    res.setHeader("Content-Length", String(file.sizeBytes));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(HttpStatus.OK).send(file.buffer);
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, createHmac } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export const SANDBOX_POLICY_VERSION = "2026-12-p4-v1";
+export const SANDBOX_POLICY_VERSION = "2026-12-p4-v2";
 const OPAQUE_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 
 export interface SandboxBundlePayload {
@@ -15,8 +15,13 @@ export interface SandboxBundlePayload {
 export interface SandboxHandlerOptions {
   apiInternalOrigin: string;
   signingSecret: string;
+  signingKeyId?: string;
   frameAncestors: string;
   imgSrcOrigins: string;
+  /** Optional narrowly scoped font-src (default "'none'", or "'self'" when verified self-hosted OFL fonts are enabled). */
+  fontSrcPolicy?: "'none'" | "'self'";
+  /** Max requests per IP per 60s window (default 120). */
+  rateLimitPerIpPerMinute?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -33,12 +38,13 @@ function neutralizeStyleBreakout(css: string): string {
 }
 
 function buildSecurityHeaders(opts: SandboxHandlerOptions): Record<string, string> {
+  const fontSrc = opts.fontSrcPolicy === "'self'" ? "'self'" : "'none'";
   const csp = [
     "default-src 'none'",
     "script-src 'none'",
     "style-src 'unsafe-inline'",
     `img-src ${opts.imgSrcOrigins}`,
-    "font-src 'none'",
+    `font-src ${fontSrc}`,
     "connect-src 'none'",
     "media-src 'none'",
     "object-src 'none'",
@@ -103,12 +109,23 @@ function renderSandboxedBundleHtml(bundle: SandboxBundlePayload): string {
     line-height: 1.5;
   }
   .ps-canvas {
-    position: relative;
-    isolation: isolate;
-    contain: layout style;
-    overflow-x: hidden;
+    position: relative !important;
+    isolation: isolate !important;
+    contain: layout style !important;
+    overflow-x: hidden !important;
     min-height: 100%;
-    width: 100%;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+  /* P4-REV-05: Unoverridable physical containment per section, subsection & decorative zone */
+  .ps-canvas .ps-section,
+  .ps-canvas .ps-subsection,
+  .ps-canvas .ps-zone {
+    position: relative !important;
+    isolation: isolate !important;
+    contain: layout style paint !important;
+    overflow: hidden !important;
+    max-width: 100% !important;
   }
   ${safeCss}
 </style>
@@ -121,18 +138,51 @@ ${bundle.sanitizedHtml}
 </html>`;
 }
 
+/**
+ * Canonical v1 HMAC-SHA256 signature for internal sandbox-renderer <-> API fetches.
+ * Format: `v1:<keyId>:<timestampSeconds>:<METHOD>:<tokenHash>`
+ */
 export function signSandboxBundleRequest(
   signingSecret: string,
   timestampSeconds: string,
   tokenHash: string,
+  keyId = "v1",
+  method = "GET",
 ): string {
   return createHmac("sha256", signingSecret)
-    .update(`${timestampSeconds}:${tokenHash}`)
+    .update(`v1:${keyId}:${timestampSeconds}:${method.toUpperCase()}:${tokenHash}`)
     .digest("hex");
+}
+
+interface RateBucket {
+  count: number;
+  resetAtMs: number;
 }
 
 export function createSandboxHandler(opts: SandboxHandlerOptions) {
   const fetchFn = opts.fetchImpl ?? fetch;
+  const keyId = opts.signingKeyId?.trim() || "v1";
+  const maxPerMin = opts.rateLimitPerIpPerMinute ?? 120;
+  const buckets = new Map<string, RateBucket>();
+
+  function checkRateLimit(ip: string, nowMs: number): boolean {
+    if (buckets.size > 10_000) {
+      for (const [k, v] of buckets) {
+        if (v.resetAtMs <= nowMs) buckets.delete(k);
+      }
+      if (buckets.size > 10_000) buckets.clear();
+    }
+    const existing = buckets.get(ip);
+    if (!existing || existing.resetAtMs <= nowMs) {
+      buckets.set(ip, { count: 1, resetAtMs: nowMs + 60_000 });
+      return true;
+    }
+    if (existing.count >= maxPerMin) {
+      return false;
+    }
+    existing.count += 1;
+    return true;
+  }
 
   return async function handleSandboxRequest(
     req: IncomingMessage,
@@ -169,6 +219,20 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
       return;
     }
 
+    // P4-REV-04: Bounded per-IP rate limiting on /render/:token
+    const clientIp = req.socket?.remoteAddress || "unknown";
+    if (!checkRateLimit(clientIp, Date.now())) {
+      const headers = buildSecurityHeaders(opts);
+      res.writeHead(429, { ...headers, "retry-after": "60" });
+      res.end(
+        renderFallbackHtml(
+          "Too Many Requests",
+          "Renderer rate limit exceeded. Please wait briefly or switch to Standard Profile.",
+        ),
+      );
+      return;
+    }
+
     const renderMatch = /^\/render\/([^/]+)$/.exec(pathOnly);
     if (!renderMatch) {
       const headers = buildSecurityHeaders(opts);
@@ -197,7 +261,7 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
 
     const tokenHash = createHash("sha256").update(token, "utf8").digest("hex");
     const ts = String(Math.floor(Date.now() / 1000));
-    const sig = signSandboxBundleRequest(opts.signingSecret, ts, tokenHash);
+    const sig = signSandboxBundleRequest(opts.signingSecret, ts, tokenHash, keyId, "GET");
 
     const apiBase = opts.apiInternalOrigin.replace(/\/+$/, "");
     const bundleUrl = `${apiBase}/v1/internal/sandbox/bundles/${tokenHash}`;
@@ -207,6 +271,7 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
         method: "GET",
         headers: {
           accept: "application/json",
+          "x-sandbox-key-id": keyId,
           "x-sandbox-timestamp": ts,
           "x-sandbox-signature": sig,
         },
@@ -215,11 +280,11 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
 
       const headers = buildSecurityHeaders(opts);
 
-      if (upstream.status === 404 || upstream.status === 410) {
-        res.writeHead(upstream.status, headers);
+      if (upstream.status === 404 || upstream.status === 410 || upstream.status === 403) {
+        res.writeHead(410, headers);
         res.end(
           renderFallbackHtml(
-            "Preview Expired",
+            "Layout Preview Unavailable",
             "This custom layout render bundle has expired or is no longer available. Reload to request a fresh view or switch to Standard Profile.",
           ),
         );

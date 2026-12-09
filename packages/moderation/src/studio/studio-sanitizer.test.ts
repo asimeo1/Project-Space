@@ -177,4 +177,48 @@ describe("Phase 4 canonical layout engine, bidirectional sync, SpaceHey import &
     expect(exported.document.decorations[0]?.mediaId).toBeNull();
     expect(JSON.stringify(exported)).not.toContain(secretMediaId);
   });
+
+  it("P4-REV-02: blocks CSS selector escape breakout, non-px unit bombs, box-shadow blackout, repeat() DoS, and preserves multi-layer background-image", () => {
+    const hostileCss = `
+      .ps-a\\2c \\20 body { color: #ff0000; }
+      .ps-box {
+        padding: 999em;
+        margin-top: 500rem;
+        width: 9999%;
+        font-size: 99rem;
+        line-height: 999;
+        letter-spacing: 200px;
+        border-width: 120px;
+        outline: 500px solid #000000;
+        box-shadow: 0 0 0 99999px #000000;
+        grid-template-columns: repeat(100000, 1fr);
+        color: #112233;
+      }
+      .ps-safe-multi {
+        background-image: linear-gradient(90deg, #111111, #333333), url("ps-media://11111111-1111-4111-8111-111111111111");
+      }
+      .ps-unresolved {
+        background-image: url("ps-media://99999999-9999-4999-8999-999999999999");
+      }
+    `;
+
+    const res = sanitizeStudioCss(hostileCss, {
+      allowPlaceholders: false,
+      resolvedMediaUrls: {
+        "11111111-1111-4111-8111-111111111111":
+          "http://127.0.0.1:4000/v1/media/11111111-1111-4111-8111-111111111111/file?variant=display",
+      },
+    });
+
+    expect(res.css).not.toMatch(/body\s*\{/i);
+    expect(res.css).not.toMatch(/999em|500rem|9999%|99rem|999;|200px|120px|500px|99999px|100000/i);
+    expect(res.css).toContain("color: #112233;");
+    // Multi-layer background-image preserved gradient + rewritten resolved URL
+    expect(res.css).toContain("linear-gradient(90deg");
+    expect(res.css).toContain(
+      "/v1/media/11111111-1111-4111-8111-111111111111/file?variant=display",
+    );
+    // Unresolved ps-media:// dropped when allowPlaceholders === false
+    expect(res.css).not.toContain("99999999-9999-4999-8999-999999999999");
+  });
 });

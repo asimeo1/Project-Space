@@ -74,6 +74,20 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
   const [viewport, setViewport] = useState<ViewportSize>("desktop");
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("sections");
   const [selectedSectionId, setSelectedSectionId] = useState<string | null>(null);
+  const [dragSectionId, setDragSectionId] = useState<string | null>(null);
+  const [dragBlockId, setDragBlockId] = useState<string | null>(null);
+  const [splitPercent, setSplitPercent] = useState<number>(50);
+  const [gradAngle, setGradAngle] = useState<number>(135);
+  const [gradColorA, setGradColorA] = useState<string>("#1a2b4c");
+  const [gradColorB, setGradColorB] = useState<string>("#4b7bb8");
+  const [recoveryCandidate, setRecoveryCandidate] = useState<{
+    doc: ProfileLayoutDocumentV1;
+    html: string;
+    css: string;
+    savedAt: string;
+  } | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const recoveryStorageKey = `ps_studio_recovery_v1:${username}`;
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -134,8 +148,47 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
     setSelectedSectionId(res.data.draft.document.sections[0]?.id ?? null);
     setDirty(false);
     setSaveConflict(null);
+    try {
+      const raw = window.sessionStorage.getItem(recoveryStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          doc?: ProfileLayoutDocumentV1;
+          html?: string;
+          css?: string;
+          savedAt?: string;
+        };
+        if (parsed.doc && typeof parsed.html === "string" && typeof parsed.css === "string") {
+          setRecoveryCandidate({
+            doc: parsed.doc,
+            html: parsed.html,
+            css: parsed.css,
+            savedAt: parsed.savedAt ?? new Date().toISOString(),
+          });
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
     await refreshPreview(res.data.draft.document);
-  }, [refreshPreview]);
+  }, [recoveryStorageKey, refreshPreview]);
+
+  // Persist dirty drafts in sessionStorage for non-destructive crash/reload recovery
+  useEffect(() => {
+    if (!dirty || !doc) return;
+    try {
+      window.sessionStorage.setItem(
+        recoveryStorageKey,
+        JSON.stringify({
+          doc,
+          html: htmlSource,
+          css: cssSource,
+          savedAt: new Date().toISOString(),
+        }),
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }, [dirty, doc, htmlSource, cssSource, recoveryStorageKey]);
 
   useEffect(() => {
     void loadInitialState();
@@ -196,6 +249,12 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
         setSyncTier(res.data.syncTier ?? 1);
         setDirty(false);
         setSaveConflict(null);
+        setRecoveryCandidate(null);
+        try {
+          window.sessionStorage.removeItem(recoveryStorageKey);
+        } catch {
+          // ignore
+        }
         if (!silent) setNotice({ kind: "ok", text: `Draft v${res.data.draftVersion} saved.` });
       } else if (res.status === 409) {
         setSaveConflict(res.error.message);
@@ -204,7 +263,7 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
       }
       setSaving(false);
     },
-    [csrfToken, cssSource, doc, draftVersion, htmlSource, mode, saving],
+    [csrfToken, cssSource, doc, draftVersion, htmlSource, mode, recoveryStorageKey, saving],
   );
 
   // Debounced 3-second autosave
@@ -269,6 +328,18 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
       cssSource,
     });
     if (res.ok) {
+      if (res.data.rejected) {
+        // P4-REV-07: Non-destructive invalid intermediate code handling — keep user's code intact
+        // and preserve the last valid sandbox preview while showing inline diagnostics.
+        setDiagnostics(res.data.diagnostics);
+        setNotice({
+          kind: "err",
+          text:
+            res.data.diagnostics[0]?.message ??
+            "Code contains policy violations. Fix highlighted diagnostics before applying.",
+        });
+        return;
+      }
       setDoc(res.data.document);
       setHtmlSource(res.data.htmlSource);
       setCssSource(res.data.cssSource);
@@ -509,6 +580,39 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
     });
   };
 
+  const reorderSections = (fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    commitDocChange((next) => {
+      const sorted = [...next.sections].sort((a, b) => a.order - b.order);
+      const fromIdx = sorted.findIndex((s) => s.id === fromId);
+      const toIdx = sorted.findIndex((s) => s.id === toId);
+      if (fromIdx < 0 || toIdx < 0) return next;
+      const [moved] = sorted.splice(fromIdx, 1);
+      if (!moved) return next;
+      sorted.splice(toIdx, 0, moved);
+      sorted.forEach((s, i) => {
+        s.order = i;
+      });
+      next.sections = sorted;
+      return next;
+    });
+  };
+
+  const reorderBlocks = (sectionId: string, fromBlockId: string, toBlockId: string) => {
+    if (fromBlockId === toBlockId) return;
+    commitDocChange((next) => {
+      const sec = next.sections.find((s) => s.id === sectionId);
+      if (!sec) return next;
+      const fromIdx = sec.blocks.findIndex((b) => b.id === fromBlockId);
+      const toIdx = sec.blocks.findIndex((b) => b.id === toBlockId);
+      if (fromIdx < 0 || toIdx < 0) return next;
+      const [moved] = sec.blocks.splice(fromIdx, 1);
+      if (!moved) return next;
+      sec.blocks.splice(toIdx, 0, moved);
+      return next;
+    });
+  };
+
   const moveSection = (index: number, delta: -1 | 1) => {
     commitDocChange((next) => {
       const sorted = [...next.sections].sort((a, b) => a.order - b.order);
@@ -734,10 +838,26 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
                   {sortedSections.map((sec, idx) => (
                     <div
                       key={sec.id}
+                      draggable
+                      onDragStart={() => setDragSectionId(sec.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragSectionId) reorderSections(dragSectionId, sec.id);
+                        setDragSectionId(null);
+                      }}
+                      onDragEnd={() => setDragSectionId(null)}
+                      data-testid={`section-row-${sec.id}`}
                       className={`studio-section-row ${
                         activeSection?.id === sec.id ? "studio-section-row-active" : ""
-                      }`}
+                      } ${dragSectionId === sec.id ? "studio-dragging" : ""}`}
                     >
+                      <span
+                        className="studio-drag-handle"
+                        aria-hidden="true"
+                        title="Drag to reorder"
+                      >
+                        ::
+                      </span>
                       <button
                         type="button"
                         className="studio-section-select"
@@ -941,6 +1061,86 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
                     <option value="single_column">Single Column</option>
                   </select>
                 </label>
+
+                <div className="studio-subhead" style={{ marginTop: "12px" }}>
+                  Pattern Scale &amp; Gradient Builder
+                </div>
+                <label className="studio-field">
+                  <span>Pattern Tile Scale ({doc.theme.pageBackgroundPatternScalePx ?? 32}px)</span>
+                  <input
+                    type="range"
+                    min={16}
+                    max={128}
+                    step={4}
+                    aria-label="Pattern Tile Scale"
+                    value={doc.theme.pageBackgroundPatternScalePx ?? 32}
+                    onChange={(e) =>
+                      commitDocChange((n) => {
+                        n.theme.pageBackgroundPatternScalePx = Number(e.target.value);
+                        return n;
+                      })
+                    }
+                  />
+                </label>
+                <div className="studio-gradient-builder">
+                  <div className="studio-gradient-row">
+                    <label className="studio-field">
+                      <span>Stop 1</span>
+                      <input
+                        type="color"
+                        value={gradColorA}
+                        onChange={(e) => setGradColorA(e.target.value)}
+                      />
+                    </label>
+                    <label className="studio-field">
+                      <span>Stop 2</span>
+                      <input
+                        type="color"
+                        value={gradColorB}
+                        onChange={(e) => setGradColorB(e.target.value)}
+                      />
+                    </label>
+                    <label className="studio-field">
+                      <span>Angle ({gradAngle}deg)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={360}
+                        step={15}
+                        value={gradAngle}
+                        onChange={(e) => setGradAngle(Number(e.target.value))}
+                      />
+                    </label>
+                  </div>
+                  <div className="studio-stack-btns">
+                    <button
+                      type="button"
+                      className="retro-btn retro-btn-primary"
+                      onClick={() =>
+                        commitDocChange((n) => {
+                          n.theme.pageBackgroundGradient = `linear-gradient(${gradAngle}deg, ${gradColorA} 0%, ${gradColorB} 100%)`;
+                          return n;
+                        })
+                      }
+                    >
+                      Apply Custom Gradient
+                    </button>
+                    {doc.theme.pageBackgroundGradient && (
+                      <button
+                        type="button"
+                        className="retro-btn"
+                        onClick={() =>
+                          commitDocChange((n) => {
+                            n.theme.pageBackgroundGradient = null;
+                            return n;
+                          })
+                        }
+                      >
+                        Clear Gradient
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1084,108 +1284,203 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
 
         {/* Center Live Sandbox Preview & CodeMirror 6 Editor */}
         <section className="studio-center-stage">
-          {(mode === "visual" || mode === "split") && (
-            <div className="retro-panel studio-preview-panel">
-              <div className="retro-panel-header studio-panel-header-flex">
-                <span>
-                  Isolated Sandbox Live Preview ({viewport}) &middot; Policy{" "}
-                  <code>{state.securityPolicyVersion}</code>
-                </span>
-                <button
-                  type="button"
-                  className="retro-btn"
-                  onClick={() =>
-                    void refreshPreview(
-                      doc,
-                      mode === "visual" ? undefined : htmlSource,
-                      mode === "visual" ? undefined : cssSource,
-                    )
+          {recoveryCandidate && (
+            <div
+              className="retro-alert retro-alert-warning"
+              role="status"
+              data-testid="studio-recovery-banner"
+            >
+              <strong>Unsaved Local Session Found:</strong> Recover edits from{" "}
+              {new Date(recoveryCandidate.savedAt).toLocaleTimeString()}?{" "}
+              <button
+                type="button"
+                className="retro-btn retro-btn-primary"
+                onClick={() => {
+                  setDoc(recoveryCandidate.doc);
+                  setHtmlSource(recoveryCandidate.html);
+                  setCssSource(recoveryCandidate.css);
+                  setDirty(true);
+                  setRecoveryCandidate(null);
+                  void refreshPreview(
+                    recoveryCandidate.doc,
+                    recoveryCandidate.html,
+                    recoveryCandidate.css,
+                  );
+                }}
+              >
+                Restore Unsaved Edits
+              </button>{" "}
+              <button
+                type="button"
+                className="retro-btn"
+                onClick={() => {
+                  setRecoveryCandidate(null);
+                  try {
+                    window.sessionStorage.removeItem(recoveryStorageKey);
+                  } catch {
+                    // ignore
                   }
-                >
-                  {previewLoading ? "Refreshing..." : "Refresh Preview"}
-                </button>
-              </div>
-              <div className="studio-preview-frame-wrap">
-                {previewUrl ? (
-                  <iframe
-                    title="Profile Studio Isolated Sandbox Preview"
-                    src={previewUrl}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    data-testid="studio-preview-iframe"
-                    className={`studio-sandbox-iframe studio-vp-${viewport}`}
-                  />
-                ) : (
-                  <div className="retro-panel-body">Generating sandboxed preview...</div>
-                )}
-              </div>
+                }}
+              >
+                Discard
+              </button>
             </div>
           )}
 
-          {(mode === "code" || mode === "split") && (
-            <div className="retro-panel studio-code-panel">
-              <div className="retro-panel-header studio-panel-header-flex">
-                <div className="studio-segmented">
-                  <button
-                    type="button"
-                    className={`retro-btn ${codeTab === "css" ? "retro-btn-primary" : ""}`}
-                    onClick={() => setCodeTab("css")}
-                  >
-                    CSS Editor
-                  </button>
-                  <button
-                    type="button"
-                    className={`retro-btn ${codeTab === "html" ? "retro-btn-primary" : ""}`}
-                    onClick={() => setCodeTab("html")}
-                  >
-                    HTML Editor
-                  </button>
-                </div>
-                <div className="studio-toolbar-group">
-                  <span className="studio-status-pill">
-                    Sync Tier {syncTier} &middot; Islands: {doc.advancedCodeIslands.length}
+          <div
+            ref={splitContainerRef}
+            className={mode === "split" ? "studio-split-container" : "studio-single-container"}
+            style={
+              mode === "split"
+                ? {
+                    gridTemplateColumns: `${splitPercent}% 8px ${100 - splitPercent}%`,
+                  }
+                : undefined
+            }
+          >
+            {(mode === "visual" || mode === "split") && (
+              <div className="retro-panel studio-preview-panel">
+                <div className="retro-panel-header studio-panel-header-flex">
+                  <span>
+                    Isolated Sandbox Live Preview ({viewport}) &middot; Policy{" "}
+                    <code>{state.securityPolicyVersion}</code>
                   </span>
                   <button
                     type="button"
                     className="retro-btn"
-                    onClick={() => void handleSyncVisualToCode()}
+                    onClick={() =>
+                      void refreshPreview(
+                        doc,
+                        mode === "visual" ? undefined : htmlSource,
+                        mode === "visual" ? undefined : cssSource,
+                      )
+                    }
                   >
-                    From Visual
-                  </button>
-                  <button
-                    type="button"
-                    className="retro-btn retro-btn-primary"
-                    onClick={() => void handleSyncCodeToVisual()}
-                  >
-                    Apply Code → Preview
+                    {previewLoading ? "Refreshing..." : "Refresh Preview"}
                   </button>
                 </div>
+                <div className="studio-preview-frame-wrap">
+                  {previewUrl ? (
+                    <iframe
+                      title="Profile Studio Isolated Sandbox Preview"
+                      src={previewUrl}
+                      sandbox=""
+                      referrerPolicy="no-referrer"
+                      data-testid="studio-preview-iframe"
+                      className={`studio-sandbox-iframe studio-vp-${viewport}`}
+                    />
+                  ) : (
+                    <div className="retro-panel-body">Generating sandboxed preview...</div>
+                  )}
+                </div>
               </div>
-              <div className="retro-panel-body">
-                {codeTab === "css" ? (
-                  <CodeMirrorPane
-                    language="css"
-                    value={cssSource}
-                    onChange={(val) => {
-                      setCssSource(val);
-                      setDirty(true);
-                    }}
-                    ariaLabel="Profile Studio CSS Code Editor"
-                  />
-                ) : (
-                  <CodeMirrorPane
-                    language="html"
-                    value={htmlSource}
-                    onChange={(val) => {
-                      setHtmlSource(val);
-                      setDirty(true);
-                    }}
-                    ariaLabel="Profile Studio HTML Code Editor"
-                  />
-                )}
+            )}
+
+            {mode === "split" && (
+              <div
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize preview and code panes"
+                aria-valuemin={25}
+                aria-valuemax={75}
+                aria-valuenow={splitPercent}
+                tabIndex={0}
+                className="studio-split-divider"
+                data-testid="studio-split-divider"
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    setSplitPercent((p) => Math.max(25, p - 5));
+                  } else if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    setSplitPercent((p) => Math.min(75, p + 5));
+                  }
+                }}
+                onPointerDown={(e) => {
+                  const container = splitContainerRef.current;
+                  if (!container) return;
+                  e.preventDefault();
+                  const onMove = (ev: PointerEvent) => {
+                    const rect = container.getBoundingClientRect();
+                    if (rect.width <= 0) return;
+                    const pct = Math.round(((ev.clientX - rect.left) / rect.width) * 100);
+                    setSplitPercent(Math.min(75, Math.max(25, pct)));
+                  };
+                  const onUp = () => {
+                    window.removeEventListener("pointermove", onMove);
+                    window.removeEventListener("pointerup", onUp);
+                  };
+                  window.addEventListener("pointermove", onMove);
+                  window.addEventListener("pointerup", onUp);
+                }}
+              />
+            )}
+
+            {(mode === "code" || mode === "split") && (
+              <div className="retro-panel studio-code-panel">
+                <div className="retro-panel-header studio-panel-header-flex">
+                  <div className="studio-segmented">
+                    <button
+                      type="button"
+                      className={`retro-btn ${codeTab === "css" ? "retro-btn-primary" : ""}`}
+                      onClick={() => setCodeTab("css")}
+                    >
+                      CSS Editor
+                    </button>
+                    <button
+                      type="button"
+                      className={`retro-btn ${codeTab === "html" ? "retro-btn-primary" : ""}`}
+                      onClick={() => setCodeTab("html")}
+                    >
+                      HTML Editor
+                    </button>
+                  </div>
+                  <div className="studio-toolbar-group">
+                    <span className="studio-status-pill">
+                      Sync Tier {syncTier} &middot; Islands: {doc.advancedCodeIslands.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="retro-btn"
+                      onClick={() => void handleSyncVisualToCode()}
+                    >
+                      From Visual
+                    </button>
+                    <button
+                      type="button"
+                      className="retro-btn retro-btn-primary"
+                      onClick={() => void handleSyncCodeToVisual()}
+                    >
+                      Apply Code → Preview
+                    </button>
+                  </div>
+                </div>
+                <div className="retro-panel-body">
+                  {codeTab === "css" ? (
+                    <CodeMirrorPane
+                      language="css"
+                      value={cssSource}
+                      onChange={(val) => {
+                        setCssSource(val);
+                        setDirty(true);
+                      }}
+                      ariaLabel="Profile Studio CSS Code Editor"
+                    />
+                  ) : (
+                    <CodeMirrorPane
+                      language="html"
+                      value={htmlSource}
+                      onChange={(val) => {
+                        setHtmlSource(val);
+                        setDirty(true);
+                      }}
+                      ariaLabel="Profile Studio HTML Code Editor"
+                    />
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           {diagnostics.length > 0 && (
             <div className="retro-panel" data-testid="studio-diagnostics">
@@ -1277,14 +1572,82 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
                   </label>
                 </div>
 
+                {/* P4-REV-07: Section-specific typography override */}
+                <label className="studio-field" style={{ marginTop: "8px" }}>
+                  <span>Section Font Override</span>
+                  <select
+                    className="retro-input"
+                    aria-label="Section Font Override"
+                    value={activeSection.style?.fontFamily ?? ""}
+                    onChange={(e) =>
+                      commitDocChange((n) => {
+                        const s = n.sections.find((x) => x.id === activeSection.id);
+                        if (s) {
+                          s.style = s.style ?? {};
+                          s.style.fontFamily = e.target.value
+                            ? (e.target.value as CuratedStudioFontId)
+                            : undefined;
+                        }
+                        return n;
+                      })
+                    }
+                  >
+                    <option value="">Inherit Theme Body Font</option>
+                    {CURATED_STUDIO_FONTS.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="studio-field">
+                  <span>
+                    Section Font Size ({activeSection.style?.fontSizePx ?? doc.theme.baseFontSizePx}
+                    px)
+                  </span>
+                  <input
+                    type="range"
+                    min={11}
+                    max={24}
+                    aria-label="Section Font Size"
+                    value={activeSection.style?.fontSizePx ?? doc.theme.baseFontSizePx}
+                    onChange={(e) =>
+                      commitDocChange((n) => {
+                        const s = n.sections.find((x) => x.id === activeSection.id);
+                        if (s) {
+                          s.style = s.style ?? {};
+                          s.style.fontSizePx = Number(e.target.value);
+                        }
+                        return n;
+                      })
+                    }
+                  />
+                </label>
+
                 <div className="studio-subhead" style={{ marginTop: "10px" }}>
                   Blocks ({activeSection.blocks.length})
                 </div>
                 <div className="studio-blocks-editor">
                   {activeSection.blocks.map((blk) => (
-                    <div key={blk.id} className="studio-block-card">
+                    <div
+                      key={blk.id}
+                      draggable
+                      onDragStart={() => setDragBlockId(blk.id)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => {
+                        if (dragBlockId) reorderBlocks(activeSection.id, dragBlockId, blk.id);
+                        setDragBlockId(null);
+                      }}
+                      onDragEnd={() => setDragBlockId(null)}
+                      className={`studio-block-card ${dragBlockId === blk.id ? "studio-dragging" : ""}`}
+                    >
                       <div className="studio-block-card-head">
-                        <strong>{blk.type}</strong>
+                        <span>
+                          <span className="studio-drag-handle" aria-hidden="true">
+                            ::{" "}
+                          </span>
+                          <strong>{blk.type}</strong>
+                        </span>
                         <button
                           type="button"
                           className="retro-btn"

@@ -6,7 +6,7 @@
  */
 
 export const STUDIO_SCHEMA_VERSION = 1 as const;
-export const CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v1" as const;
+export const CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v2" as const;
 
 export const STUDIO_BUDGETS = {
   maxHtmlBytes: 65_536, // 64 KiB
@@ -217,6 +217,8 @@ export interface StudioSection {
     borderWidthPx?: number; // 0..6
     borderRadiusPx?: number; // 0..16
     paddingPx?: number; // 4..32
+    fontFamily?: CuratedStudioFontId;
+    fontSizePx?: number; // 11..20
   };
   blocks: StudioBlock[];
   subsections: StudioSubsection[];
@@ -239,6 +241,7 @@ export interface ProfileLayoutTheme {
   pageBackgroundGradient: string | null;
   pageBackgroundRepeat: "repeat" | "no-repeat" | "repeat-x" | "repeat-y";
   pageBackgroundSize: "auto" | "cover" | "contain";
+  pageBackgroundPatternScalePx?: number; // 16..128
   surfaceColor: string;
   surfaceAltColor: string;
   textColor: string;

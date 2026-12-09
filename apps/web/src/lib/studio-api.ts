@@ -64,6 +64,7 @@ export interface StudioAssetItem {
   attributionText: string;
   entitlementTier: string;
   isFavorited: boolean;
+  lastUsedAt?: string | null;
 }
 
 export interface StudioMediaItem {
@@ -251,15 +252,28 @@ export function fetchStudioAssets(params: {
   aesthetic?: string;
   q?: string;
   favoritesOnly?: boolean;
+  recentOnly?: boolean;
 }) {
   const qs = new URLSearchParams();
   if (params.assetType) qs.set("assetType", params.assetType);
   if (params.aesthetic) qs.set("aesthetic", params.aesthetic);
   if (params.q) qs.set("q", params.q);
   if (params.favoritesOnly) qs.set("favoritesOnly", "true");
+  if (params.recentOnly) qs.set("recentOnly", "true");
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
   return publicApiRequest<{ items: StudioAssetItem[]; total: number }>(
     `/profile/studio/assets${suffix}`,
+  );
+}
+
+export function recordStudioAssetUse(csrfToken: string, assetId: string) {
+  return publicApiRequest<{ assetId: string; lastUsedAt: string }>(
+    `/profile/studio/assets/${encodeURIComponent(assetId)}/use`,
+    {
+      method: "POST",
+      csrfToken,
+      body: {},
+    },
   );
 }
 

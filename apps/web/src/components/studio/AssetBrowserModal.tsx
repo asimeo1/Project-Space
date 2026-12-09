@@ -6,6 +6,7 @@ import {
   fetchStudioAssets,
   fetchStudioMedia,
   initiateStudioMediaUpload,
+  recordStudioAssetUse,
   toggleStudioAssetFavorite,
   type StudioAssetItem,
   type StudioMediaItem,
@@ -22,6 +23,7 @@ export interface AssetBrowserModalProps {
 
 const ASSET_TABS = [
   { id: "", label: "All Starter" },
+  { id: "recent", label: "Recently Used" },
   { id: "pattern", label: "Patterns" },
   { id: "pixel_background", label: "Scenes" },
   { id: "palette", label: "Palettes" },
@@ -62,10 +64,11 @@ export function AssetBrowserModal({
       if (res.ok) setMediaItems(res.data.items);
     } else {
       const res = await fetchStudioAssets({
-        assetType: tab || undefined,
+        assetType: tab && tab !== "recent" ? tab : undefined,
         aesthetic: aesthetic || undefined,
         q: search || undefined,
         favoritesOnly,
+        recentOnly: tab === "recent",
       });
       if (res.ok) setAssets(res.data.items);
     }
@@ -298,6 +301,7 @@ export function AssetBrowserModal({
                               type="button"
                               className="retro-btn retro-btn-primary"
                               onClick={() => {
+                                void recordStudioAssetUse(csrfToken, asset.id);
                                 onSelectAsset(asset);
                                 onClose();
                               }}

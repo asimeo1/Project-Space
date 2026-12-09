@@ -19,6 +19,7 @@ export interface StudioAssetListQuery {
   dominantColor?: string;
   q?: string;
   favoritesOnly?: boolean;
+  recentOnly?: boolean;
   sort?: "featured" | "name" | "recent";
   limit?: number;
   offset?: number;
@@ -41,6 +42,7 @@ export interface StudioAssetView {
   attributionText: string;
   entitlementTier: string;
   isFavorited: boolean;
+  lastUsedAt: string | null;
 }
 
 /**
@@ -77,16 +79,21 @@ export class StudioAssetsService {
     const limit = Math.min(Math.max(1, Number(query.limit ?? 100)), 120);
     const offset = Math.max(0, Number(query.offset ?? 0));
 
-    const favRows = await this.dbHandle.db
-      .select({ assetId: userFavoriteAssets.assetId })
+    const userMetaRows = await this.dbHandle.db
+      .select({
+        assetId: userFavoriteAssets.assetId,
+        isFavorite: userFavoriteAssets.isFavorite,
+        lastUsedAt: userFavoriteAssets.lastUsedAt,
+      })
       .from(userFavoriteAssets)
-      .where(
-        and(
-          eq(userFavoriteAssets.userId, actorSession.userId),
-          eq(userFavoriteAssets.isFavorite, true),
-        ),
-      );
-    const favSet = new Set(favRows.map((r) => r.assetId));
+      .where(eq(userFavoriteAssets.userId, actorSession.userId));
+
+    const favSet = new Set<string>();
+    const usedMap = new Map<string, Date>();
+    for (const r of userMetaRows) {
+      if (r.isFavorite) favSet.add(r.assetId);
+      if (r.lastUsedAt) usedMap.set(r.assetId, r.lastUsedAt);
+    }
 
     const rows = await this.dbHandle.db
       .select()
@@ -106,7 +113,7 @@ export class StudioAssetsService {
       );
 
     const search = query.q?.trim().toLowerCase() ?? "";
-    const filtered = rows.filter((row) => {
+    let filtered = rows.filter((row) => {
       if (query.assetType && row.assetType !== query.assetType) return false;
       if (query.category && row.category !== query.category) return false;
       if (query.aesthetic && row.aesthetic !== query.aesthetic) return false;
@@ -117,6 +124,7 @@ export class StudioAssetsService {
         return false;
       }
       if (query.favoritesOnly && !favSet.has(row.id)) return false;
+      if (query.recentOnly && !usedMap.has(row.id)) return false;
       if (search) {
         const tagList = Array.isArray(row.tags) ? (row.tags as string[]) : [];
         const hay =
@@ -125,6 +133,14 @@ export class StudioAssetsService {
       }
       return true;
     });
+
+    if (query.recentOnly) {
+      filtered = [...filtered].sort((a, b) => {
+        const aTime = usedMap.get(a.id)?.getTime() ?? 0;
+        const bTime = usedMap.get(b.id)?.getTime() ?? 0;
+        return bTime - aTime;
+      });
+    }
 
     const page = filtered.slice(offset, offset + limit).map((row) => ({
       id: row.id,
@@ -143,6 +159,7 @@ export class StudioAssetsService {
       attributionText: row.attributionText,
       entitlementTier: row.entitlementTier,
       isFavorited: favSet.has(row.id),
+      lastUsedAt: usedMap.get(row.id)?.toISOString() ?? null,
     }));
 
     return { items: page, total: filtered.length };
@@ -182,7 +199,8 @@ export class StudioAssetsService {
         });
     } else {
       await this.dbHandle.db
-        .delete(userFavoriteAssets)
+        .update(userFavoriteAssets)
+        .set({ isFavorite: false, updatedAt: new Date() })
         .where(
           and(
             eq(userFavoriteAssets.userId, actorSession.userId),
@@ -192,6 +210,44 @@ export class StudioAssetsService {
     }
 
     return { assetId, isFavorited: favorited };
+  }
+
+  /** P4-REV-07: Track recently used assets per user without altering favorite state. */
+  async recordAssetUse(
+    actorSession: ValidatedSessionContext,
+    assetId: string,
+    now: Date = new Date(),
+  ): Promise<{ assetId: string; lastUsedAt: string }> {
+    await this.ensureStarterAssetsSeeded();
+    const [asset] = await this.dbHandle.db
+      .select({ id: profileLayoutAssets.id })
+      .from(profileLayoutAssets)
+      .where(eq(profileLayoutAssets.id, assetId))
+      .limit(1);
+
+    if (!asset) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "ASSET_NOT_FOUND",
+        message: "Starter asset not found.",
+      });
+    }
+
+    await this.dbHandle.db
+      .insert(userFavoriteAssets)
+      .values({
+        userId: actorSession.userId,
+        assetId,
+        isFavorite: false,
+        lastUsedAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [userFavoriteAssets.userId, userFavoriteAssets.assetId],
+        set: { lastUsedAt: now, updatedAt: now },
+      });
+
+    return { assetId, lastUsedAt: now.toISOString() };
   }
 
   async loadAssetSpecsBySlugs(slugs: string[]): Promise<Record<string, ResolvedAssetSpec>> {
@@ -228,11 +284,11 @@ export class StudioAssetsService {
   }
 
   /**
-   * Central Studio Asset Entitlement & Approved-Media Resolver.
+   * Central Studio Asset Entitlement & Approved-Media Resolver (P4-REV-01).
    * - Verifies every referenced `assetSlug` is active, approved, and free/entitled.
-   * - Verifies every referenced `mediaId` is owned by `ownerUserId`, has `upload_state = 'approved_promoted'`,
+   * - Verifies every referenced `mediaId` is owned by `ownerUserId`, has `upload_state = 'approved'`,
    *   and linked `moderation_items.lifecycle_state = 'approved'`.
-   * - Returns resolved first-party `/v1/media/<id>?variant=display` URLs for sandbox embedding.
+   * - Returns resolved first-party `/v1/media/<id>/file?variant=display` URLs for sandbox embedding.
    */
   async resolveAndVerifyEntitlements(params: {
     ownerUserId: string;
@@ -273,10 +329,10 @@ export class StudioAssetsService {
         const approved =
           row &&
           row.ownerUserId === params.ownerUserId &&
-          row.uploadState === "approved_promoted" &&
+          row.uploadState === "approved" &&
           row.lifecycleState === "approved";
         if (approved) {
-          const url = `/v1/media/${id}?variant=display`;
+          const url = `/v1/media/${id}/file?variant=display`;
           resolvedMediaUrls[id] = url;
           resolvedMediaUrls[`ps-media://${id}`] = url;
         } else {
@@ -351,14 +407,14 @@ export class StudioAssetsService {
        FROM app.media_objects m
        LEFT JOIN app.moderation_items mi ON mi.id = m.moderation_item_id
        WHERE m.owner_user_id = $1::uuid
-         AND m.upload_state IN ('uploaded_quarantined', 'sanitized_pending_moderation', 'approved_promoted')
+         AND m.upload_state IN ('uploaded_quarantine', 'approved')
        ORDER BY m.created_at DESC
        LIMIT 30`,
       [actorSession.userId],
     );
 
     return res.rows.map((r) => {
-      const isApproved = r.upload_state === "approved_promoted" && r.lifecycle_state === "approved";
+      const isApproved = r.upload_state === "approved" && r.lifecycle_state === "approved";
       return {
         mediaId: r.id,
         mimeType: r.detected_mime ?? r.declared_mime,
@@ -366,8 +422,8 @@ export class StudioAssetsService {
         height: r.original_height,
         uploadState: r.upload_state,
         moderationState: r.lifecycle_state ?? "pending_automated_assessment",
-        approvedUrl: isApproved ? `/v1/media/${r.id}?variant=display` : null,
-        thumbUrl: isApproved ? `/v1/media/${r.id}?variant=thumb` : null,
+        approvedUrl: isApproved ? `/v1/media/${r.id}/file?variant=display` : null,
+        thumbUrl: isApproved ? `/v1/media/${r.id}/file?variant=thumbnail` : null,
         createdAt: r.created_at,
       };
     });

@@ -77,6 +77,8 @@ export const studioSectionSchema = z.object({
       borderWidthPx: z.number().int().min(0).max(6).optional(),
       borderRadiusPx: z.number().int().min(0).max(16).optional(),
       paddingPx: z.number().int().min(4).max(32).optional(),
+      fontFamily: z.enum(FONT_IDS).optional(),
+      fontSizePx: z.number().int().min(11).max(20).optional(),
     })
     .optional(),
   blocks: z.array(studioBlockSchema).max(32).default([]),
@@ -113,6 +115,7 @@ export const profileLayoutThemeSchema = z.object({
   pageBackgroundGradient: z.string().max(512).nullable().default(null),
   pageBackgroundRepeat: z.enum(["repeat", "no-repeat", "repeat-x", "repeat-y"]).default("repeat"),
   pageBackgroundSize: z.enum(["auto", "cover", "contain"]).default("auto"),
+  pageBackgroundPatternScalePx: z.number().int().min(16).max(128).optional(),
   surfaceColor: z.string().regex(SAFE_HEX_COLOR_RE).default("#ffffff"),
   surfaceAltColor: z.string().regex(SAFE_HEX_COLOR_RE).default("#f4f6f9"),
   textColor: z.string().regex(SAFE_HEX_COLOR_RE).default("#1a1a1a"),

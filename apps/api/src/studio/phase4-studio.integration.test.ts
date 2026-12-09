@@ -251,15 +251,37 @@ describe("Phase 4 Profile Studio API integration", () => {
     );
     expect(unsignedBundle.status).toBe(401);
 
-    // Properly HMAC-signed request returns pre-sanitized bundle
+    // Properly HMAC-signed request (canonical v1 format) returns pre-sanitized bundle
     const ts = String(Math.floor(Date.now() / 1000));
-    const sig = createHmac("sha256", SANDBOX_SECRET).update(`${ts}:${tokenHash}`).digest("hex");
+    const sig = createHmac("sha256", SANDBOX_SECRET)
+      .update(`v1:v1:${ts}:GET:${tokenHash}`)
+      .digest("hex");
     const signedBundle = await request(app.getHttpServer())
       .get(`/v1/internal/sandbox/bundles/${tokenHash}`)
+      .set("X-Sandbox-Key-Id", "v1")
       .set("X-Sandbox-Timestamp", ts)
       .set("X-Sandbox-Signature", sig);
     expect(signedBundle.status).toBe(200);
     expect(signedBundle.body.sanitizedCss).toContain("#121a26");
+
+    // P4-REV-07: Track recently used asset & query recentOnly=true
+    const recentListRes = await request(app.getHttpServer())
+      .get("/v1/profile/studio/assets")
+      .set("Cookie", alice.cookie);
+    expect(recentListRes.status).toBe(200);
+    const firstAssetId = recentListRes.body.items[0].id as string;
+    const useRes = await request(app.getHttpServer())
+      .post(`/v1/profile/studio/assets/${firstAssetId}/use`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("X-CSRF-Token", alice.csrfToken)
+      .send({});
+    expect(useRes.status).toBe(200);
+    const recentRes = await request(app.getHttpServer())
+      .get("/v1/profile/studio/assets?recentOnly=true")
+      .set("Cookie", alice.cookie);
+    expect(recentRes.status).toBe(200);
+    expect(recentRes.body.items[0].id).toBe(firstAssetId);
   });
 
   it("enforces moderation on publish, visibility/blocking on /v1/users/:username/layout, import/export, restore, and non-destructive reset-to-default", async () => {
@@ -304,13 +326,34 @@ describe("Phase 4 Profile Studio API integration", () => {
     expect(bobView1.body.hasCustomLayout).toBe(true);
     expect(bobView1.body.sandboxRenderUrl).toContain("/render/");
 
-    // Alice blocks Bob -> Bob gets uniform 404 PROFILE_NOT_FOUND on layout too!
+    // Capture Bob's minted render token BEFORE Alice blocks him (P4-REV-03)
+    const bobToken = (bobView1.body.sandboxRenderUrl as string).split("/render/")[1]!;
+    const bobTokenHash = createHash("sha256").update(bobToken, "utf8").digest("hex");
+    const tsBeforeBlock = String(Math.floor(Date.now() / 1000));
+    const sigBeforeBlock = createHmac("sha256", SANDBOX_SECRET)
+      .update(`v1:v1:${tsBeforeBlock}:GET:${bobTokenHash}`)
+      .digest("hex");
+    const bobBundleOk = await request(app.getHttpServer())
+      .get(`/v1/internal/sandbox/bundles/${bobTokenHash}`)
+      .set("X-Sandbox-Key-Id", "v1")
+      .set("X-Sandbox-Timestamp", tsBeforeBlock)
+      .set("X-Sandbox-Signature", sigBeforeBlock);
+    expect(bobBundleOk.status).toBe(200);
+
+    // Alice blocks Bob -> Bob gets uniform 404 PROFILE_NOT_FOUND AND already-minted token returns 410 GONE!
     const blkRes = await request(app.getHttpServer())
       .post(`/v1/blocks/${bob.userId}`)
       .set("Origin", ORIGIN)
       .set("Cookie", alice.cookie)
       .set("X-CSRF-Token", alice.csrfToken);
     expect(blkRes.status).toBe(201);
+
+    const bobBundleAfterBlock = await request(app.getHttpServer())
+      .get(`/v1/internal/sandbox/bundles/${bobTokenHash}`)
+      .set("X-Sandbox-Key-Id", "v1")
+      .set("X-Sandbox-Timestamp", tsBeforeBlock)
+      .set("X-Sandbox-Signature", sigBeforeBlock);
+    expect(bobBundleAfterBlock.status).toBe(410);
 
     const bobBlockedView = await request(app.getHttpServer())
       .get(`/v1/users/${alice.username}/layout`)
