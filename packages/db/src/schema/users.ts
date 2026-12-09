@@ -41,14 +41,31 @@ export const users = pgTable(
       "users_account_status_chk",
       sql`${t.accountStatus} in ('pending_verification','active','restricted','suspended','terminated','deleted')`,
     ),
+    check(
+      "users_username_norm_chk",
+      sql`length(btrim(${t.username})) >= 1 and ${t.usernameNormalized} = lower(btrim(${t.usernameNormalized})) and length(${t.usernameNormalized}) >= 1`,
+    ),
+    check(
+      "users_lifecycle_timestamps_chk",
+      sql`(${t.deletedAt} is null or ${t.deletedAt} >= ${t.createdAt}) and (${t.restoredAt} is null or (${t.deletedAt} is not null and ${t.restoredAt} >= ${t.deletedAt})) and (${t.accountStatus} <> 'deleted' or ${t.deletedAt} is not null) and (${t.scheduledPurgeAt} is null or (${t.deletedAt} is not null and ${t.scheduledPurgeAt} >= ${t.deletedAt}))`,
+    ),
   ],
 );
 
-export const reservedUsernames = pgTable("reserved_usernames", {
-  usernameNormalized: text("username_normalized").primaryKey(),
-  reason: text("reason").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const reservedUsernames = pgTable(
+  "reserved_usernames",
+  {
+    usernameNormalized: text("username_normalized").primaryKey(),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      "reserved_usernames_norm_chk",
+      sql`${t.usernameNormalized} = lower(btrim(${t.usernameNormalized})) and length(${t.usernameNormalized}) >= 1`,
+    ),
+  ],
+);
 
 export const userEmails = pgTable(
   "user_emails",
@@ -67,6 +84,17 @@ export const userEmails = pgTable(
   },
   (t) => [
     uniqueIndex("user_emails_email_normalized_uidx").on(t.emailNormalized),
+    uniqueIndex("user_emails_one_primary_per_user_uidx")
+      .on(t.userId)
+      .where(sql`${t.isPrimary} = true`),
     index("user_emails_user_id_idx").on(t.userId),
+    check(
+      "user_emails_norm_chk",
+      sql`length(btrim(${t.email})) >= 3 and ${t.emailNormalized} = lower(btrim(${t.emailNormalized})) and position('@' in ${t.emailNormalized}) > 1`,
+    ),
+    check(
+      "user_emails_verified_at_chk",
+      sql`${t.verifiedAt} is null or ${t.verifiedAt} >= ${t.createdAt}`,
+    ),
   ],
 );

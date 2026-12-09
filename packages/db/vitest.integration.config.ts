@@ -5,9 +5,7 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.integration.test.ts"],
     fileParallelism: false,
-    poolOptions: {
-      threads: { singleThread: true },
-    },
+    maxWorkers: 1,
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

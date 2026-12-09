@@ -1,12 +1,20 @@
-import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { check } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
 /**
  * MFA foundations. Secrets are ciphertext + key version only.
  * Do not enable MFA auth until Phase 1C/1D with real KMS-backed encryption.
- * Do not store readable recovery codes — hashes only.
+ * Do not store readable recovery codes — canonical SHA-256 hex hashes only.
  */
 export const mfaFactors = pgTable(
   "mfa_factors",
@@ -28,6 +36,14 @@ export const mfaFactors = pgTable(
   (t) => [
     index("mfa_factors_user_id_idx").on(t.userId),
     check("mfa_factors_method_chk", sql`${t.method} in ('totp','webauthn')`),
+    check(
+      "mfa_factors_secret_key_pair_chk",
+      sql`(${t.secretEncrypted} is null) = (${t.keyVersion} is null)`,
+    ),
+    check(
+      "mfa_factors_timestamps_chk",
+      sql`(${t.verifiedAt} is null or ${t.verifiedAt} >= ${t.createdAt}) and (${t.revokedAt} is null or ${t.revokedAt} >= ${t.createdAt})`,
+    ),
   ],
 );
 
@@ -45,5 +61,10 @@ export const mfaRecoveryCodes = pgTable(
   (t) => [
     uniqueIndex("mfa_recovery_codes_code_hash_uidx").on(t.codeHash),
     index("mfa_recovery_codes_user_id_idx").on(t.userId),
+    check("mfa_recovery_codes_hash_sha256_chk", sql`${t.codeHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "mfa_recovery_codes_used_at_chk",
+      sql`${t.usedAt} is null or ${t.usedAt} >= ${t.createdAt}`,
+    ),
   ],
 );

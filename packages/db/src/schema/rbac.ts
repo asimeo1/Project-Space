@@ -1,6 +1,5 @@
-import { index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { check } from "drizzle-orm/pg-core";
 import { users } from "./users.js";
 
 export const permissions = pgTable("permissions", {
@@ -99,6 +98,10 @@ export const staffInvites = pgTable(
     tokenHash: text("token_hash").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedByUserId: uuid("revoked_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     invitedByUserId: uuid("invited_by_user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -107,5 +110,14 @@ export const staffInvites = pgTable(
   (t) => [
     uniqueIndex("staff_invites_token_hash_uidx").on(t.tokenHash),
     index("staff_invites_email_idx").on(t.emailNormalized),
+    check("staff_invites_token_hash_sha256_chk", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      "staff_invites_email_norm_chk",
+      sql`${t.emailNormalized} = lower(btrim(${t.emailNormalized})) and position('@' in ${t.emailNormalized}) > 1`,
+    ),
+    check(
+      "staff_invites_lifecycle_chk",
+      sql`${t.expiresAt} > ${t.createdAt} and (${t.acceptedAt} is null or ${t.acceptedAt} >= ${t.createdAt}) and (${t.revokedAt} is null or ${t.revokedAt} >= ${t.createdAt}) and not (${t.acceptedAt} is not null and ${t.revokedAt} is not null)`,
+    ),
   ],
 );

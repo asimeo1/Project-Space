@@ -1,5 +1,8 @@
 import { eq } from "drizzle-orm";
+import { pathToFileURL } from "node:url";
 import { createDb } from "../client.js";
+import { assertSeedTargetDatabaseUrl, verifyConnectedDatabaseIdentity } from "../db-guard.js";
+import { evaluateAgeState } from "../age.js";
 import { normalizeEmail, normalizeUsername } from "../identity.js";
 import { permissions, roles, rolePermissions, userRoles } from "../schema/rbac.js";
 import { credentials } from "../schema/credentials.js";
@@ -8,9 +11,14 @@ import { privacySettings } from "../schema/privacy.js";
 import { userAgeState } from "../schema/age.js";
 import { withTransaction } from "../tx.js";
 
-/** Synthetic Argon2id-shaped placeholder — NOT a real password hash for auth (Phase 1C). */
-const SYNTHETIC_PASSWORD_HASH =
-  "$argon2id$v=19$m=65536,t=3,p=1$c3lbnRoZXRpY19zYWx0$c3lbnRoZXRpY19oYXNoX3ZhbHVlX29ubHk";
+/**
+ * Non-authenticable synthetic fixture marker (P1B-05).
+ * Rejected by Argon2id verification — can NEVER become a usable login credential.
+ */
+export const SYNTHETIC_DISABLED_CREDENTIAL = {
+  passwordAlgo: "synthetic_disabled" as const,
+  passwordHash: "!disabled:synthetic_dev_fixture_not_for_auth",
+};
 
 const PERMISSION_SEEDS: Array<{ key: string; description: string }> = [
   { key: "users.lookup.basic", description: "Username/id/status lookup" },
@@ -53,21 +61,37 @@ const RESERVED = [
 ];
 
 /**
- * Idempotent development seed. Synthetic identities only.
- * Does NOT create a production Owner. Never run against production.
+ * Fail-closed, idempotent development seed (P1B-05).
+ *
+ * Safeguards:
+ * - Requires APP_ENV === "local" (retrosocial_dev) or APP_ENV === "test" (disposable retrosocial_test*).
+ * - Rejects missing, unknown, staging, or production environments.
+ * - Verifies parsed DB target AND live PostgreSQL connected database/role identity.
+ * - Never creates a production Owner or usable authentication credentials.
+ * - Never mutates permissions on pre-existing roles or modifies real user accounts.
  */
-export async function seedDevelopment(connectionString: string): Promise<void> {
-  if (process.env.APP_ENV === "production") {
-    throw new Error("Refusing to seed development data when APP_ENV=production");
-  }
+export async function seedDevelopment(
+  connectionString: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const { target, allowedRolePattern } = assertSeedTargetDatabaseUrl(connectionString, env);
 
-  const { db, close } = createDb({
-    connectionString,
+  const { db, pool, close } = createDb({
+    connectionString: connectionString!,
     applicationName: "retro-social-seed",
     max: 2,
   });
 
   try {
+    await verifyConnectedDatabaseIdentity(pool, target.database, allowedRolePattern);
+
+    const now = new Date();
+    const seededAgeState = evaluateAgeState({
+      dateOfBirth: "1990-01-15",
+      asOfDate: now,
+      ageAssuranceStatus: "self_declared",
+    });
+
     await withTransaction(db, async (tx) => {
       for (const p of PERMISSION_SEEDS) {
         await tx.insert(permissions).values(p).onConflictDoNothing();
@@ -75,14 +99,15 @@ export async function seedDevelopment(connectionString: string): Promise<void> {
 
       for (const r of ROLE_SEEDS) {
         const existing = await tx.select().from(roles).where(eq(roles.key, r.key)).limit(1);
-        let roleId = existing[0]?.id;
-        if (!roleId) {
-          const inserted = await tx
-            .insert(roles)
-            .values({ key: r.key, name: r.name, description: `${r.name} bundle` })
-            .returning({ id: roles.id });
-          roleId = inserted[0]!.id;
+        // Never modify permissions of an existing role configuration.
+        if (existing[0]) {
+          continue;
         }
+        const inserted = await tx
+          .insert(roles)
+          .values({ key: r.key, name: r.name, description: `${r.name} bundle` })
+          .returning({ id: roles.id });
+        const roleId = inserted[0]!.id;
         for (const key of r.permissions) {
           await tx
             .insert(rolePermissions)
@@ -109,8 +134,7 @@ export async function seedDevelopment(connectionString: string): Promise<void> {
         .where(eq(users.usernameNormalized, usernameNormalized))
         .limit(1);
 
-      let userId = existingUser[0]?.id;
-      if (!userId) {
+      if (!existingUser[0]) {
         const inserted = await tx
           .insert(users)
           .values({
@@ -118,41 +142,47 @@ export async function seedDevelopment(connectionString: string): Promise<void> {
             usernameNormalized,
             displayName: "Dev User One",
             accountStatus: "active",
-            emailVerifiedAt: new Date(),
+            emailVerifiedAt: now,
+            createdAt: now,
+            updatedAt: now,
           })
           .returning({ id: users.id });
-        userId = inserted[0]!.id;
+        const userId = inserted[0]!.id;
 
         await tx.insert(userEmails).values({
           userId,
           email: "dev.user.one@example.test",
           emailNormalized: normalizeEmail("dev.user.one@example.test"),
           isPrimary: true,
-          verifiedAt: new Date(),
+          verifiedAt: now,
+          createdAt: now,
+          updatedAt: now,
         });
 
         await tx.insert(credentials).values({
           userId,
-          passwordHash: SYNTHETIC_PASSWORD_HASH,
-          passwordAlgo: "argon2id",
+          passwordHash: SYNTHETIC_DISABLED_CREDENTIAL.passwordHash,
+          passwordAlgo: SYNTHETIC_DISABLED_CREDENTIAL.passwordAlgo,
         });
 
         await tx.insert(userAgeState).values({
           userId,
-          dateOfBirth: "1990-01-15",
-          ageEligibility: "eligible_16_plus",
-          ageBand: "adult",
-          ageAssuranceStatus: "self_declared",
-          ageRestrictions: {},
-          reconciledAt: new Date(),
+          dateOfBirth: seededAgeState.dateOfBirth,
+          ageEligibility: seededAgeState.ageEligibility,
+          ageBand: seededAgeState.ageBand,
+          ageAssuranceStatus: seededAgeState.ageAssuranceStatus,
+          ageAssuranceConfidence: seededAgeState.ageAssuranceConfidence,
+          ageRestrictions: seededAgeState.ageRestrictions,
+          manualAgeLock: seededAgeState.manualAgeLock,
+          reconciledAt: now,
         });
 
         await tx.insert(privacySettings).values({
           userId,
-          searchEngineIndexingAllowed: true,
+          searchEngineIndexingAllowed: false,
           showcaseEligible: false,
           socialHandlesPublic: false,
-          allowUnsolicitedMessages: true,
+          allowUnsolicitedMessages: false,
         });
 
         const userRole = await tx.select().from(roles).where(eq(roles.key, "user")).limit(1);
@@ -170,15 +200,24 @@ export async function seedDevelopment(connectionString: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is required");
-  await seedDevelopment(url);
-  console.log("Development seed complete (synthetic only)");
+  const appEnv = process.env.APP_ENV?.trim();
+  const url =
+    appEnv === "test"
+      ? process.env.TEST_DATABASE_URL
+      : appEnv === "local"
+        ? (process.env.SEED_DATABASE_URL ?? process.env.DATABASE_URL)
+        : undefined;
+
+  await seedDevelopment(url, process.env);
+  console.log("Development seed complete (synthetic disabled fixtures only)");
 }
 
-if (process.env.RUN_DB_SEED === "1") {
+const isCliEntry =
+  typeof process.argv[1] === "string" && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isCliEntry && process.env.RUN_DB_SEED === "1") {
   main().catch((err) => {
-    console.error(err);
+    console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   });
 }

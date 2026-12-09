@@ -1,44 +1,88 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { and, eq, isNull } from "drizzle-orm";
-import { createMigratedTestDb, truncateAllAppTables } from "./test-utils.js";
+import {
+  createMigratedTestDb,
+  requireDisposableTestDatabaseUrl,
+  truncateAllAppTables,
+} from "./test-utils.js";
 import type { DbHandle } from "./client.js";
 import { checkDatabaseHealth } from "./health.js";
 import { normalizeEmail, normalizeUsername } from "./identity.js";
+import { hashTokenSha256 } from "./crypto-format.js";
 import { consumeAccountToken } from "./tokens.js";
+import { evaluateAgeState } from "./age.js";
+import { enqueueOutboxEvent, recordAuditLog, recordSecurityEvent } from "./events.js";
 import { withTransaction } from "./tx.js";
 import { applyMigrations } from "./migrate.js";
 import { users, userEmails, reservedUsernames } from "./schema/users.js";
 import { credentials } from "./schema/credentials.js";
 import { sessions } from "./schema/sessions.js";
 import { accountTokens } from "./schema/tokens.js";
-import { permissions, roles, userRoles } from "./schema/rbac.js";
-import { userAgeState } from "./schema/age.js";
+import { mfaFactors, mfaRecoveryCodes } from "./schema/mfa.js";
+import { permissions, rolePermissions, roles, staffInvites, userRoles } from "./schema/rbac.js";
+import { ageAssuranceRecords, userAgeState } from "./schema/age.js";
 import { outboxEvents } from "./schema/outbox.js";
 import { auditLogs } from "./schema/audit.js";
-import { seedDevelopment } from "./seed/dev.js";
+import { seedDevelopment, SYNTHETIC_DISABLED_CREDENTIAL } from "./seed/dev.js";
 
-function requireTestDatabaseUrl(): string {
-  const url = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-  if (!url) {
-    throw new Error("TEST_DATABASE_URL or DATABASE_URL required for integration tests");
-  }
-  if (!/(_test|retrosocial_test)\b/i.test(url) && process.env.ALLOW_DESTRUCTIVE_DB_RESET !== "1") {
-    throw new Error("Refusing integration tests against non-test DATABASE_URL");
-  }
-  return url;
+interface PgErrorInfo {
+  code?: string;
+  constraint?: string;
 }
 
-function tokenHash(raw: string): string {
-  return createHash("sha256").update(raw).digest("hex");
+function getPgError(err: unknown): PgErrorInfo {
+  if (typeof err === "object" && err !== null) {
+    const rec = err as {
+      code?: unknown;
+      constraint?: unknown;
+      cause?: { code?: unknown; constraint?: unknown };
+    };
+    return {
+      code:
+        typeof rec.code === "string"
+          ? rec.code
+          : typeof rec.cause?.code === "string"
+            ? rec.cause.code
+            : undefined,
+      constraint:
+        typeof rec.constraint === "string"
+          ? rec.constraint
+          : typeof rec.cause?.constraint === "string"
+            ? rec.cause.constraint
+            : undefined,
+    };
+  }
+  return {};
 }
 
-describe("Phase 1B database foundation", () => {
+async function expectPgError(
+  promise: Promise<unknown>,
+  expectedCode: string,
+  expectedConstraint?: string,
+): Promise<void> {
+  try {
+    await promise;
+    expect.unreachable(
+      `Expected PostgreSQL error ${expectedCode} (${expectedConstraint ?? "any"})`,
+    );
+  } catch (err) {
+    const info = getPgError(err);
+    expect(info.code, `Expected SQLSTATE ${expectedCode}, got ${JSON.stringify(info)}`).toBe(
+      expectedCode,
+    );
+    if (expectedConstraint) {
+      expect(info.constraint).toBe(expectedConstraint);
+    }
+  }
+}
+
+describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, P1B-06, P1B-09, P1B-11)", () => {
   let handle: DbHandle;
   let url: string;
 
   beforeAll(async () => {
-    url = requireTestDatabaseUrl();
+    url = requireDisposableTestDatabaseUrl();
     handle = await createMigratedTestDb(url);
   });
 
@@ -50,21 +94,18 @@ describe("Phase 1B database foundation", () => {
     await truncateAllAppTables(handle);
   });
 
-  it("reports healthy connectivity", async () => {
-    const health = await checkDatabaseHealth(handle.pool);
-    expect(health).toEqual({ ok: true });
-  });
+  it("reports healthy connectivity and idempotent migration re-application with 26 tables", async () => {
+    expect(await checkDatabaseHealth(handle.pool)).toEqual({ ok: true });
+    await applyMigrations(url);
+    await applyMigrations(url);
 
-  it("is idempotent when migrations are re-applied", async () => {
-    await applyMigrations(url);
-    await applyMigrations(url);
-    const tables = await handle.pool.query(
-      `select count(*)::int as n from information_schema.tables where table_schema='public'`,
+    const tables = await handle.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBeGreaterThanOrEqual(20);
+    expect(tables.rows[0]?.n).toBe(26);
   });
 
-  it("enforces username and email uniqueness", async () => {
+  it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
     const [u] = await handle.db
       .insert(users)
       .values({
@@ -75,14 +116,54 @@ describe("Phase 1B database foundation", () => {
       })
       .returning();
 
-    await expect(
+    // Duplicate normalized username -> 23505 users_username_normalized_uidx
+    await expectPgError(
       handle.db.insert(users).values({
         username: "alice",
         usernameNormalized: normalizeUsername("alice"),
         displayName: "Other",
         accountStatus: "active",
       }),
-    ).rejects.toThrow();
+      "23505",
+      "users_username_normalized_uidx",
+    );
+
+    // Non-normalized username_normalized rejected -> 23514 users_username_norm_chk
+    await expectPgError(
+      handle.db.insert(users).values({
+        username: "Bob",
+        usernameNormalized: "UPPERCASE_BAD",
+        displayName: "Bob",
+        accountStatus: "active",
+      }),
+      "23514",
+      "users_username_norm_chk",
+    );
+
+    // Contradictory lifecycle: account_status = 'deleted' without deleted_at -> 23514
+    await expectPgError(
+      handle.db.insert(users).values({
+        username: "ghost",
+        usernameNormalized: "ghost",
+        displayName: "Ghost",
+        accountStatus: "deleted",
+        deletedAt: null,
+      }),
+      "23514",
+      "users_lifecycle_timestamps_chk",
+    );
+
+    // Invalid account status -> 23514 users_account_status_chk
+    await expectPgError(
+      handle.db.insert(users).values({
+        username: "bad_status",
+        usernameNormalized: "bad_status",
+        displayName: "Bad",
+        accountStatus: "totally_invalid",
+      }),
+      "23514",
+      "users_account_status_chk",
+    );
 
     await handle.db.insert(userEmails).values({
       userId: u!.id,
@@ -91,23 +172,42 @@ describe("Phase 1B database foundation", () => {
       isPrimary: true,
     });
 
-    await expect(
+    // Duplicate normalized email -> 23505 user_emails_email_normalized_uidx
+    await expectPgError(
       handle.db.insert(userEmails).values({
         userId: u!.id,
         email: "a@example.test",
         emailNormalized: normalizeEmail("a@example.test"),
         isPrimary: false,
       }),
-    ).rejects.toThrow();
+      "23505",
+      "user_emails_email_normalized_uidx",
+    );
+
+    // Second primary email for same user -> 23505 user_emails_one_primary_per_user_uidx
+    await expectPgError(
+      handle.db.insert(userEmails).values({
+        userId: u!.id,
+        email: "second@example.test",
+        emailNormalized: "second@example.test",
+        isPrimary: true,
+      }),
+      "23505",
+      "user_emails_one_primary_per_user_uidx",
+    );
   });
 
-  it("stores credentials separately and rejects missing user FK", async () => {
-    await expect(
+  it("enforces credential FK, non-negative counters, algorithm allowlist, and structural hash format", async () => {
+    // Missing user FK -> 23503
+    await expectPgError(
       handle.db.insert(credentials).values({
         userId: crypto.randomUUID(),
-        passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$abc$def",
+        passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHQ$c29tZWhhc2g",
+        passwordAlgo: "argon2id",
       }),
-    ).rejects.toThrow();
+      "23503",
+      "credentials_user_id_users_id_fk",
+    );
 
     const [u] = await handle.db
       .insert(users)
@@ -119,18 +219,55 @@ describe("Phase 1B database foundation", () => {
       })
       .returning();
 
+    // Plaintext / malformed password rejected -> 23514 credentials_hash_format_chk
+    await expectPgError(
+      handle.db.insert(credentials).values({
+        userId: u!.id,
+        passwordHash: "plaintext_not_allowed",
+        passwordAlgo: "argon2id",
+      }),
+      "23514",
+      "credentials_hash_format_chk",
+    );
+
+    // Unsupported password algorithm rejected -> 23514 credentials_algo_chk
+    await expectPgError(
+      handle.db.insert(credentials).values({
+        userId: u!.id,
+        passwordHash: "md5_hash",
+        passwordAlgo: "md5",
+      }),
+      "23514",
+      "credentials_algo_chk",
+    );
+
+    // Negative failed_login_count rejected -> 23514 credentials_failed_login_nonneg_chk
+    await expectPgError(
+      handle.db.insert(credentials).values({
+        userId: u!.id,
+        passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHQ$c29tZWhhc2g",
+        passwordAlgo: "argon2id",
+        failedLoginCount: -1,
+      }),
+      "23514",
+      "credentials_failed_login_nonneg_chk",
+    );
+
+    // Valid structural Argon2id row accepted; deleting user blocked by FK restrict -> 23503
     await handle.db.insert(credentials).values({
       userId: u!.id,
-      passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$abc$def",
+      passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$c29tZXNhbHQ$c29tZWhhc2g",
       passwordAlgo: "argon2id",
     });
 
-    const rows = await handle.db.select().from(credentials).where(eq(credentials.userId, u!.id));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.passwordHash.startsWith("$argon2id$")).toBe(true);
+    await expectPgError(
+      handle.db.delete(users).where(eq(users.id, u!.id)),
+      "23503",
+      "credentials_user_id_users_id_fk",
+    );
   });
 
-  it("enforces unique session token hashes and expiration columns", async () => {
+  it("enforces session SHA-256 token digests, uniqueness, expiry ordering, and revocation consistency", async () => {
     const [u] = await handle.db
       .insert(users)
       .values({
@@ -141,26 +278,77 @@ describe("Phase 1B database foundation", () => {
       })
       .returning();
 
-    const hash = tokenHash("session-raw-token");
     const now = new Date();
+    const validHash = hashTokenSha256("session-raw-token-value-123456");
+
+    // Malformed digest rejected -> 23514 sessions_token_hash_sha256_chk
+    await expectPgError(
+      handle.db.insert(sessions).values({
+        userId: u!.id,
+        tokenHash: "not-a-sha256-digest",
+        createdAt: now,
+        lastSeenAt: now,
+        idleExpiresAt: new Date(now.getTime() + 3600_000),
+        absoluteExpiresAt: new Date(now.getTime() + 86400_000),
+      }),
+      "23514",
+      "sessions_token_hash_sha256_chk",
+    );
+
+    // Idle expiry exceeding absolute expiry rejected -> 23514 sessions_expiry_order_chk
+    await expectPgError(
+      handle.db.insert(sessions).values({
+        userId: u!.id,
+        tokenHash: validHash,
+        createdAt: now,
+        lastSeenAt: now,
+        idleExpiresAt: new Date(now.getTime() + 86400_000),
+        absoluteExpiresAt: new Date(now.getTime() + 3600_000),
+      }),
+      "23514",
+      "sessions_expiry_order_chk",
+    );
+
+    // revokedReason without revokedAt rejected -> 23514 sessions_revocation_chk
+    await expectPgError(
+      handle.db.insert(sessions).values({
+        userId: u!.id,
+        tokenHash: validHash,
+        createdAt: now,
+        lastSeenAt: now,
+        idleExpiresAt: new Date(now.getTime() + 3600_000),
+        absoluteExpiresAt: new Date(now.getTime() + 86400_000),
+        revokedReason: "logout",
+      }),
+      "23514",
+      "sessions_revocation_chk",
+    );
+
     await handle.db.insert(sessions).values({
       userId: u!.id,
-      tokenHash: hash,
+      tokenHash: validHash,
+      createdAt: now,
+      lastSeenAt: now,
       idleExpiresAt: new Date(now.getTime() + 3600_000),
       absoluteExpiresAt: new Date(now.getTime() + 86400_000),
     });
 
-    await expect(
+    // Duplicate token hash -> 23505 sessions_token_hash_uidx
+    await expectPgError(
       handle.db.insert(sessions).values({
         userId: u!.id,
-        tokenHash: hash,
+        tokenHash: validHash,
+        createdAt: now,
+        lastSeenAt: now,
         idleExpiresAt: new Date(now.getTime() + 3600_000),
         absoluteExpiresAt: new Date(now.getTime() + 86400_000),
       }),
-    ).rejects.toThrow();
+      "23505",
+      "sessions_token_hash_uidx",
+    );
   });
 
-  it("consumes account tokens atomically and only once", async () => {
+  it("enforces account token invariants, email binding, atomic consumption, concurrency, and rollback behavior", async () => {
     const [u] = await handle.db
       .insert(users)
       .values({
@@ -171,56 +359,185 @@ describe("Phase 1B database foundation", () => {
       })
       .returning();
 
-    const raw = randomBytes(32).toString("hex");
-    const hash = tokenHash(raw);
+    const [emailRow] = await handle.db
+      .insert(userEmails)
+      .values({
+        userId: u!.id,
+        email: "verify.me@example.test",
+        emailNormalized: "verify.me@example.test",
+        isPrimary: true,
+      })
+      .returning();
+
+    const now = new Date();
+
+    // email_verification without target_email binding rejected -> 23514 account_tokens_email_binding_chk
+    await expectPgError(
+      handle.db.insert(accountTokens).values({
+        userId: u!.id,
+        purpose: "email_verification",
+        tokenHash: hashTokenSha256(randomBytes(32).toString("hex")),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      }),
+      "23514",
+      "account_tokens_email_binding_chk",
+    );
+
+    // Expiry preceding creation rejected -> 23514 account_tokens_lifecycle_chk
+    await expectPgError(
+      handle.db.insert(accountTokens).values({
+        userId: u!.id,
+        purpose: "password_recovery",
+        tokenHash: hashTokenSha256(randomBytes(32).toString("hex")),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() - 1000),
+      }),
+      "23514",
+      "account_tokens_lifecycle_chk",
+    );
+
+    // Malformed token digest rejected -> 23514 account_tokens_hash_sha256_chk
+    await expectPgError(
+      handle.db.insert(accountTokens).values({
+        userId: u!.id,
+        purpose: "password_recovery",
+        tokenHash: "short_bad_digest",
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+      }),
+      "23514",
+      "account_tokens_hash_sha256_chk",
+    );
+
+    // Email-bound verification token: wrong target email cannot consume; exact target succeeds once
+    const verifyHash = hashTokenSha256(randomBytes(32).toString("hex"));
     await handle.db.insert(accountTokens).values({
       userId: u!.id,
       purpose: "email_verification",
-      tokenHash: hash,
-      expiresAt: new Date(Date.now() + 3_600_000),
+      tokenHash: verifyHash,
+      targetEmailId: emailRow!.id,
+      targetEmailNormalized: emailRow!.emailNormalized,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 3_600_000),
     });
 
-    const first = await consumeAccountToken(handle.db, hash, "email_verification");
-    const second = await consumeAccountToken(handle.db, hash, "email_verification");
-    expect(first?.userId).toBe(u!.id);
-    expect(second).toBeNull();
-  });
+    // Wrong purpose -> null
+    expect(await consumeAccountToken(handle.db, verifyHash, "password_recovery")).toBeNull();
 
-  it("prevents concurrent double-consumption of the same token", async () => {
-    const [u] = await handle.db
-      .insert(users)
-      .values({
-        username: "race_user",
-        usernameNormalized: "race_user",
-        displayName: "Race",
-        accountStatus: "pending_verification",
-      })
-      .returning();
+    // Replacement email address -> null (token remains unconsumed)
+    expect(
+      await consumeAccountToken(handle.db, verifyHash, "email_verification", {
+        expectedTargetEmailNormalized: "replacement@example.test",
+      }),
+    ).toBeNull();
 
-    const hash = tokenHash("race-token");
+    // Correct email -> consumed once; replay -> null
+    const consumed = await consumeAccountToken(handle.db, verifyHash, "email_verification", {
+      expectedTargetEmailNormalized: "VERIFY.ME@example.test",
+    });
+    expect(consumed?.userId).toBe(u!.id);
+    expect(consumed?.targetEmailId).toBe(emailRow!.id);
+    expect(
+      await consumeAccountToken(handle.db, verifyHash, "email_verification", {
+        expectedTargetEmailNormalized: "verify.me@example.test",
+      }),
+    ).toBeNull();
+
+    // Expired token -> null
+    const expiredHash = hashTokenSha256(randomBytes(32).toString("hex"));
+    const past = new Date(now.getTime() - 10_000);
     await handle.db.insert(accountTokens).values({
       userId: u!.id,
       purpose: "password_recovery",
-      tokenHash: hash,
-      expiresAt: new Date(Date.now() + 3_600_000),
+      tokenHash: expiredHash,
+      createdAt: past,
+      expiresAt: new Date(past.getTime() + 5_000),
+    });
+    expect(await consumeAccountToken(handle.db, expiredHash, "password_recovery", now)).toBeNull();
+
+    // Revoked token -> null
+    const revokedHash = hashTokenSha256(randomBytes(32).toString("hex"));
+    await handle.db.insert(accountTokens).values({
+      userId: u!.id,
+      purpose: "password_recovery",
+      tokenHash: revokedHash,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 3_600_000),
+      revokedAt: now,
+    });
+    expect(await consumeAccountToken(handle.db, revokedHash, "password_recovery", now)).toBeNull();
+
+    // Transaction rollback after token consumption restores token as unconsumed
+    const rollbackHash = hashTokenSha256(randomBytes(32).toString("hex"));
+    await handle.db.insert(accountTokens).values({
+      userId: u!.id,
+      purpose: "account_recovery",
+      tokenHash: rollbackHash,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 3_600_000),
     });
 
-    const results = await Promise.all(
-      Array.from({ length: 8 }, () => consumeAccountToken(handle.db, hash, "password_recovery")),
+    await expect(
+      withTransaction(handle.db, async (tx) => {
+        const hit = await consumeAccountToken(tx, rollbackHash, "account_recovery");
+        expect(hit?.userId).toBe(u!.id);
+        throw new Error("rollback_after_consume");
+      }),
+    ).rejects.toThrow("rollback_after_consume");
+
+    const afterRollback = await consumeAccountToken(handle.db, rollbackHash, "account_recovery");
+    expect(afterRollback?.userId).toBe(u!.id);
+
+    // Concurrent 8-way race -> exactly 1 winner
+    const raceHash = hashTokenSha256(randomBytes(32).toString("hex"));
+    await handle.db.insert(accountTokens).values({
+      userId: u!.id,
+      purpose: "password_recovery",
+      tokenHash: raceHash,
+      createdAt: now,
+      expiresAt: new Date(now.getTime() + 3_600_000),
+    });
+    const raceResults = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        consumeAccountToken(handle.db, raceHash, "password_recovery"),
+      ),
     );
-    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(raceResults.filter(Boolean)).toHaveLength(1);
   });
 
-  it("enforces active role assignment uniqueness and revocation representation", async () => {
+  it("enforces MFA and staff invite invariants and active RBAC uniqueness", async () => {
     const [u] = await handle.db
       .insert(users)
       .values({
-        username: "rbac_user",
-        usernameNormalized: "rbac_user",
-        displayName: "Rbac",
+        username: "mfa_rbac_user",
+        usernameNormalized: "mfa_rbac_user",
+        displayName: "MfaRbac",
         accountStatus: "active",
       })
       .returning();
+
+    // MFA factor secret without keyVersion rejected -> 23514 mfa_factors_secret_key_pair_chk
+    await expectPgError(
+      handle.db.insert(mfaFactors).values({
+        userId: u!.id,
+        method: "totp",
+        secretEncrypted: "ciphertext_only",
+        keyVersion: null,
+      }),
+      "23514",
+      "mfa_factors_secret_key_pair_chk",
+    );
+
+    // Malformed MFA recovery code hash rejected -> 23514 mfa_recovery_codes_hash_sha256_chk
+    await expectPgError(
+      handle.db.insert(mfaRecoveryCodes).values({
+        userId: u!.id,
+        codeHash: "plain-code-1234",
+      }),
+      "23514",
+      "mfa_recovery_codes_hash_sha256_chk",
+    );
 
     await handle.db.insert(permissions).values({
       key: "users.lookup.basic",
@@ -231,14 +548,33 @@ describe("Phase 1B database foundation", () => {
       .values({ key: "moderator", name: "Moderator" })
       .returning();
 
+    // Staff invite cannot be both accepted and revoked -> 23514 staff_invites_lifecycle_chk
+    const now = new Date();
+    await expectPgError(
+      handle.db.insert(staffInvites).values({
+        emailNormalized: "staff@example.test",
+        roleId: role!.id,
+        tokenHash: hashTokenSha256("staff-invite-token-value-123456"),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+        acceptedAt: now,
+        revokedAt: now,
+      }),
+      "23514",
+      "staff_invites_lifecycle_chk",
+    );
+
+    // Active role assignment uniqueness -> 23505 user_roles_active_uidx
     const [assignment] = await handle.db
       .insert(userRoles)
       .values({ userId: u!.id, roleId: role!.id })
       .returning();
 
-    await expect(
+    await expectPgError(
       handle.db.insert(userRoles).values({ userId: u!.id, roleId: role!.id }),
-    ).rejects.toThrow();
+      "23505",
+      "user_roles_active_uidx",
+    );
 
     await handle.db
       .update(userRoles)
@@ -246,7 +582,6 @@ describe("Phase 1B database foundation", () => {
       .where(eq(userRoles.id, assignment!.id));
 
     await handle.db.insert(userRoles).values({ userId: u!.id, roleId: role!.id });
-
     const active = await handle.db
       .select()
       .from(userRoles)
@@ -254,141 +589,269 @@ describe("Phase 1B database foundation", () => {
     expect(active).toHaveLength(1);
   });
 
-  it("keeps age-assurance state consistent with checks", async () => {
-    const [u] = await handle.db
+  it("enforces age-assurance cross-field consistency, confidence bounds, and non-empty protective defaults (P1B-04)", async () => {
+    const [u1] = await handle.db
       .insert(users)
       .values({
-        username: "age_user",
-        usernameNormalized: "age_user",
-        displayName: "Age",
+        username: "age_consistent_minor",
+        usernameNormalized: "age_consistent_minor",
+        displayName: "Age Minor",
         accountStatus: "active",
       })
       .returning();
 
-    await handle.db.insert(userAgeState).values({
-      userId: u!.id,
-      dateOfBirth: "2008-06-01",
-      ageEligibility: "eligible_16_plus",
-      ageBand: "minor_16_17",
+    // Explicit evaluation date 2026-12-09: DOB 2010-06-01 is 16 (minor_16_17)
+    const evaluated = evaluateAgeState({
+      dateOfBirth: "2010-06-01",
+      asOfDate: "2026-12-09",
       ageAssuranceStatus: "self_declared",
-      ageRestrictions: { showcaseEligible: false },
+    });
+
+    await handle.db.insert(userAgeState).values({
+      userId: u1!.id,
+      dateOfBirth: evaluated.dateOfBirth,
+      ageEligibility: evaluated.ageEligibility,
+      ageBand: evaluated.ageBand,
+      ageAssuranceStatus: evaluated.ageAssuranceStatus,
+      ageAssuranceConfidence: evaluated.ageAssuranceConfidence,
+      ageRestrictions: evaluated.ageRestrictions,
+      manualAgeLock: evaluated.manualAgeLock,
     });
 
     const [u2] = await handle.db
       .insert(users)
       .values({
-        username: "age_user_2",
-        usernameNormalized: "age_user_2",
-        displayName: "Age2",
+        username: "age_contradictory",
+        usernameNormalized: "age_contradictory",
+        displayName: "Age Bad",
         accountStatus: "active",
       })
       .returning();
 
-    await expect(
+    // Contradictory: rejected_underage + adult -> 23514 user_age_state_consistency_chk
+    await expectPgError(
       handle.db.insert(userAgeState).values({
         userId: u2!.id,
-        dateOfBirth: "2000-01-01",
-        ageEligibility: "not_a_real_value",
+        dateOfBirth: "2012-01-01",
+        ageEligibility: "rejected_underage",
         ageBand: "adult",
         ageAssuranceStatus: "self_declared",
       }),
-    ).rejects.toThrow();
-  });
+      "23514",
+      "user_age_state_consistency_chk",
+    );
 
-  it("rolls back transactions and commits outbox atomically with user create", async () => {
-    await expect(
-      withTransaction(handle.db, async (tx) => {
-        await tx.insert(users).values({
-          username: "tx_user",
-          usernameNormalized: "tx_user",
-          displayName: "Tx",
-          accountStatus: "active",
-        });
-        throw new Error("force rollback");
+    // Empty `{}` ageRestrictions rejected -> 23514 user_age_state_restrictions_obj_chk
+    await expectPgError(
+      handle.db.insert(userAgeState).values({
+        userId: u2!.id,
+        dateOfBirth: "2000-01-01",
+        ageEligibility: "eligible_16_plus",
+        ageBand: "adult",
+        ageAssuranceStatus: "self_declared",
+        ageRestrictions: {} as never,
       }),
-    ).rejects.toThrow("force rollback");
+      "23514",
+      "user_age_state_restrictions_obj_chk",
+    );
 
-    const leftover = await handle.db
-      .select()
-      .from(users)
-      .where(eq(users.usernameNormalized, "tx_user"));
-    expect(leftover).toHaveLength(0);
+    // Invalid confidence > 100 rejected -> 23514 user_age_state_confidence_chk
+    await expectPgError(
+      handle.db.insert(userAgeState).values({
+        userId: u2!.id,
+        dateOfBirth: "2000-01-01",
+        ageEligibility: "eligible_16_plus",
+        ageBand: "adult",
+        ageAssuranceStatus: "verified",
+        ageAssuranceConfidence: 150,
+      }),
+      "23514",
+      "user_age_state_confidence_chk",
+    );
 
-    await withTransaction(handle.db, async (tx) => {
-      const [u] = await tx
-        .insert(users)
-        .values({
-          username: "outbox_user",
-          usernameNormalized: "outbox_user",
-          displayName: "Outbox",
-          accountStatus: "active",
-        })
-        .returning();
-      await tx.insert(outboxEvents).values({
-        eventId: crypto.randomUUID(),
-        eventType: "user.created",
-        payload: { userId: u!.id },
-        status: "pending",
-      });
-    });
-
-    const events = await handle.db.select().from(outboxEvents);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.status).toBe("pending");
+    // Invalid age_assurance_records status rejected -> 23514 age_assurance_records_status_chk
+    await expectPgError(
+      handle.db.insert(ageAssuranceRecords).values({
+        userId: u2!.id,
+        status: "bogus_status",
+        confidence: 50,
+      }),
+      "23514",
+      "age_assurance_records_status_chk",
+    );
   });
 
-  it("stores audit metadata safely and blocks user delete while credentials exist", async () => {
+  it("enforces audit/security/outbox contracts, rejects prohibited metadata, and rolls back state+outbox atomically (P1B-09)", async () => {
     const [u] = await handle.db
       .insert(users)
       .values({
-        username: "audit_user",
-        usernameNormalized: "audit_user",
-        displayName: "Audit",
+        username: "events_user",
+        usernameNormalized: "events_user",
+        displayName: "Events",
         accountStatus: "active",
       })
       .returning();
 
-    await handle.db.insert(auditLogs).values({
+    // Validated writers reject prohibited secret metadata before hitting DB
+    await expect(
+      recordAuditLog(handle.db, {
+        category: "staff.role.assign",
+        actorUserId: u!.id,
+        outcome: "success",
+        meta: { rawToken: "should-never-be-stored" },
+      }),
+    ).rejects.toThrow(/Prohibited sensitive field/i);
+
+    await expect(
+      recordSecurityEvent(handle.db, {
+        category: "auth.login.failed",
+        userId: u!.id,
+        outcome: "failure",
+        meta: { nested: { password: "secret" } },
+      }),
+    ).rejects.toThrow(/Prohibited sensitive field/i);
+
+    await expect(
+      enqueueOutboxEvent(handle.db, {
+        eventType: "user.created",
+        payload: { userId: u!.id, mfaSecret: "JBSWY3DPEHPK3PXP" },
+      }),
+    ).rejects.toThrow(/Prohibited sensitive field/i);
+
+    // DB-level outbox checks reject negative attempt_count, non-positive payload_version, and published without published_at
+    await expectPgError(
+      handle.db.insert(outboxEvents).values({
+        eventId: crypto.randomUUID(),
+        eventType: "user.created",
+        payloadVersion: 0,
+        payload: { userId: u!.id },
+      }),
+      "23514",
+      "outbox_events_payload_version_chk",
+    );
+
+    await expectPgError(
+      handle.db.insert(outboxEvents).values({
+        eventId: crypto.randomUUID(),
+        eventType: "user.created",
+        payloadVersion: 1,
+        attemptCount: -1,
+        payload: { userId: u!.id },
+      }),
+      "23514",
+      "outbox_events_attempt_count_chk",
+    );
+
+    await expectPgError(
+      handle.db.insert(outboxEvents).values({
+        eventId: crypto.randomUUID(),
+        eventType: "user.created",
+        payloadVersion: 1,
+        status: "published",
+        publishedAt: null,
+        payload: { userId: u!.id },
+      }),
+      "23514",
+      "outbox_events_lifecycle_chk",
+    );
+
+    // Valid audit write persists cleanly
+    await recordAuditLog(handle.db, {
       category: "staff.role.assign",
       actorUserId: u!.id,
       targetUserId: u!.id,
       outcome: "success",
-      meta: { role: "moderator" },
-      requestId: "req_test",
+      meta: { roleKey: "moderator" },
+      requestId: "req_123",
     });
+    expect(await handle.db.select().from(auditLogs)).toHaveLength(1);
 
-    const logs = await handle.db.select().from(auditLogs);
-    expect(logs[0]?.meta).toEqual({ role: "moderator" });
-    expect(JSON.stringify(logs[0]?.meta)).not.toMatch(/password|token|secret/i);
+    // Atomic state + outbox transaction rollback: neither user nor outbox event persists
+    await expect(
+      withTransaction(handle.db, async (tx) => {
+        const [newUser] = await tx
+          .insert(users)
+          .values({
+            username: "atomic_rollback_user",
+            usernameNormalized: "atomic_rollback_user",
+            displayName: "Rollback",
+            accountStatus: "active",
+          })
+          .returning();
+        await enqueueOutboxEvent(tx, {
+          eventType: "user.registered",
+          payload: { userId: newUser!.id },
+          idempotencyKey: "atomic-rollback-key",
+        });
+        throw new Error("forced_tx_rollback");
+      }),
+    ).rejects.toThrow("forced_tx_rollback");
 
-    await handle.db.insert(credentials).values({
-      userId: u!.id,
-      passwordHash: "$argon2id$v=19$m=65536,t=3,p=1$abc$def",
+    expect(
+      await handle.db
+        .select()
+        .from(users)
+        .where(eq(users.usernameNormalized, "atomic_rollback_user")),
+    ).toHaveLength(0);
+    expect(await handle.db.select().from(outboxEvents)).toHaveLength(0);
+
+    // Atomic commit succeeds cleanly
+    await withTransaction(handle.db, async (tx) => {
+      const [committedUser] = await tx
+        .insert(users)
+        .values({
+          username: "atomic_commit_user",
+          usernameNormalized: "atomic_commit_user",
+          displayName: "Commit",
+          accountStatus: "active",
+        })
+        .returning();
+      await enqueueOutboxEvent(tx, {
+        eventType: "user.registered",
+        payload: { userId: committedUser!.id },
+        idempotencyKey: "atomic-commit-key",
+      });
     });
-
-    await expect(handle.db.delete(users).where(eq(users.id, u!.id))).rejects.toThrow();
+    expect(await handle.db.select().from(outboxEvents)).toHaveLength(1);
   });
 
-  it("seeds development fixtures safely and idempotently", async () => {
-    await seedDevelopment(url);
-    await seedDevelopment(url);
-    const seeded = await handle.db
+  it("seeds development fixtures fail-closed, idempotently, without mutating existing roles or creating usable auth credentials (P1B-05)", async () => {
+    // Refuses missing or production APP_ENV
+    await expect(seedDevelopment(url, {})).rejects.toThrow(/APP_ENV/);
+    await expect(seedDevelopment(url, { APP_ENV: "production" })).rejects.toThrow(/APP_ENV/);
+
+    // Pre-create custom `moderator` role with zero permissions; seed MUST NOT modify it
+    const [preExistingMod] = await handle.db
+      .insert(roles)
+      .values({ key: "moderator", name: "Custom Moderator" })
+      .returning();
+
+    await seedDevelopment(url, { APP_ENV: "test", NODE_ENV: "test" });
+    await seedDevelopment(url, { APP_ENV: "test", NODE_ENV: "test" });
+
+    // Pre-existing role permissions remain untouched
+    const modPerms = await handle.db
+      .select()
+      .from(rolePermissions)
+      .where(eq(rolePermissions.roleId, preExistingMod!.id));
+    expect(modPerms).toHaveLength(0);
+
+    // Synthetic user exists once with non-usable disabled credential
+    const seededUsers = await handle.db
       .select()
       .from(users)
       .where(eq(users.usernameNormalized, "dev_user_one"));
-    expect(seeded).toHaveLength(1);
+    expect(seededUsers).toHaveLength(1);
+
+    const [cred] = await handle.db
+      .select()
+      .from(credentials)
+      .where(eq(credentials.userId, seededUsers[0]!.id));
+    expect(cred?.passwordAlgo).toBe("synthetic_disabled");
+    expect(cred?.passwordHash).toBe(SYNTHETIC_DISABLED_CREDENTIAL.passwordHash);
+    expect(cred?.passwordHash.startsWith("$argon2id$")).toBe(false);
+
     const reserved = await handle.db.select().from(reservedUsernames);
     expect(reserved.length).toBeGreaterThan(0);
-  });
-
-  it("rejects invalid account status via check constraint", async () => {
-    await expect(
-      handle.db.insert(users).values({
-        username: "bad_status",
-        usernameNormalized: "bad_status",
-        displayName: "Bad",
-        accountStatus: "totally_invalid",
-      }),
-    ).rejects.toThrow();
   });
 });

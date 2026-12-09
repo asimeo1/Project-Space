@@ -24,8 +24,9 @@ export type DbHandle = {
 };
 
 /**
- * Create a pooled Drizzle client. Import from `@retro-social/db/client` only in
- * server processes (api/worker/migrate/seed/tests) — never from `apps/web` or sandbox.
+ * Create a pooled Drizzle client. Import from `@retro-social/db/client` ONLY in
+ * server processes (`apps/api`, `apps/worker`, CLI scripts, server integration tests) —
+ * never from `apps/web`, `apps/sandbox-renderer`, or browser-shared packages.
  */
 export function createDb(options: CreateDbOptions): DbHandle {
   const pool = new Pool({
@@ -47,3 +48,13 @@ export function createDb(options: CreateDbOptions): DbHandle {
 
   return { db, pool, close };
 }
+
+export { checkDatabaseHealth } from "./health.js";
+export { withTransaction, type Tx } from "./tx.js";
+export {
+  consumeAccountToken,
+  type AccountTokenPurpose,
+  type ConsumedAccountToken,
+  type ConsumeAccountTokenOptions,
+} from "./tokens.js";
+export { recordAuditLog, recordSecurityEvent, enqueueOutboxEvent } from "./events.js";

@@ -1,10 +1,11 @@
-import { index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { users } from "./users.js";
 import { sessions } from "./sessions.js";
 
 /**
  * Security events — distinct from privileged audit_logs.
- * Never store passwords, raw tokens, or MFA secrets in meta.
+ * Never store passwords, raw tokens, or MFA secrets in meta; write through `recordSecurityEvent`.
  */
 export const securityEvents = pgTable(
   "security_events",
@@ -24,5 +25,17 @@ export const securityEvents = pgTable(
     index("security_events_user_id_idx").on(t.userId),
     index("security_events_category_idx").on(t.category),
     index("security_events_created_at_idx").on(t.createdAt),
+    check(
+      "security_events_category_chk",
+      sql`${t.category} ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'`,
+    ),
+    check(
+      "security_events_outcome_chk",
+      sql`${t.outcome} in ('success','failure','denied','error')`,
+    ),
+    check(
+      "security_events_meta_chk",
+      sql`jsonb_typeof(${t.meta}) = 'object' and octet_length(${t.meta}::text) <= 16384`,
+    ),
   ],
 );

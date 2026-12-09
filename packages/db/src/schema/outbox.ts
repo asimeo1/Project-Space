@@ -1,4 +1,5 @@
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -9,12 +10,11 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { check } from "drizzle-orm/pg-core";
 
 /**
  * Transactional outbox — durable event creation only.
  * Delivery processors belong to later phases. Commit outbox rows in the same DB transaction as state changes.
- * Payloads must not include secrets or unnecessary PII.
+ * Write through `enqueueOutboxEvent` to enforce versioned contracts, payload size limits, and secret rejection.
  */
 export const outboxEvents = pgTable(
   "outbox_events",
@@ -41,6 +41,24 @@ export const outboxEvents = pgTable(
     check(
       "outbox_events_status_chk",
       sql`${t.status} in ('pending','processing','published','failed','dead')`,
+    ),
+    check(
+      "outbox_events_event_type_chk",
+      sql`${t.eventType} ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'`,
+    ),
+    check("outbox_events_payload_version_chk", sql`${t.payloadVersion} >= 1`),
+    check("outbox_events_attempt_count_chk", sql`${t.attemptCount} >= 0`),
+    check(
+      "outbox_events_payload_chk",
+      sql`jsonb_typeof(${t.payload}) = 'object' and octet_length(${t.payload}::text) <= 65536`,
+    ),
+    check(
+      "outbox_events_lifecycle_chk",
+      sql`(${t.status} <> 'published' or ${t.publishedAt} is not null) and (${t.publishedAt} is null or ${t.publishedAt} >= ${t.createdAt}) and (${t.nextAttemptAt} is null or ${t.nextAttemptAt} >= ${t.createdAt})`,
+    ),
+    check(
+      "outbox_events_last_error_len_chk",
+      sql`${t.lastError} is null or length(${t.lastError}) <= 2000`,
     ),
   ],
 );
