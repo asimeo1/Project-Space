@@ -170,6 +170,16 @@ export const serverConfigSchema = z
       purgeBatchSize: z.number().int().min(1).max(500),
       purgeIntervalMs: z.number().int().min(5_000).max(86_400_000),
     }),
+    moderation: z.object({
+      providerMode: z.enum(["unconfigured", "synthetic_local_adapter", "external_configured"]),
+      officialPlatformHosts: z.array(z.string()),
+      maxUploadBytes: z.number().int().min(1024).max(10_485_760),
+      maxUploadsPerAccountPerHour: z.number().int().min(1).max(500),
+      workerBatchSize: z.number().int().min(1).max(100),
+      workerIntervalMs: z.number().int().min(500).max(60_000),
+      jobTimeoutMs: z.number().int().min(1_000).max(120_000),
+      mediaRetentionDays: z.number().int().min(1).max(90),
+    }),
   })
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
@@ -216,6 +226,11 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.retention.purgeEnabled) {
       nonLocalFailures.push(
         "RETENTION_PURGE_ENABLED=true is forbidden in staging/production until legal retention schedules are approved (Decision Register RETENTION)",
+      );
+    }
+    if (cfg.moderation.providerMode === "synthetic_local_adapter") {
+      nonLocalFailures.push(
+        "MODERATION_PROVIDER_MODE=synthetic_local_adapter is forbidden in staging/production (Decision Register MOD-VENDOR / AI-MODEL)",
       );
     }
     if (
@@ -488,6 +503,21 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       purgeEnabled: (env.RETENTION_PURGE_ENABLED ?? "false") === "true",
       purgeBatchSize: Number(env.RETENTION_PURGE_BATCH_SIZE ?? "50"),
       purgeIntervalMs: Number(env.RETENTION_PURGE_INTERVAL_MS ?? "60000"),
+    },
+    moderation: {
+      providerMode: (env.MODERATION_PROVIDER_MODE ??
+        (isLocal ? "synthetic_local_adapter" : "unconfigured")) as
+        "unconfigured" | "synthetic_local_adapter" | "external_configured",
+      officialPlatformHosts: (env.MODERATION_OFFICIAL_PLATFORM_HOSTS ?? "")
+        .split(",")
+        .map((h) => h.trim().toLowerCase())
+        .filter((h) => h.length > 0),
+      maxUploadBytes: Number(env.MEDIA_MAX_UPLOAD_BYTES ?? String(10 * 1024 * 1024)),
+      maxUploadsPerAccountPerHour: Number(env.MEDIA_MAX_UPLOADS_PER_ACCOUNT_HOUR ?? "30"),
+      workerBatchSize: Number(env.MODERATION_WORKER_BATCH_SIZE ?? "20"),
+      workerIntervalMs: Number(env.MODERATION_WORKER_INTERVAL_MS ?? "2000"),
+      jobTimeoutMs: Number(env.MODERATION_JOB_TIMEOUT_MS ?? "15000"),
+      mediaRetentionDays: Number(env.MEDIA_RETENTION_DAYS ?? "30"),
     },
   });
 

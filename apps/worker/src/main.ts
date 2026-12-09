@@ -1,7 +1,9 @@
 import { loadServerConfig } from "@retro-social/config";
 import { createDb } from "@retro-social/db/client";
 import { createLogger } from "@retro-social/logger";
+import { S3MediaStorageClient } from "@retro-social/moderation";
 import Redis from "ioredis";
+import { ModerationJobProcessor } from "./moderation-processor.js";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
 import { RetentionPurgeWorker } from "./retention-purge.js";
 
@@ -32,17 +34,21 @@ async function main() {
 
   const emailTransport = createOutboxEmailTransport(config.public.appEnv, config.auth.email);
   const outboxDispatcher = new OutboxEmailDispatcher(dbHandle, config, emailTransport);
+  const mediaStorage = new S3MediaStorageClient(config.s3);
+  const moderationProcessor = new ModerationJobProcessor(dbHandle, config, mediaStorage);
   const retentionPurgeWorker = new RetentionPurgeWorker(dbHandle, {
     batchSize: config.retention.purgeBatchSize,
   });
 
   let ready = false;
   let polling = false;
+  let moderating = false;
   let purging = false;
 
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
     ready = false;
+    mediaStorage.close();
     try {
       await redis.quit();
     } catch {
@@ -86,14 +92,39 @@ async function main() {
       });
   }, 2_000);
 
+  setInterval(() => {
+    if (!ready || moderating) return;
+    moderating = true;
+    void moderationProcessor
+      .processBatch()
+      .then((res) => {
+        if (res.claimed > 0) {
+          logger.info("worker_moderation_batch", { ...res });
+        }
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_moderation_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        moderating = false;
+      });
+  }, config.moderation.workerIntervalMs);
+
   if (config.retention.purgeEnabled) {
     setInterval(() => {
       if (!ready || purging) return;
       purging = true;
       void retentionPurgeWorker
-        .processBatch()
+        .processBatch(new Date(), mediaStorage)
         .then((res) => {
-          if (res.evidencePurged > 0 || res.abuseSignalsDeleted > 0) {
+          if (
+            res.evidencePurged > 0 ||
+            res.abuseSignalsDeleted > 0 ||
+            res.orphanedMediaPurged > 0 ||
+            res.expiredMediaPurged > 0
+          ) {
             logger.info("worker_retention_purge_batch", { ...res });
           }
         })

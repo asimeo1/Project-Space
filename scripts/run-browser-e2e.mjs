@@ -50,6 +50,7 @@ const SHARED_ENV = {
   S3_ENDPOINT: "http://127.0.0.1:9090",
   S3_ACCESS_KEY_ID: "local_dev_only_s3",
   S3_SECRET_ACCESS_KEY: "local_dev_only_s3_secret",
+  MODERATION_PROVIDER_MODE: "synthetic_local_adapter",
   EMAIL_PROVIDER: "local_mailpit",
   LOCAL_SMTP_HOST: SMTP_HOST,
   LOCAL_SMTP_PORT: SMTP_PORT,

@@ -16,6 +16,9 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/accounts", label: "Accounts" },
   { href: "/admin/staff", label: "Staff & Roles" },
   { href: "/admin/trust-safety", label: "Trust & Safety" },
+  { href: "/admin/moderation", label: "Moderation Infra" },
+  { href: "/admin/moderation/filters", label: "Filters & Links" },
+  { href: "/admin/moderation/media", label: "Media Quarantine" },
   { href: "/admin/cases", label: "Moderation Cases" },
   { href: "/admin/enforcements", label: "Enforcement Actions" },
   { href: "/admin/appeals", label: "Appeals" },
@@ -110,13 +113,15 @@ export function AdminShell({ title, children }: { title: string; children: React
         <aside className="admin-sidebar" aria-label="Administration Departments">
           <div className="admin-sidebar-brand">
             <div className="admin-sidebar-title">{brandDisplayName} Admin</div>
-            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 1F</div>
+            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 2</div>
           </div>
 
           <nav className="admin-nav">
             {ADMIN_DEPARTMENTS.map((dept) => {
               const isActive =
-                dept.href === "/admin" ? pathname === "/admin" : pathname?.startsWith(dept.href);
+                dept.href === "/admin" || dept.href === "/admin/moderation"
+                  ? pathname === dept.href
+                  : pathname?.startsWith(dept.href);
               return (
                 <Link
                   key={dept.href}

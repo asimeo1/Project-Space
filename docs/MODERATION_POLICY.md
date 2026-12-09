@@ -88,6 +88,45 @@ Configurable categories; reporter identity protected; anti-mass-report controls;
 
 Required for uncertain cases and consequential permanent actions. Critical suspected content may quarantine before review completes.
 
+---
+
+## Phase 2 Implemented Infrastructure (Local & CI Verified)
+
+> **Environment honesty note:** The Phase 2 universal moderation gateway, versioned text-filtering engine, universal link allowlist, sharp media sanitization pipeline, S3 quarantine isolation, asynchronous worker, and `/admin/moderation*` portal are fully implemented and verified locally and in isolated CI. External commercial AI, OCR, image-moderation, and malware-scanning services are **not** activated: `MODERATION_PROVIDER_MODE=synthetic_local_adapter` is permitted exclusively when `APP_ENV=local` and is hard-blocked in `staging`/`production` (which default to fail-closed `unconfigured_fail_closed`).
+
+### 1. Authoritative 8-State Moderation Lifecycle (`@retro-social/moderation`)
+- States: `received` -> `pending_automated_assessment` -> `approved` | `rejected` | `quarantined` | `pending_human_review` -> `removed` | `eligible_for_restoration`.
+- **Visibility invariant:** Only `lifecycle_state === "approved"` may become publicly accessible (`isPubliclyAccessibleModerationState`). Even when `approved`, private/friends-only/group visibility scopes and owner account suspension/termination restrictions remain enforced (`canAccessModeratedResource`).
+- **Revision reassessment:** Editing an already-approved item increments `current_revision_number`, immediately revokes public visibility, cancels stale queued jobs, and forces reassessment of the new revision.
+
+### 2. Versioned Text-Filtering Engine (`packages/moderation/src/text-filter.ts`)
+- Linear-time, ReDoS-immune evaluation bounded to `65_536` chars, `500` rules, and `200`-char patterns.
+- Original user text is preserved verbatim; normalization (`NFKC`, casefold, invisible/bidi stripping, Cyrillic/Greek confusables, leetspeak, repeated-char collapsing, spacing evasion) runs on a separate representation.
+- Ordinary profanity (`shit`, `fuck`, `bitch`, etc.) without targeting cues classifies as `ordinary_profanity_exempt` (`allow`, zero punishment), reinforced by a PostgreSQL CHECK constraint prohibiting punishment actions on `ordinary_profanity_exempt` rules.
+
+### 3. Universal Link Allowlist (`packages/moderation/src/link-policy.ts`)
+- Standards-based URL parsing with zero server-side HTTP fetching (eliminating SSRF).
+- Allows only canonical `https://` official Instagram, TikTok, and configured official platform hosts.
+- Rejects userinfo, non-standard ports, IP literals, localhost/private ranges, IDN/punycode lookalikes, URL shorteners, Discord invites (Discord is strictly a profile handle field via `validateProfileSocialHandle`), nested redirect params, misleading display text, and HTML/CSS `url(...)`/`@import` smuggling.
+
+### 4. Media Quarantine, EXIF Stripping & Derivative Pipeline (`packages/moderation/src/media.ts`, `MediaQuarantineService`)
+- Dual-bucket S3 separation (`quarantine` vs `approved`) with zero public bucket permissions and server-generated keys.
+- Strict magic-byte verification (JPEG/PNG/WebP only; SVG/HTML/XML and complex animated formats conservatively rejected).
+- `sharp` decodes with decompression-bomb protection (`limitInputPixels: 25_000_000`, max `4096×4096`, max `10 MiB`), strips ALL EXIF/GPS/XMP/IPTC metadata, and generates clean WebP display (`<=1600px`) and thumbnail (`<=320px`) derivatives promoted to `bucketApproved` ONLY upon `approved` status.
+
+### 5. Asynchronous Worker & Reconciliation (`apps/worker/src/moderation-processor.ts`, `apps/worker/src/retention-purge.ts`)
+- Runs under least-privilege `retro_worker_runtime` PostgreSQL role.
+- Uses `FOR UPDATE SKIP LOCKED`, stale-lease recovery, exponential backoff + dead-lettering (`dead_letter`), stale-revision skipping, and idempotent append-only `app.moderation_decisions` writes (`ON CONFLICT DO NOTHING`).
+- `RetentionPurgeWorker` reconciles S3 deletions with DB state for expired abandoned uploads and expired non-held quarantined media while strictly preserving `legal_hold = true` objects and recording append-only `retention.purge.executed` audit logs.
+
+### 6. Bounded Local Workstation Benchmarks (`scripts/benchmark-phase2-moderation.mjs`)
+*Local workstation measurements only (Node 22.14.0, synthetic adapters, local S3Mock — NOT real external AI latency or production capacity estimates):*
+- Normal post text filter (`500` iterations): `p50 0.061 ms` / `p95 0.164 ms`
+- Worst-case 64 KiB obfuscated Unicode text filter (`50` iterations): `p50 8.564 ms` / `p95 13.145 ms`
+- URL allowlist + HTML/CSS extraction (`500` iterations): `p50 0.048 ms` / `p95 0.188 ms`
+- `sharp` 1280×960 JPEG sanitization + EXIF strip -> 2 WebP derivatives (`10` iterations): `p50 84.939 ms` / `p95 94.733 ms`
+- Local S3Mock `PUT`/`HEAD`/`GET`/`DELETE` roundtrip (`10` iterations): `p50 48.400 ms` / `p95 99.249 ms`
+
 ## Reliability & failure handling (P0-07)
 
 Mandatory moderation checks are **fail-closed**.

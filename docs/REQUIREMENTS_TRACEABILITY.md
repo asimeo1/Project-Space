@@ -13,7 +13,7 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | P | PRD |
 | Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C–1G verified incl. Playwright E2E; hosted Supabase untouched; `PUBLIC_REGISTRATION_ENABLED=false`) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
 | Password / session security | Identity, Security | 1 | D (Phase 1C–1G verified incl. restricted appeals isolation & browser E2E) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
-| Database foundation | packages/db | 1B–1G | D (9 migrations `0000`–`0008`, 35 `app` tables, 0 `public` tables, PG 16/17 + hosted `0000`–`0003` upgrade path verified; hosted Supabase remains at `v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
+| Database foundation | packages/db | 1B–2 | D (10 migrations `0000`–`0009`, 44 `app` tables, 0 `public` tables, append-only `moderation_decisions`, PG 16/17 + hosted `0000`–`0003` upgrade path verified; hosted Supabase remains at `v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
 | User profiles + contact panel | Profiles, Friends | 3 | P | PRD |
 | Friends / blocks / favorites | Friends | 3 | P | API |
 | Profile Studio | ProfileEditor, ProfileRendering | 4 | P | PROFILE_CUSTOMISATION |
@@ -28,11 +28,11 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Forums | Forums | 7 | P | API |
 | Groups / communities | Communities | 8 | P | CHILD_SAFETY, API |
 | Messaging realtime | Messaging | 8 | P | ARCHITECTURE |
-| Universal link policy | LinkPolicy, Moderation | 2 | P | MODERATION |
-| Universal moderation engine | Moderation | 2 | P | MODERATION |
-| Text filtering admin | Moderation, Administration | 2,11 | P | MODERATION |
-| Image / AI moderation | Moderation, Media | 2 | B | DECISION_REGISTER |
-| Quarantine / removal | Moderation, Media | 2 | P | MODERATION |
+| Universal link policy | LinkPolicy, Moderation | 2 | D (Phase 2 strict Instagram/TikTok/platform URL parser, IDN/SSRF/shortener/Discord-invite/HTML-CSS extraction & admin allowlist management verified locally/CI) | MODERATION_POLICY, MODERATION_THREAT_MODEL |
+| Universal moderation engine | Moderation | 2 | D (Phase 2 centralised gateway, 19 content types, 8-state FSM, revision reassessment, ordinary profanity exemption & fail-closed worker verified locally/CI; future UGC modules integrate in Phases 3–10) | MODERATION_POLICY, MODERATION_THREAT_MODEL |
+| Text filtering admin | Moderation, Administration | 2,11 | I (Phase 2 versioned DB dictionaries, rule CRUD, interactive dry-run tester, activation & rollback verified incl. Playwright E2E; production dictionaries pending owner approval) | MODERATION_POLICY, API_SPECIFICATION |
+| Image / AI moderation | Moderation, Media | 2 | B (Phase 2 provider-independent interfaces, Zod schemas, prompt-injection isolation, CSAM specialist path & local synthetic adapters verified; real external AI/OCR/malware vendors unconfigured/fail-closed pending owner decision) | MODERATION_POLICY, DECISION_REGISTER |
+| Quarantine / removal | Moderation, Media | 2 | D (Phase 2 dual-bucket S3 quarantine isolation, sharp EXIF strip/re-encode, derivative revocation, no-thumbnail admin queue & legal-hold-preserving S3/DB retention purge verified locally/CI; feed/search/realtime propagation wires in Phases 6–8) | MODERATION_POLICY, MODERATION_THREAT_MODEL |
 | Central punishments | Enforcement | 1E,2 | I (Phase 1E/1G multi-punishment ledger, precedence, expiration & reversal verified incl. browser E2E; final durations pending `PUNISH-DURATIONS`) | PUNISHMENT_MATRIX, DEVELOPMENT_PROGRESS |
 | IP / device / ban evasion | Security | 1E,2 | I (Phase 1E/1G privacy-conscious `account_abuse_signals` + bounded legal-hold retention purge verified; no shared-IP auto-banning or fingerprinting) | SECURITY, AUTHENTICATION_THREAT_MODEL |
 | Reporting | Reports | 1E,2 | I (Phase 1E/1G moderation cases, reports & bounded legal-hold evidence foundation verified; future UGC surfaces integrate in Phase 2+) | MODERATION, DATABASE_SCHEMA |
@@ -52,7 +52,7 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Anti-bot / rate limits | Security, RateLimit | 2 | P | SECURITY |
 | DDoS / edge | Infrastructure | 12 | P | ARCHITECTURE |
 | Application security SDLC | Security | 1–12 | P | SECURITY |
-| Media storage pipeline | Media | 2–3 | P | ARCHITECTURE |
+| Media storage pipeline | Media | 2–3 | D (Phase 2 S3Mock dual-bucket quarantine/approved abstraction, magic-byte check, sharp EXIF strip/WebP derivatives, cross-account visibility & S3/DB retention reconciliation verified locally/CI; production R2/S3 is pre-staging gate) | ARCHITECTURE, MODERATION_POLICY |
 | Privacy / GDPR readiness | Accounts, Legal | 12 | B | DECISION_REGISTER |
 | Tech architecture | all packages/apps | 0–1 | D | ARCHITECTURE |
 | Database design | packages/db | 0–1 | D (Phase 1 foundation complete: 9 migrations `0000`–`0008`, 35 `app` tables; future module tables added in Phases 2–10) | DATABASE_SCHEMA |

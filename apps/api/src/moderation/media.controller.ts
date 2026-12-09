@@ -1,0 +1,87 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Post,
+  Query,
+  Req,
+  UseFilters,
+  UseGuards,
+} from "@nestjs/common";
+import { z } from "zod";
+import { ALLOWED_UPLOAD_MIME_TYPES, MEDIA_VISIBILITY_SCOPES } from "@retro-social/moderation";
+import {
+  AuthCsrfGuard,
+  AuthHttpExceptionFilter,
+  AuthRateLimitGuard,
+  AuthSessionGuard,
+  CsrfMode,
+  type AuthRequest,
+} from "../auth/auth.http.js";
+import { MediaQuarantineService } from "./media-quarantine.service.js";
+import { MEDIA_QUARANTINE_SERVICE } from "./moderation.tokens.js";
+
+const uuidParamSchema = z.string().uuid();
+
+const initiateUploadSchema = z
+  .object({
+    declaredMime: z.enum(ALLOWED_UPLOAD_MIME_TYPES),
+    declaredSizeBytes: z.number().int().positive().max(10_485_760),
+    visibilityScope: z.enum(MEDIA_VISIBILITY_SCOPES).optional(),
+  })
+  .strict();
+
+const completeUploadSchema = z
+  .object({
+    syntheticHintText: z.string().max(1000).optional(),
+  })
+  .strict()
+  .optional();
+
+@Controller("media")
+@UseFilters(AuthHttpExceptionFilter)
+@UseGuards(AuthRateLimitGuard, AuthSessionGuard)
+export class MediaController {
+  constructor(
+    @Inject(MEDIA_QUARANTINE_SERVICE) private readonly mediaService: MediaQuarantineService,
+  ) {}
+
+  @Post("uploads/initiate")
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  async initiateUpload(@Req() req: AuthRequest, @Body() body: unknown) {
+    const parsed = initiateUploadSchema.parse(body);
+    return this.mediaService.initiateUpload(req.authSession!, parsed);
+  }
+
+  @Post("uploads/:mediaId/complete")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  async completeUpload(
+    @Req() req: AuthRequest,
+    @Param("mediaId") mediaId: string,
+    @Body() body: unknown,
+  ) {
+    const id = uuidParamSchema.parse(mediaId);
+    const parsed =
+      body && Object.keys(body as object).length > 0 ? completeUploadSchema.parse(body) : undefined;
+    return this.mediaService.completeUpload(req.authSession!, id, parsed);
+  }
+
+  @Get(":mediaId/access")
+  async accessApprovedMedia(
+    @Req() req: AuthRequest,
+    @Param("mediaId") mediaId: string,
+    @Query("variant") variant?: "display" | "thumbnail",
+  ) {
+    const id = uuidParamSchema.parse(mediaId);
+    const safeVariant = variant === "thumbnail" ? "thumbnail" : "display";
+    return this.mediaService.getApprovedMediaAccess(req.authSession ?? null, id, safeVariant);
+  }
+}

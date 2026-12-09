@@ -13,3 +13,4 @@ export * from "./outbox.js";
 export * from "./platform.js";
 export * from "./privacy.js";
 export * from "./safety.js";
+export * from "./moderation.js";

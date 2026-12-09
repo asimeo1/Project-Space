@@ -649,3 +649,451 @@ export function submitOwnAppeal(
     csrfToken,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Phase 2: Universal Moderation Administration Department APIs
+// ---------------------------------------------------------------------------
+
+export interface ModerationProviderStatusEntry {
+  name: string;
+  mode: string;
+  isSimulated: boolean;
+  status: string;
+}
+
+export interface ModerationOverviewResponse {
+  generatedAt: string;
+  itemCounts: Record<string, number>;
+  jobCounts: Record<string, number>;
+  mediaCounts: Record<string, number>;
+  openCriticalSafetyCases: number;
+  activePolicy: {
+    dictionaryVersion: string;
+    policyVersion: string;
+    activeRuleCount: number;
+    activeAllowlistHosts: number;
+    emergencyPublishRestrictionActive: boolean;
+  };
+  performanceMetrics: {
+    completedJobs: number;
+    avgJobLatencyMs: number;
+    p95JobLatencyMs: number;
+    measurementNote: string;
+  };
+  providerStatus: {
+    providerMode: string;
+    externalProductionProvidersConfigured: boolean;
+    secondaryAi: ModerationProviderStatusEntry;
+    ocr: ModerationProviderStatusEntry;
+    imageModeration: ModerationProviderStatusEntry;
+    malwareScanner: ModerationProviderStatusEntry;
+    objectStorage: {
+      reachable: boolean;
+      status: string;
+      endpoint: string;
+      quarantineBucket: string;
+      approvedBucket: string;
+    };
+  };
+}
+
+export interface ModerationQueueItem {
+  id: string;
+  contentType: string;
+  externalRefId: string;
+  authorUserId: string;
+  visibilityScope: string;
+  lifecycleState: string;
+  currentRevisionNumber: number;
+  priority: string;
+  highestSeverity: string;
+  categories: string[];
+  requiresHumanReview: boolean;
+  specialistCsamEscalation: boolean;
+  lastInfrastructureFailure: boolean;
+  assignedReviewerUserId: string | null;
+  linkedCaseId: string | null;
+  legalHold: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ModerationJobItem {
+  id: string;
+  itemId: string;
+  revisionId: string;
+  revisionNumber: number;
+  jobType: string;
+  status: string;
+  priority: string;
+  policyVersion: string;
+  attemptCount: number;
+  maxAttempts: number;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  nextAttemptAt: string;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ModerationDecisionItem {
+  id: string;
+  itemId: string;
+  revisionNumber: number;
+  decisionSource: string;
+  actorUserId: string | null;
+  previousState: string;
+  resultingState: string;
+  verdict: string;
+  severity: string;
+  priority: string;
+  categories: string[];
+  confidencePct: number | null;
+  reasonCodes: string[];
+  reviewerReason: string | null;
+  dictionaryVersion: string | null;
+  policyVersion: string;
+  isInfrastructureFailure: boolean;
+  isSimulated: boolean;
+  createdAt: string;
+}
+
+export interface ModerationDictionaryRecord {
+  id: string;
+  versionTag: string;
+  name: string;
+  description: string | null;
+  language: string;
+  status: "draft" | "active" | "archived" | "rolled_back";
+  activationReason: string | null;
+  activatedAt: string | null;
+  createdAt: string;
+  rules: Array<{
+    id: string;
+    ruleKey: string;
+    pattern: string;
+    matchStrategy: "exact_word" | "phrase" | "contextual";
+    category: string;
+    severity: "non_actionable" | "moderate" | "critical";
+    action: "allow" | "flag_for_review" | "reject" | "quarantine";
+    contextRequiredCues: string[];
+    exceptions: string[];
+    enabled: boolean;
+    notes: string | null;
+  }>;
+}
+
+export interface LinkAllowlistRecord {
+  id: string;
+  host: string;
+  label: string;
+  allowedPathPrefixes: string[];
+  disallowedPathPrefixes: string[];
+  allowedContexts: string[];
+  enabled: boolean;
+  policyVersion: number;
+  notes: string | null;
+  updatedAt: string;
+}
+
+export interface AdminMediaQueueItem {
+  id: string;
+  ownerUserId: string;
+  moderationItemId: string | null;
+  uploadState: string;
+  visibilityScope: string;
+  declaredMime: string;
+  detectedMime: string | null;
+  actualSizeBytes: number | null;
+  originalWidth: number | null;
+  originalHeight: number | null;
+  metadataStripped: boolean;
+  legalHold: boolean;
+  legalHoldReason: string | null;
+  retentionExpiresAt: string | null;
+  quarantineDeletedAt: string | null;
+  approvedDeletedAt: string | null;
+  previewBlockedReason: string | null;
+  createdAt: string;
+}
+
+export function fetchModerationOverview() {
+  return adminFetch<ModerationOverviewResponse>("/api/admin/moderation/overview");
+}
+
+export function fetchModerationItems(params?: {
+  queue?: "assessment" | "human_review" | "quarantined" | "critical" | "all";
+  limit?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params?.queue) sp.set("queue", params.queue);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{ items: ModerationQueueItem[] }>(
+    `/api/admin/moderation/items${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function assignModerationReviewer(
+  itemId: string,
+  reviewerUserId: string,
+  csrfToken: string,
+) {
+  return adminFetch<ModerationQueueItem>(`/api/admin/moderation/items/${itemId}/assign`, {
+    method: "POST",
+    body: { reviewerUserId },
+    csrfToken,
+  });
+}
+
+export function submitModerationReview(
+  itemId: string,
+  input: {
+    action:
+      | "approve"
+      | "reject"
+      | "quarantine"
+      | "remove"
+      | "escalate"
+      | "mark_eligible_for_restoration"
+      | "reassess";
+    reason: string;
+    falsePositiveCorrection?: boolean;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{
+    itemId: string;
+    previousState: string;
+    resultingState: string;
+    decisionId: string;
+  }>(`/api/admin/moderation/items/${itemId}/review`, {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function fetchModerationJobs(params?: { status?: string; limit?: number }) {
+  const sp = new URLSearchParams();
+  if (params?.status) sp.set("status", params.status);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{ items: ModerationJobItem[] }>(
+    `/api/admin/moderation/jobs${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function retryModerationJob(jobId: string, csrfToken: string) {
+  return adminFetch<ModerationJobItem>(`/api/admin/moderation/jobs/${jobId}/retry`, {
+    method: "POST",
+    body: {},
+    csrfToken,
+  });
+}
+
+export function fetchModerationDecisions(params?: { itemId?: string; limit?: number }) {
+  const sp = new URLSearchParams();
+  if (params?.itemId) sp.set("itemId", params.itemId);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{ items: ModerationDecisionItem[] }>(
+    `/api/admin/moderation/decisions${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function fetchModerationAuditLogs(limit = 40) {
+  return adminFetch<{
+    items: Array<{
+      id: string;
+      category: string;
+      outcome: string;
+      actorUserId: string | null;
+      targetUserId: string | null;
+      sourceContext: string | null;
+      meta: Record<string, unknown> | null;
+      createdAt: string;
+    }>;
+  }>(`/api/admin/moderation/audit-logs?limit=${limit}`);
+}
+
+export function setEmergencyPublishRestriction(
+  input: { active: boolean; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<{ active: boolean; reason: string }>(
+    "/api/admin/moderation/emergency-publish-restriction",
+    { method: "POST", body: input, csrfToken },
+  );
+}
+
+export function fetchModerationDictionaries() {
+  return adminFetch<{ items: ModerationDictionaryRecord[] }>("/api/admin/moderation/dictionaries");
+}
+
+export function createModerationDictionary(
+  input: {
+    versionTag: string;
+    name: string;
+    description?: string;
+    language?: string;
+    reason: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<ModerationDictionaryRecord>("/api/admin/moderation/dictionaries", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function upsertModerationFilterRule(
+  dictionaryId: string,
+  input: {
+    ruleKey: string;
+    pattern: string;
+    matchStrategy: "exact_word" | "phrase" | "contextual";
+    category: string;
+    severity: "non_actionable" | "moderate" | "critical";
+    action: "allow" | "flag_for_review" | "reject" | "quarantine";
+    contextRequiredCues?: string[];
+    exceptions?: string[];
+    enabled?: boolean;
+    notes?: string;
+    reason: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<unknown>(`/api/admin/moderation/dictionaries/${dictionaryId}/rules`, {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function activateModerationDictionary(
+  dictionaryId: string,
+  reason: string,
+  csrfToken: string,
+) {
+  return adminFetch<ModerationDictionaryRecord>(
+    `/api/admin/moderation/dictionaries/${dictionaryId}/activate`,
+    { method: "POST", body: { reason }, csrfToken },
+  );
+}
+
+export function rollbackModerationDictionary(
+  dictionaryId: string,
+  rollbackToDictionaryId: string,
+  reason: string,
+  csrfToken: string,
+) {
+  return adminFetch<ModerationDictionaryRecord>(
+    `/api/admin/moderation/dictionaries/${dictionaryId}/rollback`,
+    { method: "POST", body: { rollbackToDictionaryId, reason }, csrfToken },
+  );
+}
+
+export function dryRunModerationFilters(
+  input: {
+    sampleText: string;
+    dictionaryId?: string;
+    language?: string;
+    linkContext?: "general_ugc" | "profile_social" | "layout_html_css" | "official_announcement";
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{
+    isDryRun: boolean;
+    dictionaryVersion: string;
+    textAssessment: {
+      normalized: {
+        original: string;
+        canonical: string;
+        skeleton: string;
+        mixedScriptDetected: boolean;
+      };
+      matches: Array<{
+        ruleId: string;
+        pattern: string;
+        category: string;
+        severity: string;
+        action: string;
+        matchedVia: string;
+      }>;
+      ordinaryProfanityDetected: boolean;
+      targetedAbuseDetected: boolean;
+      criticalSafetyDetected: boolean;
+      recommendedAction: string;
+      highestSeverity: string;
+    };
+    linkAssessment: {
+      allowed: boolean;
+      findings: Array<{
+        raw: string;
+        normalizedUrl: string | null;
+        host: string | null;
+        allowed: boolean;
+        reasonCode: string;
+      }>;
+      blockedFindings: Array<{
+        raw: string;
+        normalizedUrl: string | null;
+        host: string | null;
+        allowed: boolean;
+        reasonCode: string;
+      }>;
+    };
+  }>("/api/admin/moderation/filters/dry-run", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function fetchLinkAllowlist() {
+  return adminFetch<{ items: LinkAllowlistRecord[] }>("/api/admin/moderation/link-allowlist");
+}
+
+export function upsertLinkAllowlistEntry(
+  input: {
+    host: string;
+    label: string;
+    allowedPathPrefixes: string[];
+    disallowedPathPrefixes?: string[];
+    allowedContexts: string[];
+    enabled: boolean;
+    notes?: string;
+    reason: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<LinkAllowlistRecord>("/api/admin/moderation/link-allowlist", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function fetchAdminMediaQueue(params?: { uploadState?: string; limit?: number }) {
+  const sp = new URLSearchParams();
+  if (params?.uploadState) sp.set("uploadState", params.uploadState);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{ items: AdminMediaQueueItem[] }>(
+    `/api/admin/moderation/media${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function setMediaLegalHold(
+  mediaId: string,
+  input: { legalHold: boolean; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<AdminMediaQueueItem>(`/api/admin/moderation/media/${mediaId}/legal-hold`, {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}

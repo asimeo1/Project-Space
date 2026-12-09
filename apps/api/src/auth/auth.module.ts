@@ -47,6 +47,21 @@ import { MfaService } from "./mfa.service.js";
 import { PasswordRecoveryService } from "./password-recovery.service.js";
 import { AdminController } from "../admin/admin.controller.js";
 import { AdminPortalService } from "../admin/admin.service.js";
+import { S3MediaStorageClient } from "@retro-social/moderation";
+import { MediaController } from "../moderation/media.controller.js";
+import { MediaQuarantineService } from "../moderation/media-quarantine.service.js";
+import {
+  ModerationAdminController,
+  ModerationGatewayController,
+} from "../moderation/moderation.controller.js";
+import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
+import { ModerationPolicyService } from "../moderation/moderation-policy.service.js";
+import {
+  MEDIA_QUARANTINE_SERVICE,
+  MEDIA_STORAGE_CLIENT,
+  MODERATION_GATEWAY_SERVICE,
+  MODERATION_POLICY_SERVICE,
+} from "../moderation/moderation.tokens.js";
 import { RbacController } from "../rbac/rbac.controller.js";
 import { RbacPermissionGuard } from "../rbac/rbac.guard.js";
 import { RbacService } from "../rbac/rbac.service.js";
@@ -92,6 +107,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     @Optional() @Inject(AUTH_DB_HANDLE) private readonly dbHandle?: DbHandle,
     @Optional() @Inject(AUTH_OWNS_DB_HANDLE) private readonly ownsDbHandle?: boolean,
     @Optional() @Inject(AUTH_PASSWORD_SERVICE) private readonly passwordService?: PasswordService,
+    @Optional() @Inject(MEDIA_STORAGE_CLIENT) private readonly mediaStorage?: S3MediaStorageClient,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -102,6 +118,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    if (this.mediaStorage) {
+      this.mediaStorage.close();
+    }
     if (this.redis) {
       this.redis.disconnect();
     }
@@ -236,10 +255,37 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       rbacService,
       enforcementService,
     );
+    const mediaStorageClient = new S3MediaStorageClient(config.s3);
+    const moderationPolicyService = new ModerationPolicyService(dbHandle, config, rbacService);
+    const mediaQuarantineService = new MediaQuarantineService(
+      dbHandle,
+      config,
+      mediaStorageClient,
+      moderationPolicyService,
+      enforcementService,
+      rbacService,
+    );
+    const moderationGatewayService = new ModerationGatewayService(
+      dbHandle,
+      config,
+      moderationPolicyService,
+      enforcementService,
+      mediaQuarantineService,
+      mediaStorageClient,
+      rbacService,
+    );
 
     return {
       module: AuthModule,
-      controllers: [AuthController, RbacController, AppealsController, AdminController],
+      controllers: [
+        AuthController,
+        RbacController,
+        AppealsController,
+        AdminController,
+        ModerationGatewayController,
+        ModerationAdminController,
+        MediaController,
+      ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
         { provide: AUTH_REDIS_CLIENT, useFactory: () => redis },
@@ -270,6 +316,10 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: SAFETY_APPEALS_SERVICE, useFactory: () => appealsService },
         { provide: SAFETY_ABUSE_SIGNALS_SERVICE, useFactory: () => abuseSignalsService },
         { provide: ADMIN_PORTAL_SERVICE, useFactory: () => adminPortalService },
+        { provide: MEDIA_STORAGE_CLIENT, useFactory: () => mediaStorageClient },
+        { provide: MODERATION_POLICY_SERVICE, useFactory: () => moderationPolicyService },
+        { provide: MEDIA_QUARANTINE_SERVICE, useFactory: () => mediaQuarantineService },
+        { provide: MODERATION_GATEWAY_SERVICE, useFactory: () => moderationGatewayService },
         AuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
@@ -303,6 +353,10 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SAFETY_APPEALS_SERVICE,
         SAFETY_ABUSE_SIGNALS_SERVICE,
         ADMIN_PORTAL_SERVICE,
+        MEDIA_STORAGE_CLIENT,
+        MODERATION_POLICY_SERVICE,
+        MEDIA_QUARANTINE_SERVICE,
+        MODERATION_GATEWAY_SERVICE,
       ],
     };
   }
