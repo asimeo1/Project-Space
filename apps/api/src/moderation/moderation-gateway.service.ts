@@ -49,6 +49,7 @@ import { VIOLATION_POLICY_MAP, type ViolationCategory } from "../safety/moderati
 import { MediaQuarantineService } from "./media-quarantine.service.js";
 import { ModerationPolicyService } from "./moderation-policy.service.js";
 import { applyProfileModerationOutcomeInTx } from "../profiles/profile-promotion.js";
+import { applyStudioLayoutModerationOutcomeInTx } from "../studio/studio-promotion.js";
 
 export function createModerationProviderSuite(config: ServerConfig): ModerationProviderSuite {
   if (
@@ -747,6 +748,13 @@ export class ModerationGatewayService {
       await applyProfileModerationOutcomeInTx(tx, {
         moderationItemId: locked.id,
         mediaObjectId: latestRev.mediaObjectId ?? null,
+        targetState,
+        now,
+      });
+
+      // Phase 4: Atomically promote or deactivate any linked Profile Studio layout revision
+      await applyStudioLayoutModerationOutcomeInTx(tx, {
+        moderationItemId: locked.id,
         targetState,
         now,
       });

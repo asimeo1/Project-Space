@@ -19,6 +19,6 @@ export function loadPublicConfig(env: NodeJS.ProcessEnv = process.env): PublicCo
     brandSlogan: env.BRAND_SLOGAN ?? "",
     publicOrigin: env.PUBLIC_ORIGIN ?? "",
     apiPublicPath: env.API_PUBLIC_PATH ?? "/api",
-    sandboxOrigin: env.SANDBOX_ORIGIN ?? "",
+    sandboxOrigin: env.SANDBOX_ORIGIN ?? env.NEXT_PUBLIC_SANDBOX_ORIGIN ?? "",
   });
 }

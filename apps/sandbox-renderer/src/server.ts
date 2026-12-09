@@ -1,48 +1,80 @@
 import { createServer } from "node:http";
 import { createLogger } from "@retro-social/logger";
+import { SANDBOX_POLICY_VERSION, createSandboxHandler } from "./render.js";
 
 /**
- * Phase 1A bootstrap only.
- * Sandbox security is NOT implemented. Do not render arbitrary user HTML/CSS.
- * Must not import auth secrets, privileged DB clients, or admin services.
+ * Phase 4 Isolated Untrusted Profile Layout Sandbox Renderer.
+ *
+ * Security invariants:
+ * - Zero database credentials, zero `@retro-social/db`, zero `@retro-social/config`, zero session cookies.
+ * - Renders ONLY pre-sanitized HTML/CSS bundles fetched over HMAC-signed internal capability requests.
+ * - Emits fail-closed CSP (`default-src 'none'; script-src 'none'; font-src 'none'; connect-src 'none'; form-action 'none'`).
  */
 const port = Number(process.env.SANDBOX_PORT ?? "3005");
+const host = process.env.SANDBOX_HOST ?? "127.0.0.1";
+const appEnv = process.env.APP_ENV ?? "local";
+const apiInternalOrigin = process.env.SANDBOX_API_INTERNAL_ORIGIN ?? "http://127.0.0.1:4000";
+const signingSecret =
+  process.env.SANDBOX_RENDER_SIGNING_SECRET ??
+  (appEnv === "local" || appEnv === "test"
+    ? "local_dev_only_sandbox_render_hmac_signing_key_v1_change_in_prod"
+    : "");
+
+if (!signingSecret || signingSecret.length < 32) {
+  throw new Error(
+    "SANDBOX_RENDER_SIGNING_SECRET must be set (>= 32 chars) for non-local sandbox-renderer",
+  );
+}
+
+const isLocalOrTest = appEnv === "local" || appEnv === "test";
+
+const frameAncestors =
+  process.env.SANDBOX_FRAME_ANCESTORS?.trim() ||
+  (isLocalOrTest
+    ? "'self' http://127.0.0.1:3000 http://localhost:3000 http://app.project-space.local:3000"
+    : "'self'");
+
+const imgSrcOrigins =
+  process.env.SANDBOX_IMG_SRC_ORIGINS?.trim() ||
+  (isLocalOrTest
+    ? "'self' http://127.0.0.1:4000 http://localhost:4000 http://127.0.0.1:9090"
+    : "'self'");
+
 const logger = createLogger({
   service: "sandbox-renderer",
-  env: process.env.APP_ENV ?? "local",
+  env: appEnv,
   level: "info",
 });
 
-const server = createServer((req, res) => {
-  if (req.url === "/health") {
-    res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(
-      JSON.stringify({
-        status: "ok",
-        service: "sandbox-renderer",
-        securityImplemented: false,
-        phase: "1A-bootstrap-only",
-      }),
-    );
-    return;
-  }
+const signingKeyId = (process.env.SANDBOX_RENDER_ACTIVE_KEY_ID ?? "v1").trim() || "v1";
 
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Sandbox (incomplete)</title></head>
-<body>
-  <h1>Sandbox renderer — incomplete</h1>
-  <p>Phase 1A bootstrap only. User-generated HTML/CSS is not rendered. Full isolation is Phase 4.</p>
-  <p>Use hostname <code>sandbox.project-space.local</code> for cookie-isolation testing — ports alone are insufficient.</p>
-</body>
-</html>`);
+const handler = createSandboxHandler({
+  apiInternalOrigin,
+  signingSecret,
+  signingKeyId,
+  frameAncestors,
+  imgSrcOrigins,
 });
 
-server.listen(port, "127.0.0.1", () => {
+const server = createServer((req, res) => {
+  void handler(req, res).catch(() => {
+    if (!res.headersSent) {
+      res.writeHead(500, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      });
+    }
+    res.end("Sandbox error");
+  });
+});
+
+server.listen(port, host, () => {
   logger.info("sandbox_started", {
     port,
-    securityImplemented: false,
+    host,
+    securityImplemented: true,
+    phase: "4",
+    policyVersion: SANDBOX_POLICY_VERSION,
   });
 });
 

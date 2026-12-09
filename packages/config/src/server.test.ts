@@ -8,6 +8,7 @@ const localEnv = {
   REDIS_URL: "redis://:local_dev_only_redis@127.0.0.1:6379",
   SESSION_SECRET: "local_dev_only_but_long_enough_secret_value_32",
   RATE_LIMIT_KEY_SECRET: "local_dev_only_distinct_rate_limit_hmac_key_32",
+  SANDBOX_RENDER_SIGNING_SECRET: "e".repeat(48),
   PUBLIC_ORIGIN: "http://app.project-space.local:3000",
   SANDBOX_ORIGIN: "http://sandbox.project-space.local:3005",
   S3_ENDPOINT: "http://127.0.0.1:9090",

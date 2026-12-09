@@ -426,10 +426,10 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
 
-      // 5. Upgrade forward from approved foundation 0003 -> 0004..0010 (Phase 1C + 1D + 1E + 1G + 2 + 3)
+      // 5. Upgrade forward from approved foundation 0003 -> 0004..0011 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(11);
+      expect(afterLatest.migrations).toHaveLength(13);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -456,11 +456,18 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "moderation_jobs",
           "moderation_link_allowlist",
           "moderation_reports",
+          "profile_layout_assets",
+          "profile_layout_drafts",
+          "profile_layout_imports",
+          "profile_layout_revisions",
+          "profile_layouts",
           "profile_revisions",
           "profile_sections",
           "profile_social_handles",
           "profiles",
+          "sandbox_render_bundles",
           "user_blocks",
+          "user_favorite_assets",
         ].sort(),
       );
 

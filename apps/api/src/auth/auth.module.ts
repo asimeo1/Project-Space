@@ -97,6 +97,11 @@ import {
 import { SocialController } from "../profiles/social.controller.js";
 import { SocialGraphService } from "../profiles/social-graph.service.js";
 import { UserReportService } from "../profiles/user-report.service.js";
+import { StudioAssetsService } from "../studio/studio-assets.service.js";
+import { StudioController } from "../studio/studio.controller.js";
+import { StudioInternalController } from "../studio/studio-internal.controller.js";
+import { StudioService } from "../studio/studio.service.js";
+import { STUDIO_ASSETS_SERVICE, STUDIO_SERVICE } from "../studio/studio.tokens.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
@@ -312,6 +317,15 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     );
     const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
     const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
+    const studioAssetsService = new StudioAssetsService(dbHandle, mediaQuarantineService);
+    const studioService = new StudioService(
+      dbHandle,
+      config,
+      studioAssetsService,
+      moderationGatewayService,
+      profileVisibilityPolicyService,
+      enforcementService,
+    );
 
     return {
       module: AuthModule,
@@ -325,6 +339,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         MediaController,
         ProfilesController,
         SocialController,
+        StudioController,
+        StudioInternalController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -368,6 +384,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: SOCIAL_GRAPH_SERVICE, useFactory: () => socialGraphService },
         { provide: DISCOVERY_SERVICE, useFactory: () => discoveryService },
         { provide: USER_REPORT_SERVICE, useFactory: () => userReportService },
+        { provide: STUDIO_ASSETS_SERVICE, useFactory: () => studioAssetsService },
+        { provide: STUDIO_SERVICE, useFactory: () => studioService },
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -411,6 +429,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SOCIAL_GRAPH_SERVICE,
         DISCOVERY_SERVICE,
         USER_REPORT_SERVICE,
+        STUDIO_ASSETS_SERVICE,
+        STUDIO_SERVICE,
       ],
     };
   }

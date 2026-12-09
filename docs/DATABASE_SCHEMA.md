@@ -204,3 +204,21 @@ User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ 
     8. `app.favorites` — private favorite members (`user_id <> target_user_id`, unique pair).
     9. `app.user_blocks` — bidirectional enforcement blocks (`blocker_user_id <> blocked_user_id`, unique pair).
   - **Runtime privilege impact:** `retro_api_runtime` receives `SELECT, INSERT, UPDATE, DELETE` on the 9 new Phase 3 tables; `retro_worker_runtime` receives minimal promotion-only grants (`SELECT, UPDATE` on `profiles` and `profile_revisions`; `SELECT, INSERT, UPDATE, DELETE` on `profile_sections` and `profile_social_handles`; column-scoped `SELECT (id, display_name), UPDATE (display_name, updated_at)` on `users`) with **zero** access to credentials, sessions, DOB, emails, private blocks/favorites, or moderation evidence; `retro_ops_readonly` retains read-only access to non-PII tables only. Verified on PostgreSQL `16.6` and `17.12` (fresh `0000->0010`, upgrade `0000..0003->0010`, concurrency, reset-rebuild, and restricted `retro_migrator`).
+
+## Phase 4 Forward Migration (`0011` Implemented Locally Only)
+
+- **Phase 4 local forward migration (`0011_phase4_profile_studio.sql`, local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0010` verbatim and operates strictly within dedicated schema `app` (**60** total tables in `app`, **12** migration journal entries `0000`–`0011`, **0** tables in `public`).
+  - Adds **7** Profile Studio & sandbox rendering tables:
+    1. `app.profile_layout_assets` — 85 original `CC0-1.0` curated starter retro assets (`palette`, `background_pattern`, `gradient`, `css_graphic`, `divider`, `badge`) with explicit `license_code`, `provenance_author`, `provenance_source`, and pure structured `spec_json` (zero external URLs).
+    2. `app.user_favorite_assets` — composite PK `(user_id, asset_id)` per-user favorites.
+    3. `app.profile_layouts` — live layout projection per user (`has_custom_layout`, `published_revision_id`, monotonic `published_revision_number`, `latest_revision_number`, `reset_to_default_at`).
+    4. `app.profile_layout_drafts` — private owner-only draft workspace (`draft_version` optimistic lock, `editor_mode`, `canonical_document_json`, `html_source`, `css_source`, `asset_refs_json`, `last_validation_json`).
+    5. `app.profile_layout_revisions` — immutable moderated revision archive (`revision_number`, `status`, `moderation_item_id`, `canonical_document_json`, `sanitized_html`, `sanitized_css`, `security_policy_version`, `published_at`).
+    6. `app.profile_layout_imports` — SpaceHey/legacy import diagnostic history with `retention_expires_at` (`30d` default) and `legal_hold`.
+    7. `app.sandbox_render_bundles` — ephemeral SHA-256 `token_hash`-keyed pre-sanitized render bundles (`source_kind`, `sanitized_html`, `sanitized_css`, `security_policy_version`, `expires_at`) consumed exclusively by `apps/sandbox-renderer` over HMAC-signed internal API calls.
+  - **Runtime privilege impact:**
+    - `retro_api_runtime` receives `SELECT, INSERT, UPDATE, DELETE` on all 7 Phase 4 tables.
+    - `retro_worker_runtime` receives **zero** access to private `app.profile_layout_drafts` and `app.user_favorite_assets`, minimal promotion grants (`SELECT, INSERT, UPDATE` on `app.profile_layouts`; `SELECT, UPDATE` on `app.profile_layout_revisions`), and strictly column-scoped retention-purge grants (`SELECT (id, expires_at), UPDATE (id), DELETE` on `app.sandbox_render_bundles`; `SELECT (id, legal_hold, retention_expires_at), UPDATE (id), DELETE` on `app.profile_layout_imports`).
+    - `retro_ops_readonly` receives read-only access only to curated `app.profile_layout_assets` and aggregate/non-private `app.profile_layouts` / `app.profile_layout_revisions` metadata (zero access to private drafts or raw import payloads).
+  - Verified on PostgreSQL `16.6` and `17.12` (fresh `0000->0011`, upgrade `0000..0003->0011`, concurrency, reset-rebuild, least-privilege role enforcement, and restricted `retro_migrator`).

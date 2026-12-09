@@ -17,6 +17,8 @@
     "@retro-social/logger": "workspace:*",
     "@retro-social/moderation": "workspace:^",
     "ioredis": "^5.4.2",
+    "css-tree": "^3.2.1",
+    "parse5": "^8.1.1",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

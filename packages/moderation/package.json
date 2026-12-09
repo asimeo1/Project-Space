@@ -15,12 +15,16 @@
     "lint": "eslint src --max-warnings=0"
   },
   "devDependencies": {
+    "@types/css-tree": "^3.2.0",
     "typescript": "^5.7.2",
     "vitest": "^4.1.12"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1187.0",
     "@aws-sdk/s3-request-presigner": "^3.1187.0",
+    "@retro-social/shared": "workspace:*",
+    "css-tree": "^3.2.1",
+    "parse5": "^8.1.1",
     "sharp": "^0.35.6",
     "zod": "^4.6.7"
   }

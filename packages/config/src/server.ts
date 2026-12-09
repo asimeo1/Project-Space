@@ -131,6 +131,11 @@ export const serverConfigSchema = z
     sessionSecret: z.string().min(32),
     /** Dedicated HMAC secret for pseudonymising Redis rate-limit identifiers (never reuse SESSION_SECRET). */
     rateLimitKeySecret: z.string().min(32),
+    /** Dedicated HMAC secret for signing API <-> isolated sandbox-renderer bundle requests. */
+    sandboxRenderSigningSecret: z.string().min(32),
+    /** Active key ID and key ring supporting zero-downtime HMAC key rotation for sandbox renderer. */
+    sandboxRenderActiveKeyId: z.string().min(1).max(32),
+    sandboxRenderSigningKeys: z.record(z.string(), z.string().min(32)),
     cookieSecure: z.boolean(),
     cookieSameSite: z.enum(["lax", "strict", "none"]),
     trustedProxyHops: z.number().int().min(0).max(5),
@@ -184,6 +189,10 @@ export const serverConfigSchema = z
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
     path: ["rateLimitKeySecret"],
+  })
+  .refine((c) => c.sandboxRenderSigningSecret !== c.sessionSecret, {
+    message: "SANDBOX_RENDER_SIGNING_SECRET must be distinct from SESSION_SECRET",
+    path: ["sandboxRenderSigningSecret"],
   });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
@@ -255,6 +264,14 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     ) {
       nonLocalFailures.push(
         "RATE_LIMIT_KEY_SECRET is missing, placeholder, or inadequately generated",
+      );
+    }
+    if (
+      includesAny(cfg.sandboxRenderSigningSecret, PLACEHOLDER_SECRETS) ||
+      cfg.sandboxRenderSigningSecret.length < 32
+    ) {
+      nonLocalFailures.push(
+        "SANDBOX_RENDER_SIGNING_SECRET is missing, placeholder, or inadequately generated",
       );
     }
     if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
@@ -375,6 +392,25 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const sandboxActiveKeyId = (env.SANDBOX_RENDER_ACTIVE_KEY_ID ?? "v1").trim() || "v1";
+  const sandboxPrimarySecret =
+    env.SANDBOX_RENDER_SIGNING_SECRET ??
+    (isLocal ? "local_dev_only_sandbox_render_hmac_signing_key_v1_change_in_prod" : "");
+  const sandboxKeyRing: Record<string, string> = {};
+  if (env.SANDBOX_RENDER_SIGNING_KEYS?.trim()) {
+    for (const pair of env.SANDBOX_RENDER_SIGNING_KEYS.split(",")) {
+      const idx = pair.indexOf(":");
+      if (idx > 0) {
+        const k = pair.slice(0, idx).trim();
+        const v = pair.slice(idx + 1).trim();
+        if (k && v) sandboxKeyRing[k] = v;
+      }
+    }
+  }
+  if (!sandboxKeyRing[sandboxActiveKeyId] && sandboxPrimarySecret) {
+    sandboxKeyRing[sandboxActiveKeyId] = sandboxPrimarySecret;
+  }
+
   const cfg = serverConfigSchema.parse({
     public: publicConfig,
     databaseUrl: env.DATABASE_URL ?? "",
@@ -383,6 +419,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     redisUrl: env.REDIS_URL ?? "",
     sessionSecret: env.SESSION_SECRET ?? "",
     rateLimitKeySecret: env.RATE_LIMIT_KEY_SECRET ?? "",
+    sandboxRenderSigningSecret: sandboxPrimarySecret,
+    sandboxRenderActiveKeyId: sandboxActiveKeyId,
+    sandboxRenderSigningKeys: sandboxKeyRing,
     cookieSecure: (env.COOKIE_SECURE ?? (isLocal ? "false" : "true")) === "true",
     cookieSameSite: (env.COOKIE_SAMESITE ?? "lax") as "lax" | "strict" | "none",
     trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? "0"),

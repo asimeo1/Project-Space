@@ -99,6 +99,13 @@ const API_MUTABLE_TABLES = [
   "featured_friends",
   "favorites",
   "user_blocks",
+  "profile_layout_assets",
+  "user_favorite_assets",
+  "profile_layouts",
+  "profile_layout_drafts",
+  "profile_layout_revisions",
+  "profile_layout_imports",
+  "sandbox_render_bundles",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -120,6 +127,8 @@ const OPS_READONLY_METADATA_TABLES = [
   "role_permissions",
   "moderation_filter_dictionaries",
   "moderation_link_allowlist",
+  "profile_layout_assets",
+  "profile_layouts",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -617,7 +626,27 @@ export async function provisionDatabaseRoles(
       `GRANT SELECT, UPDATE ON "app"."profiles", "app"."profile_revisions" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT (${columnList(["id", "display_name"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
+      `GRANT SELECT (${columnList(["id", "display_name", "account_status"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
+    );
+    // Phase 4 Profile Studio Layout Promotion & Retention Worker Grants (strict least-privilege):
+    // Worker verifies live eligibility (policy version, active account/enforcements, active approved assets & media),
+    // promotes approved layout revisions, revokes superseded/quarantined bundles, and purges expired bundles/imports ONLY.
+    // ZERO access to private user profile_layout_drafts, credentials, sessions, DOB, or emails!
+    await client.query(`GRANT SELECT, INSERT, UPDATE ON "app"."profile_layouts" TO ${workerIdent}`);
+    await client.query(
+      `GRANT SELECT, UPDATE, DELETE ON "app"."profile_layout_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "slug", "availability_status", "moderation_status"])}) ON "app"."profile_layout_assets" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

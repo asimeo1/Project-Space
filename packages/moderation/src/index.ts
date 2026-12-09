@@ -4,3 +4,6 @@ export * from "./link-policy.js";
 export * from "./providers.js";
 export * from "./media.js";
 export * from "./pipeline.js";
+export * from "./studio/security-policy.js";
+export * from "./studio/html-css-sanitizer.js";
+export * from "./studio/layout-engine.js";

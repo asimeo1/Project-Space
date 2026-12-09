@@ -23,5 +23,28 @@
   --color-bronze-bg: #fdf1e6;
   --color-online: #167a36;
   --color-danger: #b00000;
-  --font-ui: Verdana, Tahoma, Arial, sans-serif;
+  /* Approved Project Space Public Typography System (Part I §6–7) */
+  --font-ui: "Courier New", Courier, "Liberation Mono", monospace;
+  --font-code: "Courier New", Courier, "Liberation Mono", monospace;
+  --font-admin-ui: Verdana, Tahoma, Arial, sans-serif;
+  --text-page-title: 18px;
+  --lh-page-title: 1.3;
+  --text-section-head: 13px;
+  --lh-section-head: 1.35;
+  --text-profile-name: 17px;
+  --lh-profile-name: 1.25;
+  --text-nav: 11.5px;
+  --lh-nav: 1.25;
+  --text-body: 13px;
+  --lh-body: 1.48;
+  --text-label: 12px;
+  --lh-label: 1.35;
+  --text-button: 12px;
+  --lh-button: 1.25;
+  --text-meta: 11.5px;
+  --lh-meta: 1.35;
+  --text-caption: 11px;
+  --lh-caption: 1.35;
+  --text-status: 11.5px;
+  --lh-status: 1.25;
 }

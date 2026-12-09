@@ -221,3 +221,30 @@ All authenticated writes enforce `AuthSessionGuard`, `AuthCsrfGuard("authenticat
 - `GET /v1/search/members?q=&page=&limit=` (`OptionalAuthSessionGuard`): safe `ESCAPE '!'` LIKE search over `username`, `display_name`, and approved `bio` for `discoverable_in_search = true` public eligible members, excluding blocked/minors/suspended accounts.
 - `GET /v1/landing/showcases` (`OptionalAuthSessionGuard`): returns `{ topProSupporters: { phase10Pending: true, items: [] }, newMembers: [...] }` — never fabricates Pro Supporters before Phase 10 and returns at most `3` real verified-adult opt-in completed members matching `REQ-LAND-008` (`NEW-MEMBER-WINDOW` default 7 days).
 - `POST /v1/reports` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): submits confidential user/profile reports mapped onto Phase 1E `app.moderation_cases` and `app.moderation_reports` without exposing reporter identity to the reported member (`createdByUserId: null`).
+
+## Phase 4 — Advanced Profile Studio & Isolated Sandbox Rendering (Local/CI Only)
+
+All authenticated Studio writes enforce `AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AccountEnforcementService` (`profile_editing` capability check on publish & restore), strict validation, AST sanitization (`parse5` + `css-tree`), and server-side asset/media entitlement checks.
+
+### Profile Studio Authoring & Lifecycle (`/v1/profile/studio/*`)
+
+- `GET /v1/profile/studio/state` (`AuthSessionGuard`): returns the creator's draft (`draftVersion`, `editorMode`, `canonicalDocumentJson`, `htmlSource`, `cssSource`), published layout summary, pending revision metadata, curated font list (`11` system fonts), decorative placement zones (`12`), protected host section rules, and policy budgets.
+- `PUT /v1/profile/studio/draft` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): saves private draft with optimistic locking (`expectedDraftVersion`); returns `409 DRAFT_VERSION_CONFLICT` on stale tabs.
+- `POST /v1/profile/studio/sync` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): executes deterministic bidirectional Visual↔Code sync (`visual_to_code` | `code_to_visual`) using the 4-tier code preservation model (`advancedCodeIslands`) and returns structured diagnostics.
+- `POST /v1/profile/studio/preview` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): sanitizes and compiles draft/code into an ephemeral `app.sandbox_render_bundles` record (`15m` TTL) and returns a signed-capability `sandboxRenderUrl` pointing to `SANDBOX_ORIGIN/render/:token`.
+- `POST /v1/profile/studio/publish` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): verifies `profile_editing` capability + strict custom media entitlements (`status = 'approved'`), compiles sanitized HTML/CSS, creates an immutable `app.profile_layout_revisions` snapshot, and routes through Phase 2 `ModerationGatewayService` (`profile_layout_html_css`) with monotonic `published_revision_number` promotion.
+- `GET /v1/profile/studio/revisions` & `POST /v1/profile/studio/revisions/:revisionId/restore` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")` on restore): lists immutable revision history and restores any non-rejected/non-quarantined owner revision through capability checks, entitlement re-verification, and Phase 2 moderation.
+- `POST /v1/profile/studio/reset-default` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): non-destructively deactivates `has_custom_layout` so the profile falls back to the accessible Courier New Standard Profile while preserving the revision archive and all user/social/profile data.
+- `POST /v1/profile/studio/import` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): SpaceHey / legacy HTML+CSS diagnostic importer (`256 KiB` cap, `413 IMPORT_PAYLOAD_TOO_LARGE`), persists sanitized import diagnostics with 30-day retention (`app.profile_layout_imports`), optionally applies to draft.
+- `GET /v1/profile/studio/export` (`AuthSessionGuard`): returns privacy-redacted portable JSON + sanitized HTML/CSS export (zero user IDs, emails, tokens, private URLs, or hostnames).
+
+### Curated Starter Assets & Custom Studio Media (`/v1/profile/studio/assets*`, `/v1/profile/studio/media*`)
+
+- `GET /v1/profile/studio/assets` (`AuthSessionGuard`): searches/filters 85 original `CC0-1.0` starter retro assets (`palette`, `background_pattern`, `gradient`, `css_graphic`, `divider`, `badge`) with per-user favorite flags.
+- `POST|DELETE /v1/profile/studio/assets/:assetId/favorite` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): toggles per-user asset favorites.
+- `GET /v1/profile/studio/media`, `POST /v1/profile/studio/media/uploads/initiate`, `POST /v1/profile/studio/media/uploads/:mediaId/complete` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")` on writes): custom studio image upload pipeline routed exclusively through Phase 2 S3 quarantine, magic-byte validation, `sharp` re-encoding/EXIF strip, and moderation.
+
+### Public Layout Retrieval & Internal Sandbox Fetch (`/v1/users/:username/layout`, `/v1/internal/sandbox/bundles/:tokenHash`)
+
+- `GET /v1/users/:username/layout` (`OptionalAuthSessionGuard`): enforces identical Phase 3 `ProfileVisibilityPolicyService.canViewProfile()` checks (returning `404 PROFILE_NOT_FOUND` on unauthorized/blocked/suspended targets), re-compiles on `CURRENT_SECURITY_POLICY_VERSION` drift, and mints a short-lived (`10m`) opaque capability URL to `SANDBOX_ORIGIN/render/:token`.
+- `GET /v1/internal/sandbox/bundles/:tokenHash` (HMAC-SHA256 authenticated via `x-sandbox-timestamp` + `x-sandbox-signature`, zero session cookies): consumed solely by `apps/sandbox-renderer`; enforces strict 64-hex `tokenHash`, constant-time signature comparison, ±60s replay window, and `410 GONE` on expired bundles.

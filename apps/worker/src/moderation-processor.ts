@@ -811,6 +811,7 @@ export class ModerationJobProcessor {
         outcome.targetState,
         now,
       );
+      await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1133,6 +1134,224 @@ export class ModerationJobProcessor {
             [row.user_id, nextAvatar, nextPendingAvatar, nextBanner, nextPendingBanner, nowIso],
           );
         }
+      }
+    }
+  }
+
+  /**
+   * Phase 4 + P4-REV-06: Atomically promotes or quarantines/deactivates a Profile Studio layout
+   * revision linked to a moderation item, enforcing monotonic `published_revision_number` ordering
+   * under `FOR UPDATE`, current security policy version, author standing, live asset/media approval,
+   * and immediate `sandbox_render_bundles` revocation.
+   */
+  private async applyPhase4LayoutPromotion(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+    const revRes = await client.query<{
+      id: string;
+      user_id: string;
+      revision_number: number;
+      status: string;
+      security_policy_version: string;
+      canonical_document_json: Record<string, unknown>;
+    }>(
+      `SELECT id, user_id, revision_number, status, security_policy_version, canonical_document_json
+       FROM app.profile_layout_revisions
+       WHERE moderation_item_id = $1::uuid
+       ORDER BY revision_number DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [moderationItemId],
+    );
+    const rev = revRes.rows[0];
+    if (!rev) return;
+
+    await client.query(
+      `INSERT INTO app.profile_layouts (user_id, has_custom_layout, published_revision_number, latest_revision_number, created_at, updated_at)
+       VALUES ($1::uuid, false, 0, $2, $3::timestamptz, $3::timestamptz)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [rev.user_id, rev.revision_number, nowIso],
+    );
+
+    const layoutRes = await client.query<{
+      published_revision_id: string | null;
+      published_revision_number: number;
+    }>(
+      `SELECT published_revision_id, published_revision_number
+       FROM app.profile_layouts
+       WHERE user_id = $1::uuid
+       FOR UPDATE`,
+      [rev.user_id],
+    );
+    const current = layoutRes.rows[0];
+    const currentNum = Number(current?.published_revision_number ?? 0);
+
+    if (targetState === "approved") {
+      if (rev.status === "pending_moderation" && rev.revision_number > currentNum) {
+        // P4-REV-06 check 1: current security policy version
+        if (rev.security_policy_version !== "2026-12-p4-v2") {
+          return;
+        }
+        // P4-REV-06 check 2: moderation item must be approved
+        const itemRes = await client.query<{ lifecycle_state: string }>(
+          `SELECT lifecycle_state FROM app.moderation_items WHERE id = $1::uuid LIMIT 1`,
+          [moderationItemId],
+        );
+        if (itemRes.rows[0]?.lifecycle_state !== "approved") {
+          return;
+        }
+        // P4-REV-06 check 3: author must be active & not profile_editing restricted
+        const authorRes = await client.query<{ account_status: string }>(
+          `SELECT account_status FROM app.users WHERE id = $1::uuid LIMIT 1`,
+          [rev.user_id],
+        );
+        if (authorRes.rows[0]?.account_status !== "active") {
+          return;
+        }
+        const enfRes = await client.query<{ one: number }>(
+          `SELECT 1 AS one
+           FROM app.account_enforcements
+           WHERE user_id = $1::uuid
+             AND status = 'active'
+             AND (ends_at IS NULL OR ends_at > $2::timestamptz)
+             AND (
+               enforcement_type IN ('suspend', 'terminate', 'temporary_suspension', 'permanent_termination')
+               OR COALESCE(capability_restrictions->>'profile_editing', 'false') = 'true'
+             )
+           LIMIT 1`,
+          [rev.user_id, nowIso],
+        );
+        if (enfRes.rows.length > 0) {
+          return;
+        }
+        // P4-REV-06 check 4: referenced assets & custom media must still be active and approved
+        const assetSlugs = new Set<string>();
+        const mediaIds = new Set<string>();
+        const doc = rev.canonical_document_json ?? {};
+        const theme = (doc.theme ?? {}) as Record<string, unknown>;
+        if (typeof theme.pageBackgroundAssetSlug === "string" && theme.pageBackgroundAssetSlug) {
+          assetSlugs.add(theme.pageBackgroundAssetSlug);
+        }
+        if (typeof theme.pageBackgroundMediaId === "string" && theme.pageBackgroundMediaId) {
+          mediaIds.add(theme.pageBackgroundMediaId);
+        }
+        const sections = Array.isArray(doc.sections) ? doc.sections : [];
+        for (const s of sections) {
+          if (!s || typeof s !== "object") continue;
+          const style = ((s as Record<string, unknown>).style ?? {}) as Record<string, unknown>;
+          if (typeof style.backgroundAssetSlug === "string" && style.backgroundAssetSlug) {
+            assetSlugs.add(style.backgroundAssetSlug);
+          }
+          if (typeof style.backgroundMediaId === "string" && style.backgroundMediaId) {
+            mediaIds.add(style.backgroundMediaId);
+          }
+          const blocks = Array.isArray((s as Record<string, unknown>).blocks)
+            ? ((s as Record<string, unknown>).blocks as unknown[])
+            : [];
+          for (const b of blocks) {
+            if (!b || typeof b !== "object") continue;
+            const bo = b as Record<string, unknown>;
+            if (typeof bo.assetSlug === "string" && bo.assetSlug) assetSlugs.add(bo.assetSlug);
+            if (typeof bo.mediaId === "string" && bo.mediaId) mediaIds.add(bo.mediaId);
+          }
+        }
+        if (assetSlugs.size > 0) {
+          const slugArr = [...assetSlugs];
+          const aRes = await client.query<{ slug: string }>(
+            `SELECT slug
+             FROM app.profile_layout_assets
+             WHERE slug = ANY($1::text[])
+               AND availability_status = 'active'
+               AND moderation_status = 'approved'`,
+            [slugArr],
+          );
+          if (aRes.rows.length !== slugArr.length) return;
+        }
+        if (mediaIds.size > 0) {
+          const idArr = [...mediaIds];
+          const mRes = await client.query<{ id: string }>(
+            `SELECT m.id
+             FROM app.media_objects m
+             INNER JOIN app.moderation_items mi ON mi.id = m.moderation_item_id
+             WHERE m.id = ANY($1::uuid[])
+               AND m.owner_user_id = $2::uuid
+               AND m.upload_state = 'approved'
+               AND mi.lifecycle_state = 'approved'`,
+            [idArr, rev.user_id],
+          );
+          if (mRes.rows.length !== idArr.length) return;
+        }
+
+        await client.query(
+          `UPDATE app.profile_layout_revisions
+           SET status = 'approved_published', published_at = $2::timestamptz, updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.profile_layouts
+           SET published_revision_id = $2::uuid,
+               published_revision_number = $3,
+               has_custom_layout = true,
+               fallback_enforced_reason = NULL,
+               updated_at = $4::timestamptz
+           WHERE user_id = $1::uuid`,
+          [rev.user_id, rev.id, rev.revision_number, nowIso],
+        );
+        await client.query(
+          `UPDATE app.sandbox_render_bundles
+           SET revoked_at = $2::timestamptz
+           WHERE target_user_id = $1::uuid
+             AND source_kind = 'published'
+             AND revoked_at IS NULL`,
+          [rev.user_id, nowIso],
+        );
+      } else if (rev.status === "pending_moderation") {
+        await client.query(
+          `UPDATE app.profile_layout_revisions
+           SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nowIso],
+        );
+      }
+    } else if (
+      targetState === "rejected" ||
+      targetState === "quarantined" ||
+      targetState === "removed"
+    ) {
+      const nextStatus = targetState === "rejected" ? "rejected" : "quarantined";
+      await client.query(
+        `UPDATE app.profile_layout_revisions
+         SET status = $2, updated_at = $3::timestamptz
+         WHERE id = $1::uuid`,
+        [rev.id, nextStatus, nowIso],
+      );
+      if (current?.published_revision_id === rev.id) {
+        await client.query(
+          `UPDATE app.profile_layouts
+           SET published_revision_id = NULL,
+               has_custom_layout = false,
+               fallback_enforced_reason = $2,
+               updated_at = $3::timestamptz
+           WHERE user_id = $1::uuid`,
+          [rev.user_id, `moderation_${targetState}`, nowIso],
+        );
+        await client.query(
+          `UPDATE app.sandbox_render_bundles
+           SET revoked_at = $2::timestamptz
+           WHERE target_user_id = $1::uuid
+             AND revoked_at IS NULL`,
+          [rev.user_id, nowIso],
+        );
       }
     }
   }

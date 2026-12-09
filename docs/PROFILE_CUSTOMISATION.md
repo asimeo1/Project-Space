@@ -97,6 +97,16 @@ Apply layout → backup current → copy into editor → preserve identity/frien
 - Custom code islands round-trip as opaque safe markup
 - Never string-replace HTML as source of truth
 
+## Phase 4 Implementation Status
+
+Implemented on `phase-4-profile-studio`:
+- Canonical document schema (`ProfileLayoutDocumentV1`, 11 curated fonts, 12 decorative zones, 4-tier code preservation): `packages/shared/src/studio.ts`
+- AST sanitizer (`parse5` + `css-tree`), bidirectional Visual↔Code sync, SpaceHey importer, and redacted export: `packages/moderation/src/studio/*`
+- Zero-privilege isolated sandbox HTTP renderer (`apps/sandbox-renderer`) with fail-closed CSP, HMAC-signed internal capability fetch, and zero DB/cookie/secret access
+- Full Studio API & worker promotion/retention: `apps/api/src/studio/*`, `apps/worker/src/moderation-processor.ts`, `apps/worker/src/retention-purge.ts`
+- Interactive `/profile/studio` workspace (Visual / CodeMirror 6 / Split View, 85 original CC0-1.0 starter assets, Import/Export, Version History/Restore, Reset to Default) & host-controlled `/u/[username]` `"View Standard Profile (Default Layout)"` toggle
+- Detailed specs: `docs/PROFILE_STUDIO_SPECIFICATION.md`, `docs/SANDBOX_THREAT_MODEL.md`, `docs/ASSET_ARCHITECTURE_AND_LICENSING.md`
+
 ## Sandbox trust boundary (P0-06)
 
 A separate application folder is **not** sufficient isolation. Security is enforced by **origin, cookies, CSP, iframe flags, and credential-free content delivery**.
