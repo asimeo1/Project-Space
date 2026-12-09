@@ -1,7 +1,7 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "./schema/index.js";
-import { resolvePostgresTlsConfig, type PostgresTlsOptions } from "./tls.js";
+import { buildPostgresPoolConfig, type PostgresTlsOptions } from "./tls.js";
 
 const { Pool } = pg;
 
@@ -32,16 +32,15 @@ export type DbHandle = {
  * never from `apps/web`, `apps/sandbox-renderer`, or browser-shared packages.
  */
 export function createDb(options: CreateDbOptions): DbHandle {
-  const ssl = resolvePostgresTlsConfig(options.connectionString, options.tls);
-  const pool = new Pool({
-    connectionString: options.connectionString,
+  const poolConfig = buildPostgresPoolConfig(options.connectionString, {
     max: options.max ?? 10,
     idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
     connectionTimeoutMillis: options.connectionTimeoutMillis ?? 10_000,
-    application_name: options.applicationName ?? "retro-social",
+    applicationName: options.applicationName ?? "retro-social",
     options: "-c search_path=app,pg_catalog",
-    ...(ssl ? { ssl } : {}),
+    tls: options.tls,
   });
+  const pool = new Pool(poolConfig);
 
   const db = drizzle(pool, { schema });
 
@@ -64,4 +63,9 @@ export {
   type ConsumeAccountTokenOptions,
 } from "./tokens.js";
 export { recordAuditLog, recordSecurityEvent, enqueueOutboxEvent } from "./events.js";
-export { resolvePostgresTlsConfig, type PostgresTlsOptions } from "./tls.js";
+export {
+  buildPostgresPoolConfig,
+  resolvePostgresTlsConfig,
+  type BuildPostgresPoolConfigOptions,
+  type PostgresTlsOptions,
+} from "./tls.js";

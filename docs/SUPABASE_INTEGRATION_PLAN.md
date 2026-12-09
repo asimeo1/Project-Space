@@ -1,26 +1,27 @@
 # Project Space — Supabase Managed PostgreSQL Integration Plan (Phase 1B-S)
 
-**Status:** **Stage A (Local Hardening & Infrastructure Verification) COMPLETE** on branch `phase-1bs-stage-a-hardening` — **Stage B (Hosted Supabase Setup) LOCKED / NOT EXECUTED** (zero hosted database modifications; no merge into `main`; Phase 1C remains paused)  
+**Status:** **Stage A — Revision 1 (Targeted Correction) COMPLETE** on branch `phase-1bs-stage-a-hardening` — **Stage B (Hosted Supabase Setup) LOCKED / NOT EXECUTED** (zero hosted database modifications; no merge into `main`; Phase 1C remains paused)  
 **Target Hosted Project:** `Project Space`  
 **Supabase Project Reference:** `tiwkuxgetostpherkpsp`  
 **Project URL:** `https://tiwkuxgetostpherkpsp.supabase.co`  
 **Region / Compute:** West EU (Ireland) / Micro (current plan — **zero paid add-ons authorized**)  
-**Repository / Branch:** `asimeo1/Project-Space` (`phase-1bs-stage-a-hardening` branched from `phase-1b-database-foundation`)
+**Repository / Branch:** `asimeo1/Project-Space` (`phase-1bs-stage-a-hardening`)
 
 ---
 
 ## Epistemic Classification Legend
 
 Every technical statement in this document is explicitly tagged:
-- **[VERIFIED FACT]** — Directly verified in the repository, migrations (`0000`–`0003`), `pnpm-lock.yaml`, local PostgreSQL 16.6 tests, or GitHub Actions CI.
-- **[ASSUMPTION / PENDING LIVE READ-ONLY VERIFICATION]** — Standard Supabase managed PostgreSQL behavior that has **not yet been queried live** against `tiwkuxgetostpherkpsp` because the read-only Supabase MCP server remains disconnected in this session (`GetDynamicTools(pattern: "supabase")` returned `matches: []`).
-- **[STAGE B ACTION — NOT EXECUTED]** — Hosted Supabase configuration or SQL procedure prepared for Stage B, strictly held for explicit owner authorization after Stage A review.
+- **[VERIFIED FACT — REPO/CI]** — Directly verified in the repository, migrations (`0000`–`0003`), `pnpm-lock.yaml`, local PG 16.6 & PG 17.12 test runs, or GitHub Actions CI.
+- **[VERIFIED FACT — LIVE READ-ONLY MCP]** — Directly verified via non-mutating `SELECT` queries over the project-scoped read-only `user-supabase` MCP connection (`supabase_read_only_user`, `default_transaction_read_only = on`) against `tiwkuxgetostpherkpsp`.
+- **[MANUAL DASHBOARD VERIFICATION REQUIRED]** — Setting that cannot be verified through SQL alone and MUST be confirmed in the Supabase Dashboard before Stage B (e.g. PostgREST Data API disablement, Supabase Auth disablement, Root CA bundle download).
+- **[STAGE B ACTION — NOT EXECUTED]** — Hosted Supabase configuration or SQL procedure prepared for Stage B, strictly held for explicit owner authorization after Stage A Rev 1 review.
 
 ---
 
 ## 1. Preserved Architecture & Non-Goals
 
-**[VERIFIED FACT]** Project Space's architecture is preserved unchanged:
+**[VERIFIED FACT — REPO/CI]** Project Space's architecture is preserved unchanged:
 - **Frontend:** Next.js (`apps/web`) + separate untrusted profile sandbox (`apps/sandbox-renderer`)
 - **Backend & Workers:** NestJS (`apps/api`) + background workers (`apps/worker`)
 - **Data Access:** Drizzle ORM (`@retro-social/db`) over dedicated PostgreSQL schema `app`
@@ -34,82 +35,83 @@ Every technical statement in this document is explicitly tagged:
 
 ---
 
-## 2. Dedicated Application Schema (`app`) — Option A Implemented **[VERIFIED FACT]**
+## 2. Live Hosted Supabase Inspection Findings (`tiwkuxgetostpherkpsp`) **[VERIFIED FACT — LIVE READ-ONLY MCP]**
 
-**[VERIFIED FACT]** Stage A implemented **Option A (Dedicated PostgreSQL `app` Schema)** via forward migration `0003_phase1bs_app_schema.sql`:
-- **Committed migration history preserved untouched:** `0000_famous_mongoose.sql`, `0001_phase1b_rev1_hardening.sql`, and `0002_phase1b_rev2_hardening.sql` are byte-for-byte unchanged.
-- **Forward migration `0003_phase1bs_app_schema.sql`:** Creates schema `"app"`, executes `REVOKE ALL ON SCHEMA "app" FROM PUBLIC`, and atomically relocates all 26 tables via `ALTER TABLE "public"."<table_name>" SET SCHEMA "app"` (preserving every primary key, foreign key, composite FK, unique index, partial index, CHECK constraint, and owned sequence).
-- **Drizzle schema parity:** All 13 schema modules under `packages/db/src/schema/` use `appSchema = pgSchema("app")` (`appSchema.table(...)`), verified with `drizzle-kit check` and `drizzle-kit generate` reporting **zero schema drift**.
-- **Secure `search_path`:** `packages/db/src/client.ts` pins `options: "-c search_path=app,pg_catalog"`, and `packages/db/src/roles.ts` sets `ALTER ROLE <role> SET search_path = app, pg_catalog` for all managed roles.
-- **Eliminating transient `public` exposure during fresh Stage B hosted initialization:** Before running `0000 -> 0003` on a fresh hosted Supabase database in Stage B, the owner MUST first disable Supabase Data API (PostgREST) / remove `public` from exposed schemas and revoke `PUBLIC`/`anon`/`authenticated` privileges on `public` so that tables created transiently during `0000 -> 0002` before `0003` moves them to `app` are never exposed via PostgREST.
+Executed exclusively over read-only `user-supabase` (`session_user = supabase_read_only_user`, `is_superuser = off`, `default_transaction_read_only = on`); write-capable `plugin-supabase-supabase` was NEVER invoked:
 
----
-
-## 3. Managed PostgreSQL Compatibility Matrix
-
-| Dimension | Local / CI Baseline **[VERIFIED FACT]** | Hosted Supabase (`tiwkuxgetostpherkpsp`) | Stage A / Stage B Control |
-|---|---|---|---|
-| PostgreSQL version | `16.6-alpine` | **[ASSUMPTION / PENDING]** PG 15.x or 16.x | Verify `SELECT version();` via read-only MCP before Stage B. |
-| Superuser access | Local/CI `retrosocial_test` is non-superuser `CREATEROLE` | **[ASSUMPTION / PENDING]** No true `SUPERUSER`; `postgres` is privileged non-superuser | Dedicated Supabase-safe SQL procedure in `PHASE_1BS_STAGE_A_REPORT.md` §9 (never runs local `roles.ts` against hosted DB). |
-| Managed schemas | `app`, `drizzle`, locked-down `public` | **[ASSUMPTION / PENDING]** `public`, `auth`, `storage`, `realtime`, `extensions`, `vault`, etc. | All 26 Project Space tables isolated in `app`; Supabase-managed schemas strictly untouched. |
-| Managed roles | Custom roles only | **[ASSUMPTION / PENDING]** `postgres`, `anon`, `authenticated`, `service_role`, `supabase_admin`, etc. | Strictly untouched; object-specific grants on `app` and `drizzle` only. |
-| Session advisory locks | `pg_try_advisory_lock(0x52534442, 0x4d494752)` | **[ASSUMPTION / PENDING]** Supported on Direct (`5432`) and Supavisor **Session mode (`5432`)**; unsupported on Transaction mode (`6543`) | Pin `retro_migrator` strictly to Supavisor Session mode (port `5432`). |
-| Verified TLS | `resolvePostgresTlsConfig()` enforced in `client.ts` & `migrate.ts` | **[VERIFIED FACT — Driver Control]** Rejects `sslmode=require`/omitted/`rejectUnauthorized: false` on non-loopback hosts | Mandatory `sslmode=verify-full` + `rejectUnauthorized: true` + `servername` + optional Supabase Root CA (`DATABASE_SSL_CA` / `DATABASE_SSL_CA_PATH`). |
+| Inspection Dimension | Live Verified Result on `tiwkuxgetostpherkpsp` | Architectural / Stage B Impact |
+|---|---|---|
+| **PostgreSQL Version** | `PostgreSQL 17.12 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 15.2.0, 64-bit` | Exact-version `postgres:17.12-alpine` added to CI matrix alongside `postgres:16.6-alpine`. |
+| **Database & Owner** | Database `postgres`, owner `postgres` (`datacl`: `postgres=CTc/postgres`, `has_database_privilege('postgres', 'postgres', 'CREATE') = true`) | `postgres` is non-superuser `CREATEROLE` + DB owner; Stage B.1 uses `GRANT retro_migrator TO CURRENT_USER WITH SET TRUE` temporarily to assign `app`/`drizzle` ownership without permanent DB-wide `CREATE` for `retro_migrator`. |
+| **Connection Limit** | `max_connections = 60` | Strict per-service pool caps required (Session-mode initial pooling, total runtime pools well under 60). |
+| **Existing Schemas** | `auth` (`supabase_admin`), `extensions` (`postgres`), `graphql` (`supabase_admin`), `graphql_public` (`supabase_admin`), `information_schema`, `pg_catalog`, `pg_toast`, `pgbouncer` (`pgbouncer`), `public` (`pg_database_owner`), `realtime` (`supabase_admin`), `storage` (`supabase_admin`), `vault` (`supabase_admin`) | Neither `app` nor `drizzle` exists yet; Supabase-managed schemas remain strictly untouched. |
+| **Existing Tables in `public`** | `0` tables (`list_tables(schemas: ["public"])` returned `[]`) | Clean target database ready for controlled Stage B initialization. |
+| **Installed Extensions** | `pg_stat_statements 1.11` (`extensions`), `pgcrypto 1.3` (`extensions`), `plpgsql 1.0` (`pg_catalog`), `supabase_vault 0.3.2` (`vault`), `uuid-ossp 1.1` (`extensions`) | Migrations `0000`–`0003` rely solely on built-in `gen_random_uuid()`; zero additional extensions required. |
+| **Non-System Roles** | `anon`, `authenticated`, `authenticator`, `dashboard_user`, `postgres` (`CREATEROLE`, `CREATEDB`, `REPLICATION`, `BYPASSRLS`, `rolsuper = false`), `service_role` (`BYPASSRLS`), `supabase_admin` (`SUPERUSER`), `supabase_auth_admin`, `supabase_etl_admin`, `supabase_privileged_role`, `supabase_read_only_user` (`BYPASSRLS`, member of `pg_read_all_data` & `pg_monitor`), `supabase_realtime_admin`, `supabase_replication_admin`, `supabase_storage_admin` | Strictly untouched. Note critical security property of `supabase_read_only_user` (see §7). |
+| **Critical `pg_default_acl` Finding** | Objects created by `postgres` or `supabase_admin` in `public` **automatically grant full DML (`arwdDxtm`) on tables, `rwU` on sequences, and `X` on functions to `anon`, `authenticated`, and `service_role`** | **CRITICAL:** Migrations `0000 -> 0003` MUST NEVER be run as `postgres`. Running strictly as `retro_migrator` with explicit `ALTER DEFAULT PRIVILEGES FOR ROLE retro_migrator` revocations prevents `anon`/`authenticated`/`service_role` from ever receiving privileges on Project Space tables even transiently during `0000 -> 0002`. |
+| **PostgREST Data API & Auth Status** | **[MANUAL DASHBOARD VERIFICATION REQUIRED]** Not determinable via SQL alone | Owner MUST verify PostgREST Data API is disabled (or `public` and `app` excluded from exposed schemas) and Supabase Auth is disabled in the Dashboard prior to Stage B. |
 
 ---
 
-## 4. Connection Architecture, Initial Session-Mode Pooling & Verified TLS
+## 3. Dedicated Application Schema (`app`) & Deterministic Migration Execution **[VERIFIED FACT — REPO/CI]**
 
-**[VERIFIED FACT]** Initial hosted pooling uses **Supavisor Session mode (port `5432`, IPv4-compatible, $0 add-on cost)** for all workloads until live workload telemetry justifies evaluating Transaction mode (port `6543`, which prohibits session advisory locks and named prepared statements):
+- **Committed migrations `0000`–`0003` preserved byte-for-byte untouched.**
+- **Deterministic `search_path` & zero DB-wide `CREATE` (`packages/db/src/migrate.ts`):**
+  - `applyMigrationsOnLockedClient()` uses Drizzle's `readMigrationFiles()` parser/hasher and checks `information_schema.schemata` before issuing `CREATE SCHEMA IF NOT EXISTS`, allowing restricted `retro_migrator` owning pre-provisioned `app` and `drizzle` schemas to execute all migrations with **zero** permanent database-wide `CREATE` privilege.
+  - When `app.users` does not exist yet (fresh `0000 -> 0003` or upgrading from `0000`/`0001`/`0002`), the migration session explicitly sets `SET search_path = public, app, pg_catalog` so legacy unqualified DDL in `0000`–`0002` targets `public` deterministically and `0003` atomically relocates all 26 tables to `app`.
+  - Immediately after `0003` completes (and for all future migrations `0004+`), the session pins `SET search_path = app, pg_catalog`.
+- **Comprehensive `pg_catalog` integrity verification (`packages/db/src/schema-integrity.integration.test.ts`):** Proves 100% equality across all 12 PostgreSQL catalogue dimensions (tables, columns, types, nullability, defaults, PKs, FKs including composite FK, unique/CHECK constraints, indexes & partial predicates, sequences, triggers/functions, ownership, table/column ACLs, RLS settings/policies, and migration history) between `0002` (`public`) and `0003` (`app`) on BOTH PostgreSQL 16.6 and PostgreSQL 17.12.
 
-| Workload | Role | Endpoint Mode (Initial) | Port | Pool Max (Micro) | TLS Requirement **[VERIFIED FACT]** |
+---
+
+## 4. Connection Architecture, Initial Session-Mode Pooling & Authoritative TLS
+
+**[VERIFIED FACT — REPO/CI]** Initial hosted pooling uses **Supavisor Session mode (port `5432`, IPv4-compatible, $0 add-on cost)** for all workloads until live telemetry justifies evaluating Transaction mode:
+
+| Workload | Role | Endpoint Mode (Initial) | Port | Pool Max (Micro) | Authoritative TLS Mechanism **[VERIFIED FACT — REPO/CI]** |
 |---|---|---|---|---|---|
-| Migrations (CI/CD release job) | `retro_migrator` | Supavisor **Session mode** | `5432` | `1` (pinned client) | `sslmode=verify-full` + `rejectUnauthorized: true` + Supabase Root CA |
-| NestJS API (`apps/api`) | `retro_api_runtime` | Supavisor **Session mode** | `5432` | `8` per instance | `sslmode=verify-full` + `rejectUnauthorized: true` + Supabase Root CA |
-| Background Workers (`apps/worker`) | `retro_worker_runtime` | Supavisor **Session mode** | `5432` | `4` per instance | `sslmode=verify-full` + `rejectUnauthorized: true` + Supabase Root CA |
-| Operational Read-Only | `retro_ops_readonly` | Supavisor **Session mode** | `5432` | `2` | `sslmode=verify-full` + `rejectUnauthorized: true` + Supabase Root CA |
-| Local Development | `retrosocial_dev` | Local Docker PG 16.6 (`127.0.0.1`) | `5433` | `5` | Local loopback only |
-| Automated Tests / CI | `retrosocial_test` | Local Docker (`127.0.0.1:5433`) / CI PG (`127.0.0.1:5432`) | `5433` / `5432` | `5` | Local loopback only |
+| Migrations (CI/CD release job) | `retro_migrator` | Supavisor **Session mode** | `5432` | `1` (pinned client) | `buildPostgresPoolConfig()` (`sslmode=verify-full`, `rejectUnauthorized: true`, `servername`, `tls.checkServerIdentity`, pinned Supabase Root CA) |
+| NestJS API (`apps/api`) | `retro_api_runtime` | Supavisor **Session mode** | `5432` | `8` per instance | `buildPostgresPoolConfig()` via `createDb()` |
+| Background Workers (`apps/worker`) | `retro_worker_runtime` | Supavisor **Session mode** | `5432` | `4` per instance | `buildPostgresPoolConfig()` via `createDb()` |
+| Operational Read-Only | `retro_ops_readonly` | Supavisor **Session mode** | `5432` | `2` | `buildPostgresPoolConfig()` via `createDb()` |
+| Local Development | `retrosocial_dev` | Local Docker PG (`127.0.0.1`) | `5433` | `5` | Local loopback only |
+| Automated Tests / CI | `retrosocial_test` | Local Docker / CI PG 16.6 & PG 17.12 | `5433` / `5432` | `5` | Local loopback only |
 
-### Verified `node-postgres` TLS Driver Behavior **[VERIFIED FACT]**
-- `node-postgres` (`pg`) does not guarantee strict CA + hostname verification when relying solely on `sslmode=require` in a URL string.
-- Stage A introduced `resolvePostgresTlsConfig()` in `packages/db/src/tls.ts`, wired into both `createDb()` (`packages/db/src/client.ts`) and `applyMigrations()` (`packages/db/src/migrate.ts`), plus strict production validation in `packages/config/src/server.ts`:
-  - Requires `sslmode=verify-full` on all non-loopback connections (rejects omitted `sslmode`, `disable`, `allow`, `prefer`, `require`, `verify-ca`).
-  - Unconditionally rejects `rejectUnauthorized: false` and removes the legacy `ALLOW_INSECURE_DB_URL` / `amazonaws.com` bypasses.
-  - Passes explicit `tls.ConnectionOptions` (`{ rejectUnauthorized: true, servername: target.host, ca? }`) with optional PEM Root CA pinning via `DATABASE_SSL_CA` or `DATABASE_SSL_CA_PATH`.
-
----
-
-## 5. Database Guard Hardening **[VERIFIED FACT]**
-
-`packages/db/src/db-guard.ts` now unconditionally blocks destructive test operations and local development seeding against:
-- Direct Supabase hosts (`*.supabase.co`), Supavisor pooler hosts (`*.pooler.supabase.com`), and all Supabase domains (`supabase.com`, `supabase.net`, `supabase.in`).
-- Known hosted project ref `tiwkuxgetostpherkpsp` (and optional `SUPABASE_PROJECT_REF` env) appearing in hostname, username (`<role>.tiwkuxgetostpherkpsp`), database name, or query options — even over loopback tunnels.
-- Dot-qualified Supavisor pooler usernames (`<role>.<project_ref>`).
-- Non-loopback IPv4/IPv6 literals (including IPv4-mapped IPv6) and custom hosted FQDNs — never overridable via `TEST_DB_ALLOWED_HOST` (which now permits single-label internal container aliases only).
-- Verified by offline negative unit tests in `packages/db/src/db-guard.test.ts` (zero live commands ever executed against Supabase).
+### Authoritative `node-postgres` TLS Driver Behavior **[VERIFIED FACT — REPO/CI]**
+- **Defect corrected in Rev 1:** `pg@8.23.1` (`lib/connection-parameters.js`) merges `pg-connection-string`'s `parse(config.connectionString)` *over* `config`, replacing `config.ssl` with `{}` whenever `sslmode=` appears in `connectionString` and silently dropping `ca` and `servername`.
+- **Single authoritative mechanism (`buildPostgresPoolConfig` in `packages/db/src/tls.ts`):**
+  - Strictly validates URL syntax, allowlisted query params, and rejects conflicting/insecure parameters (`ssl`, `sslcert`, `sslkey`, `sslrootcert`, `uselibpqcompat`, `sslnegotiation`, duplicate `sslmode`, non-`verify-full` `sslmode` on non-loopback hosts, and `rejectUnauthorized: false`).
+  - Emits discrete `host`, `port`, `database`, `user`, `password`, `application_name`, `options`, and `ssl` fields WITHOUT passing `connectionString` to `pg.Pool`/`pg.Client`, so `pg-connection-string` can never override `ssl`.
+  - Wired consistently into `client.ts`, `migrate.ts`, `roles.ts`, and `reset-test-db.ts`, and verified with real `pg.Client` `ConnectionParameters` inspection + real PostgreSQL SSLRequest TLS handshakes (trusted CA pass, untrusted CA reject, hostname/SAN mismatch reject) in `packages/db/src/tls.test.ts`.
 
 ---
 
-## 6. Dependency Security — Zod High-Advisory Remediated **[VERIFIED FACT]**
+## 5. Database Guard Hardening & Dependency Security **[VERIFIED FACT — REPO/CI]**
 
-- Upgraded `@retro-social/config` from `zod@^3.24.1` to verified published `zod@^4.6.7`, regenerated `pnpm-lock.yaml`, adapted `packages/config/src/public.ts` (`z.url()`), and cleared `GHSA-mrhx-c7xc-m3w5` from `security/dependency-audit-baseline.json` (`exceptions: []`).
-- `pnpm security:audit` passes with **0 critical, 0 high, and 0 active exceptions**; `pnpm security:secrets` passes with **0 leaks**.
-
----
-
-## 7. Current-Plan Backup & Recovery Reality (Zero Paid Add-Ons)
-
-- **No paid add-ons are assumed or authorized:** Do **not** assume daily automated backups or Point-in-Time Recovery (PITR) exist on the current plan, and do **not** purchase PITR, extra compute, dedicated IPv4, branching, or managed Redis.
-- **Stage A deliverable:** A repeatable logical backup & restore verification procedure (`pg_dump -Fc` -> `pg_restore` into disposable local PostgreSQL 16.6 with schema, table-count, constraint, and index verification) is documented in `docs/PHASE_1BS_STAGE_A_REPORT.md` §11.
-- **Pre-public-launch gate (later phase):** Revisit managed automated backup retention / PITR before any real user data or public registration is enabled.
+- `packages/db/src/db-guard.ts` enforces positive disposable-DB identification + live `verifyConnectedDatabaseIdentity()` AND unconditionally blocks all Supabase direct/pooler/domain hosts (`*.supabase.co`, `*.pooler.supabase.com`, `supabase.com`, `supabase.net`, `supabase.in`), hosted project ref `tiwkuxgetostpherkpsp` anywhere in host/user/DB/query, dot-qualified pooler usernames, non-loopback IPv4/IPv6 literals, and custom hosted FQDNs (non-overridable via `TEST_DB_ALLOWED_HOST`).
+- `@retro-social/config` upgraded to verified published `zod@4.6.7`, `security/dependency-audit-baseline.json` cleared (`exceptions: []`), `pnpm security:audit` passes with **0 critical, 0 high, 0 active exceptions**, and `pnpm security:secrets` passes with **0 leaks**.
 
 ---
 
-## 8. Stage B Gate & Remaining Blockers
+## 6. Current-Plan Backup & Recovery Reality (Zero Paid Add-Ons)
 
-See `docs/PHASE_1BS_STAGE_A_REPORT.md` §§5, 9–13 for:
-- Read-only Supabase MCP blocker details (MCP disconnected in this session).
-- Prepared (unexecuted) Supabase-safe hosted role-provisioning SQL procedure.
-- Prepared (unexecuted) Stage B hosted migration runbook (`0000 -> 0003` with pre-flight `public` lockdown).
-- Required owner actions before authorizing Stage B.
+- **No paid add-ons assumed or authorized:** Do not assume daily backups or PITR exist on the current plan; do not purchase PITR, extra compute, dedicated IPv4, branching, or managed Redis.
+- Logical backup (`pg_dump -Fc --schema=app --schema=drizzle` over `PGSSLMODE=verify-full` + `PGSSLROOTCERT`) and disposable local PG 16.6 / PG 17.12 `pg_restore` verification drill are documented in `docs/PHASE_1BS_STAGE_A_REPORT.md` §11.
+
+---
+
+## 7. MCP Security Policy & Mandatory Decommissioning Before Sensitive Data
+
+- **Immediate control:** Disable `plugin-supabase-supabase` (which exposes write/project-mutation tools) in Cursor settings; use ONLY project-scoped read-only `user-supabase` during pre-data infrastructure inspection.
+- **Broad privilege warning **[VERIFIED FACT — LIVE READ-ONLY MCP]**:** `supabase_read_only_user` holds `BYPASSRLS = true` and membership in `pg_read_all_data`. Once real user data or credentials exist in `app`, `user-supabase` could read `app.credentials`, `app.sessions`, `app.user_age_state` (DOB), and user PII regardless of prompt-level restrictions.
+- **Mandatory decommissioning before storing any sensitive data:**
+  1. Remove `"supabase"` from `~/.cursor/mcp.json` (and verify no project `.cursor/mcp.json` exists).
+  2. Disable `plugin-supabase-supabase` in Cursor Settings -> Tools & MCP / Extensions.
+  3. Revoke Cursor's Supabase MCP OAuth grant under Supabase Account Settings -> Authorized Apps.
+- **Restricted schema-inspection alternative (post-data):** Use `retro_ops_readonly` (or a dedicated `retro_schema_inspector` role with `NOINHERIT`, `NOBYPASSRLS`, zero `pg_read_all_data`, zero `SELECT` on user/auth/PII tables, and `USAGE` only on `app` + `SELECT` on `drizzle.__drizzle_migrations`) executed via controlled read-only CLI scripts over `sslmode=verify-full`.
+
+---
+
+## 8. Stage B Gate
+
+See `docs/PHASE_1BS_STAGE_A_REPORT.md` §§9–13 for the corrected, unexecuted **Stage B.1 (Pre-Migration Bootstrap)** and **Stage B.2 (Post-Migration Lockdown & Runtime Grants)** SQL procedures, hosted migration runbook, logical backup/restore procedure, and required owner actions.

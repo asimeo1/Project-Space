@@ -1,11 +1,9 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { verifyConnectedDatabaseIdentity, type VerifyIdentityOptions } from "./db-guard.js";
-import * as schema from "./schema/index.js";
-import { resolvePostgresTlsConfig, type PostgresTlsOptions } from "./tls.js";
+import { buildPostgresPoolConfig, type PostgresTlsOptions } from "./tls.js";
 
 const { Pool } = pg;
 
@@ -92,17 +90,112 @@ export async function releaseMigrationAdvisoryLock(client: pg.PoolClient): Promi
   }
 }
 
+const CREATE_SCHEMA_IF_NOT_EXISTS_RE =
+  /^\s*CREATE\s+SCHEMA\s+IF\s+NOT\s+EXISTS\s+"?([a-z_][a-z0-9_]*)"?\s*;?\s*$/i;
+
+function stripLeadingSqlComments(statement: string): string {
+  return statement
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n")
+    .trim();
+}
+
+async function schemaExists(client: pg.PoolClient, schemaName: string): Promise<boolean> {
+  const res = await client.query<{ exists: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = $1) AS exists`,
+    [schemaName],
+  );
+  return res.rows[0]?.exists === true;
+}
+
 /**
  * Apply migrations directly on an ALREADY-LOCKED pinned `PoolClient` without opening a second
  * connection or attempting to reacquire the advisory lock (prevents lock-reacquisition deadlocks
  * during coordinated reset-and-rebuild operations).
+ *
+ * Deterministic search_path & least-privilege schema handling (Phase 1B-S Stage A Rev 1):
+ * - Uses Drizzle's `readMigrationFiles` parser/hasher and exact `drizzle.__drizzle_migrations`
+ *   metadata table format, while checking `information_schema.schemata` before executing
+ *   `CREATE SCHEMA IF NOT EXISTS`. That allows a restricted `retro_migrator` role owning
+ *   pre-provisioned `app` and `drizzle` schemas to execute all migrations with ZERO permanent
+ *   database-wide `CREATE` privilege (PostgreSQL otherwise rejects `CREATE SCHEMA IF NOT EXISTS`
+ *   when the caller lacks `CREATE ON DATABASE`, even if the schema already exists).
+ * - Committed migrations 0000..0002 create/alter unqualified tables in `public`, and 0003
+ *   atomically relocates all 26 tables from `public` into `app`.
+ * - If `app.users` does not exist yet (fresh install 0000->0003 or upgrade from 0000/0001/0002),
+ *   pin `SET search_path = public, app, pg_catalog` for the legacy transition window so 0000..0002
+ *   always target `public` even when `retro_migrator` has role-level `search_path = app, pg_catalog`.
+ * - Once `app.users` exists (immediately after 0003 and for all future migrations 0004+),
+ *   pin `SET search_path = app, pg_catalog` strictly.
  */
 export async function applyMigrationsOnLockedClient(
   client: pg.PoolClient,
   migrationsFolder: string = MIGRATIONS_FOLDER,
 ): Promise<void> {
-  const db = drizzle(client, { schema });
-  await migrate(db, { migrationsFolder });
+  const migrations = readMigrationFiles({ migrationsFolder });
+
+  if (!(await schemaExists(client, "drizzle"))) {
+    await client.query(`CREATE SCHEMA IF NOT EXISTS "drizzle"`);
+  }
+
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS "drizzle"."__drizzle_migrations" (
+      id SERIAL PRIMARY KEY,
+      hash text NOT NULL,
+      created_at bigint
+    )
+  `);
+
+  const preState = await client.query<{ has_app_users: boolean }>(
+    `SELECT to_regclass('app.users') IS NOT NULL AS has_app_users`,
+  );
+  const preHasApp = preState.rows[0]?.has_app_users === true;
+
+  await client.query(
+    preHasApp ? `SET search_path = app, pg_catalog` : `SET search_path = public, app, pg_catalog`,
+  );
+
+  const lastRes = await client.query<{ id: number; hash: string; created_at: string }>(
+    `SELECT id, hash, created_at FROM "drizzle"."__drizzle_migrations" ORDER BY created_at DESC LIMIT 1`,
+  );
+  const lastDbMigration = lastRes.rows[0];
+
+  await client.query("BEGIN");
+  try {
+    for (const migration of migrations) {
+      if (!lastDbMigration || Number(lastDbMigration.created_at) < migration.folderMillis) {
+        for (const stmt of migration.sql) {
+          const cleaned = stripLeadingSqlComments(stmt);
+          if (!cleaned) continue;
+
+          const createSchemaMatch = CREATE_SCHEMA_IF_NOT_EXISTS_RE.exec(cleaned);
+          if (createSchemaMatch?.[1] && (await schemaExists(client, createSchemaMatch[1]))) {
+            // Pre-provisioned schema already exists; skip redundant CREATE SCHEMA IF NOT EXISTS
+            // so restricted migrators do not require database-wide CREATE privilege.
+            continue;
+          }
+
+          await client.query(stmt);
+        }
+        await client.query(
+          `INSERT INTO "drizzle"."__drizzle_migrations" ("hash", "created_at") VALUES ($1, $2)`,
+          [migration.hash, migration.folderMillis],
+        );
+      }
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  }
+
+  const postState = await client.query<{ has_app_users: boolean }>(
+    `SELECT to_regclass('app.users') IS NOT NULL AS has_app_users`,
+  );
+  if (postState.rows[0]?.has_app_users === true) {
+    await client.query(`SET search_path = app, pg_catalog`);
+  }
 }
 
 /**
@@ -119,16 +212,15 @@ export async function applyMigrations(
   options: ApplyMigrationsOptions = {},
 ): Promise<void> {
   const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
-  const ssl = resolvePostgresTlsConfig(connectionString, options.tls);
-
-  const pool = new Pool({
-    connectionString,
+  const poolConfig = buildPostgresPoolConfig(connectionString, {
     max: 1,
-    application_name: "retro-social-migrate",
+    applicationName: "retro-social-migrate",
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ...(ssl ? { ssl } : {}),
+    tls: options.tls,
   });
+
+  const pool = new Pool(poolConfig);
 
   let client: pg.PoolClient | undefined;
   let lockAcquired = false;

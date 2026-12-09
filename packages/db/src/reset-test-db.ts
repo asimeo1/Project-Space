@@ -25,6 +25,7 @@ import {
   releaseMigrationAdvisoryLock,
   type ApplyMigrationsOptions,
 } from "./migrate.js";
+import { buildPostgresPoolConfig } from "./tls.js";
 
 const { Pool } = pg;
 
@@ -39,12 +40,13 @@ export async function resetTestDatabase(
   const target = assertDisposableTestDatabaseUrl(connectionString, env);
   const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
 
-  const pool = new Pool({
-    connectionString: connectionString!,
-    max: 1,
-    application_name: "retro-social-reset-test-db",
-    connectionTimeoutMillis: 10_000,
-  });
+  const pool = new Pool(
+    buildPostgresPoolConfig(connectionString!, {
+      max: 1,
+      applicationName: "retro-social-reset-test-db",
+      connectionTimeoutMillis: 10_000,
+    }),
+  );
 
   let client: pg.PoolClient | undefined;
   let lockAcquired = false;

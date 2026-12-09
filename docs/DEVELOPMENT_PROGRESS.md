@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Phase 1B-S Stage A — Local Hardening & Infrastructure Verification** completed on branch `phase-1bs-stage-a-hardening` (zero hosted Supabase modifications; no merge into `main`; Phase 1C remains paused) → **awaiting owner review & explicit Stage B authorization**.
+**Phase 1B-S Stage A — Revision 1 (Targeted Correction)** completed on branch `phase-1bs-stage-a-hardening` (zero hosted Supabase modifications; no merge into `main`; Phase 1C remains paused) → **awaiting owner review & explicit Stage B authorization**.
 
 ## Status board
 
@@ -11,7 +11,7 @@
 | 0 Planning | **Approved** | revision-1 accepted |
 | 1A Engineering foundation | **Approved** | Closed at `32cea74` |
 | 1B Database foundation | **Conditionally approved** | Revision 2 verified on `phase-1b-database-foundation` |
-| 1B-S Stage A (Local Hardening) | **Complete — awaiting owner review before Stage B** | Dedicated `app` schema (`0003_phase1bs_app_schema.sql`), hardened Supabase/pooler `db-guard.ts`, verified `node-postgres` TLS helper (`tls.ts`), `zod@4.6.7` remediation (0 critical/0 high/0 active exceptions), hosted role/migration/backup procedures; see `PHASE_1BS_STAGE_A_REPORT.md` |
+| 1B-S Stage A (Local Hardening — Rev 1) | **Complete — awaiting owner review before Stage B** | Authoritative `buildPostgresPoolConfig()` TLS with real SSLRequest handshake tests, deterministic `migrate.ts` `search_path` verified directly as restricted `retro_migrator`, 12-dimension `pg_catalog` `0002`-vs-`0003` diff, PostgreSQL 16.6 + 17.12 CI matrix, live read-only PG 17.12 findings, corrected unexecuted Stage B.1/B.2 SQL, `zod@4.6.7` (0 critical/0 high/0 active exceptions); see `PHASE_1BS_STAGE_A_REPORT.md` |
 | 1B-S Stage B (Hosted Supabase) | **Locked / Not started** | Requires explicit owner authorization after Stage A review & read-only MCP verification |
 | 1C Authentication | **Paused** | Explicit owner ACK required after Phase 1B-S sign-off |
 | 1D–1G | Queued | |
@@ -31,3 +31,4 @@
 | 2026-12-09 | Phase 1B Revision 1: resolved all 11 external audit findings (`P1B-01`..`P1B-11`) — fail-closed DB/seed guards, safe reset/rebuild, advisory-locked migrations, forward migration `0001`, deterministic age-state model, auth/audit/outbox invariants, live PostgreSQL least-privilege roles, ESLint/dep-graph boundaries, pinned Gitleaks + expiring dependency security gate, 48 unit + 19 PG integration tests |
 | 2026-12-09 | Phase 1B Revision 2 (Final Targeted Hardening): resolved all 6 residual findings (`REV1-01`..`REV1-06`) — forward migration `0002` (boolean JSONB & policy age CHECKs, `verified_assurance_record_id` composite FK, free-form event field CHECKs), dual prod+full strict dependency gate, column-level PostgreSQL worker/ops role hardening & elevated-role refusal, advisory-locked deadlock-free reset+rebuild & URL option allowlist + non-superuser CI role, 52 unit + 21 PG integration tests, complete archive with `pnpm-lock.yaml` |
 | 2026-12-09 | Phase 1B-S Stage A (Local Hardening): implemented Option A dedicated PostgreSQL `app` schema via forward migration `0003_phase1bs_app_schema.sql` (preserving `0000`–`0002` untouched), hardened `db-guard.ts` against all Supabase direct/pooler/domain/project-ref/IP/override bypasses, implemented verified `node-postgres` TLS helper (`tls.ts` enforcing `sslmode=verify-full` + optional Root CA pinning), upgraded `@retro-social/config` to `zod@4.6.7` (0 critical / 0 high / 0 active exceptions), prepared Supabase-safe hosted role, migration, and logical backup/restore procedures (`docs/PHASE_1BS_STAGE_A_REPORT.md`). Zero hosted Supabase modifications executed. |
+| 2026-12-09 | Phase 1B-S Stage A Revision 1 (Targeted Correction): fixed `pg@8.23.1` `connectionString` TLS override via authoritative `buildPostgresPoolConfig()` + real SSLRequest TLS handshake tests; fixed deterministic `search_path` + `schemaExists()` pre-check in `migrate.ts` verified directly under restricted `retro_migrator` (fresh `0000->0003`, upgrade `0002->0003`, post-`0003`); added 12-dimension `pg_catalog` `0002`-vs-`0003` diff; added PostgreSQL `17.12` (exact hosted match) alongside `16.6` in CI matrix; recorded live read-only MCP findings (`tiwkuxgetostpherkpsp`), corrected unexecuted Stage B.1/B.2 SQL (`PUBLIC`/`anon`/`authenticated`/`service_role`/`pg_default_acl`), and documented MCP decommissioning before sensitive data. Zero hosted modifications executed. |

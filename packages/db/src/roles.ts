@@ -6,6 +6,7 @@ import {
   parsePostgresUrl,
   verifyConnectedDatabaseIdentity,
 } from "./db-guard.js";
+import { buildPostgresPoolConfig } from "./tls.js";
 
 const { Pool } = pg;
 
@@ -282,12 +283,13 @@ export async function provisionDatabaseRoles(
   }
   const rolesToManage = roleKeysToManage.map((k) => DATABASE_ROLES[k]);
 
-  const pool = new Pool({
-    connectionString: adminConnectionString!,
-    max: 1,
-    application_name: "retro-social-provision-roles",
-    connectionTimeoutMillis: 10_000,
-  });
+  const pool = new Pool(
+    buildPostgresPoolConfig(adminConnectionString!, {
+      max: 1,
+      applicationName: "retro-social-provision-roles",
+      connectionTimeoutMillis: 10_000,
+    }),
+  );
 
   let client: pg.PoolClient | undefined;
   try {
@@ -554,11 +556,12 @@ export async function inspectRoleAttributes(
   connectionString: string,
 ): Promise<RoleAttributeInspection[]> {
   parsePostgresUrl(connectionString);
-  const pool = new Pool({
-    connectionString,
-    max: 1,
-    application_name: "retro-social-inspect-roles",
-  });
+  const pool = new Pool(
+    buildPostgresPoolConfig(connectionString, {
+      max: 1,
+      applicationName: "retro-social-inspect-roles",
+    }),
+  );
   try {
     return await queryManagedRoleAttributes(pool, Object.values(DATABASE_ROLES));
   } finally {

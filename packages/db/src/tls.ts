@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import type { ConnectionOptions } from "node:tls";
+import tls, { type ConnectionOptions } from "node:tls";
+import type pg from "pg";
 import { isLoopbackHost, parsePostgresUrl } from "./db-guard.js";
 
 export interface PostgresTlsOptions {
@@ -12,6 +13,17 @@ export interface PostgresTlsOptions {
    * attempting to disable certificate verification fail closed at runtime.
    */
   rejectUnauthorized?: boolean;
+}
+
+export interface BuildPostgresPoolConfigOptions {
+  max?: number;
+  idleTimeoutMillis?: number;
+  connectionTimeoutMillis?: number;
+  applicationName?: string;
+  /** Optional PostgreSQL startup options (e.g. `-c search_path=app,pg_catalog`). */
+  options?: string;
+  /** Verified TLS options (CA pinning, etc.). */
+  tls?: PostgresTlsOptions;
 }
 
 const PEM_CERT_MARKER = "-----BEGIN CERTIFICATE-----";
@@ -43,16 +55,11 @@ function loadOptionalCaPem(
 /**
  * Resolve verified `node-postgres` (`pg`) TLS options for a PostgreSQL connection string.
  *
- * Why this exists:
- * - `node-postgres` / `pg-connection-string` does NOT guarantee strict CA + hostname
- *   verification for `sslmode=require` (and depending on driver version can silently
- *   weaken certificate verification unless explicit `tls.ConnectionOptions` are supplied).
- * - For all non-loopback targets (including hosted Supabase direct & Supavisor pooler),
- *   this helper enforces `sslmode=verify-full`, `rejectUnauthorized: true`, default
- *   RFC 2818 hostname identity verification (`servername: target.host`), and optional
- *   Root CA pinning (`ca` / `DATABASE_SSL_CA` / `DATABASE_SSL_CA_PATH`).
- * - Unconditionally rejects `rejectUnauthorized: false` and insecure `sslmode` values
- *   (`disable`, `allow`, `prefer`, `require`, `verify-ca`, or omitted) on non-loopback hosts.
+ * IMPORTANT: Do NOT pass `{ connectionString, ssl }` together to `new pg.Pool(...)` or
+ * `new pg.Client(...)`, because `pg@8.x` merges `pg-connection-string`'s `parse(connectionString)`
+ * OVER `config`, silently replacing `config.ssl` with `{}` whenever `sslmode=` appears in the URL
+ * (which drops custom `ca` and `servername`). Always construct `pg.PoolConfig` via
+ * `buildPostgresPoolConfig(...)`, which sets discrete connection fields without `connectionString`.
  */
 export function resolvePostgresTlsConfig(
   connectionString: string,
@@ -67,7 +74,15 @@ export function resolvePostgresTlsConfig(
 
   const target = parsePostgresUrl(connectionString);
   const parsedUrl = new URL(connectionString.trim());
-  const rawSslMode = parsedUrl.searchParams.get("sslmode")?.trim().toLowerCase();
+
+  // Reject duplicate or conflicting sslmode query parameters (e.g. ?sslmode=verify-full&sslmode=disable).
+  const sslModes = parsedUrl.searchParams.getAll("sslmode").map((v) => v.trim().toLowerCase());
+  if (sslModes.length > 1) {
+    throw new Error(
+      `Refusing PostgreSQL URL with conflicting/duplicate sslmode parameters (target: ${target.redacted})`,
+    );
+  }
+  const rawSslMode = sslModes[0];
 
   if (isLoopbackHost(target.host)) {
     if (!rawSslMode || rawSslMode === "disable" || rawSslMode === "prefer") {
@@ -82,6 +97,7 @@ export function resolvePostgresTlsConfig(
     return {
       rejectUnauthorized: true,
       servername: target.host,
+      checkServerIdentity: tls.checkServerIdentity,
       ...(ca ? { ca } : {}),
     };
   }
@@ -97,6 +113,57 @@ export function resolvePostgresTlsConfig(
   return {
     rejectUnauthorized: true,
     servername: target.host,
+    checkServerIdentity: tls.checkServerIdentity,
     ...(ca ? { ca } : {}),
   };
+}
+
+/**
+ * Single authoritative builder for `pg.PoolConfig` / `pg.ClientConfig` across all
+ * server, migration, worker, and operational PostgreSQL connections.
+ *
+ * - Strictly parses & validates the connection URL (rejecting disallowed/conflicting options).
+ * - Resolves verified TLS (`resolvePostgresTlsConfig`).
+ * - Emits discrete `host`, `port`, `database`, `user`, `password`, and `ssl` fields WITHOUT
+ *   `connectionString`, so `pg-connection-string` can NEVER override `ssl`, `ca`, or `servername`.
+ */
+export function buildPostgresPoolConfig(
+  connectionString: string,
+  poolOptions: BuildPostgresPoolConfigOptions = {},
+  env: NodeJS.ProcessEnv = process.env,
+): pg.PoolConfig {
+  const target = parsePostgresUrl(connectionString);
+  const parsedUrl = new URL(connectionString.trim());
+  const ssl = resolvePostgresTlsConfig(connectionString, poolOptions.tls, env);
+
+  const urlAppName = parsedUrl.searchParams.get("application_name")?.trim();
+  const urlConnectTimeout = parsedUrl.searchParams.get("connect_timeout")?.trim();
+  const connectionTimeoutMillis =
+    poolOptions.connectionTimeoutMillis ??
+    (urlConnectTimeout ? Number.parseInt(urlConnectTimeout, 10) * 1_000 : 10_000);
+
+  const decodedPassword = parsedUrl.password ? decodeURIComponent(parsedUrl.password) : undefined;
+  // Strip IPv6 brackets for node `net.connect` / `tls.connect` host compatibility.
+  const host =
+    target.host.startsWith("[") && target.host.endsWith("]")
+      ? target.host.slice(1, -1)
+      : target.host;
+
+  const config: pg.PoolConfig = {
+    host,
+    port: target.port,
+    database: target.database,
+    ...(target.username ? { user: target.username } : {}),
+    ...(decodedPassword !== undefined ? { password: decodedPassword } : {}),
+    ...(poolOptions.max !== undefined ? { max: poolOptions.max } : {}),
+    ...(poolOptions.idleTimeoutMillis !== undefined
+      ? { idleTimeoutMillis: poolOptions.idleTimeoutMillis }
+      : {}),
+    connectionTimeoutMillis,
+    application_name: poolOptions.applicationName ?? urlAppName ?? "retro-social",
+    ...(poolOptions.options ? { options: poolOptions.options } : {}),
+    ...(ssl ? { ssl } : {}),
+  };
+
+  return config;
 }
