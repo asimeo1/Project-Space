@@ -39,9 +39,9 @@ Asset library, layouts submit/review/list/apply, import layer, admin layout tool
 **Done when:** Compromised layout quarantine + notify path tested.
 
 ### Phase 6 — Social content
-Chronological feed, posts, comments, reactions, hashtags, search, blogs, bulletins.  
-**Done when:** Privacy enforced across feed/search/API; moderation integrated.  
-**Blogs note:** A full Blogs requirements addendum (`BLOGS_SPECIFICATION.md`, Blog Quality Engine, ranking/AI decisions, blog spam/fraud, Blogs admin department) was **not** supplied as a standalone package during Phase 0/1A. Catalogue still has `REQ-BLOG-001` only. Do **not** implement Blogs in Phase 1A/1B; incorporate the addendum into docs before Phase 6 work starts.
+Chronological feed, posts, comments, reactions, hashtags, search, **Blogs subsystem** (classic two-column UI, 7 discovery surfaces, 41 proposed categories, classic rich-text editor, Blog Quality Engine, organic/personalised ranking engine, engagement fraud detection, universal moderation integration, and 19-scenario test suite — per [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md)), bulletins.  
+**Done when:** Privacy enforced across feed/search/caches/previews/API; universal moderation + quality-outage fallback integrated; all Phase 6 `REQ-BLOG-*` acceptance criteria verified.  
+**Note:** Not implemented in Phase 1A or Phase 1B (documentation complete; migrations and code begin in Phase 6).
 
 ### Phase 7 — Forums
 Configurable categories, topics, replies, quotes, signatures, admin.  
@@ -52,16 +52,16 @@ Realtime DM/groups, investigation UI, communities + unlocks, minor messaging pol
 **Done when:** Restriction events deny writes; adult→minor policy gated; investigation audited.
 
 ### Phase 9 — Progression
-XP ledger, levels, ranks, achievements, general leaderboard, anti-farm.  
-**Done when:** Client cannot grant XP; idempotent events.
+XP ledger, levels, ranks, achievements, general leaderboard, anti-farm, plus **Blogs progression & proposed blog achievements** (`REQ-BLOG-019`; audited XP reversal; never reward publication count alone).  
+**Done when:** Client cannot grant XP; idempotent events; blog XP farming prevented.
 
 ### Phase 10 — Pro Supporters
 Stripe, entitlements, exclusive assets, supporter leaderboard, landing showcases.  
-**Done when:** Rank by level/XP only; ineligible excluded; free creative path intact.
+**Done when:** Rank by level/XP only; ineligible excluded; free creative path intact; Pro Supporter payments do not boost organic blog rankings.
 
 ### Phase 11 — Admin expansion
-Full departments, analytics, SEO, billing views, logs.  
-**Done when:** Permission-scoped data; no fabricated metrics.
+Full departments including the **Blogs administration department** (`REQ-BLOG-021`, 13 views, `blogs.*` RBAC, audited ranking/AI config), analytics, SEO, billing views, logs.  
+**Done when:** Permission-scoped data; no fabricated metrics; private blog inspection properly restricted.
 
 ### Phase 12 — Hardening
 WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.  

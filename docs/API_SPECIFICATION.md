@@ -60,17 +60,25 @@ Base path: `/v1`. JSON. OpenAPI generated from NestJS decorators; this doc track
 ## Phase 6–8 — Social / forums / messaging / communities
 
 - Feed CRUD, comments, reactions, hashtags, search
-- Blogs, bulletins
+- **Blogs (Phase 6 — planned, not implemented in 1B; see `BLOGS_SPECIFICATION.md`):**
+  - Discovery: `GET /v1/blogs/top?timeframe=today|week|month|all`, `GET /v1/blogs/recent`, `GET /v1/blogs/for-you`, `GET /v1/blogs/rising`, `GET /v1/blogs/subscriptions`, `GET /v1/blogs/friends`, `GET /v1/blogs/saved`, `GET /v1/blogs/official`, `GET /v1/blogs/categories`
+  - Authoring & drafts: `GET|POST /v1/blogs/drafts`, `PATCH|DELETE /v1/blogs/drafts/:id`, `POST /v1/blogs/:id/publish`, `GET /v1/blogs/:id/revisions`, `GET /v1/me/blogs`
+  - Entry & interactions: `GET|PATCH|DELETE /v1/blogs/:id`, `POST|DELETE /v1/blogs/:id/kudos`, `GET|POST /v1/blogs/:id/comments`, `POST|DELETE /v1/blogs/authors/:userId/subscribe`, `POST|DELETE /v1/blogs/:id/save`, `POST /v1/blogs/:id/report`, `PATCH /v1/me/blog-preferences` (recommendation controls)
+- Bulletins
 - Forum categories/topics/replies
 - Conversations/messages + Socket.IO events
 - Communities CRUD, memberships, invitations
 
 ## Phase 9–10 — Progression & billing
 
-- `GET /me/progression`
+- `GET /me/progression` (includes eligible blog XP & achievements in Phase 9)
 - `GET /leaderboards/general`
 - `GET /leaderboards/supporters`
 - Stripe checkout + `POST /webhooks/stripe` (raw body verify)
+
+## Phase 11 — Admin expansion (Blogs department outline)
+
+- `/v1/admin/blogs/overview`, `/v1/admin/blogs`, `/v1/admin/blogs/pending`, `/v1/admin/blogs/quality-review`, `/v1/admin/blogs/spam`, `/v1/admin/blogs/reports`, `/v1/admin/blogs/categories`, `/v1/admin/blogs/ranking-config`, `/v1/admin/blogs/ai-quality-config`, `/v1/admin/blogs/engagement-fraud`, `/v1/admin/blogs/featured`, `/v1/admin/blogs/analytics`, `/v1/admin/blogs/audit-logs` (all gated by granular `blogs.*` RBAC and audited)
 
 ## Realtime events (Socket.IO)
 

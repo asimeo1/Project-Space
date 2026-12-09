@@ -21,7 +21,10 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Creative asset library | Assets | 5 | P | PRD |
 | Layouts library | Layouts, Moderation | 5 | P | PROFILE |
 | Home feed / hashtags | Feed, Posts, Comments | 6 | P | API |
-| Blogs & bulletins | Posts | 6 | B (addendum missing) | BLOGS_SPECIFICATION |
+| Blogs — core, discovery, editor, Quality Engine, ranking, fraud | Posts, Moderation, Feed | 6 | P | BLOGS_SPECIFICATION |
+| Blogs — progression & achievements | Posts, Progression, Achievements | 9 | B | BLOGS_SPECIFICATION, DECISION_REGISTER |
+| Blogs — administration department | Administration, Posts | 11 | P | BLOGS_SPECIFICATION, ADMIN_PERMISSIONS |
+| Bulletins | Posts | 6 | P | API |
 | Forums | Forums | 7 | P | API |
 | Groups / communities | Communities | 8 | P | CHILD_SAFETY, API |
 | Messaging realtime | Messaging | 8 | P | ARCHITECTURE |

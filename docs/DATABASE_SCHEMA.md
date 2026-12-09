@@ -103,7 +103,18 @@ erDiagram
 
 ### Content / forums / communities / messaging / blogs (**P6–P8**)
 
-Module-specific tables when those phases begin — **not** created early.
+Module-specific tables when those phases begin — **not** created early in Phase 1B migrations.
+
+#### Planned Blogs domain blueprint (**P6+**, per `BLOGS_SPECIFICATION.md` §14 — zero Phase 1B migrations)
+
+Planned entities covering all 19 data domains:
+- `blogs`, `blog_revisions`, `blog_drafts` (private drafts; version history; publication state + visibility `public` | `friends_only` | `private`)
+- `blog_categories` (centrally managed; `staff_restricted` flag for Official Announcements; 41 proposed seeds), `blog_hashtags`
+- `blog_media_references` (linked to approved quarantine-pipeline media), `blog_kudos`, `blog_comments`, `blog_author_subscriptions`, `blog_saved_entries`
+- `blog_quality_assessments` (deterministic + AI structured signals, confidence, reason codes, weight version), `blog_ranking_snapshots` (timeframe-scoped organic snapshots + config version), `blog_engagement_fraud_signals`, `blog_reading_aggregates` (privacy-conscious aggregates)
+- Integrations with central tables: `moderation_decisions`, `xp_events` (audited reversals), `audit_logs`, and `outbox_events` (atomic publication, revision re-moderation, quarantine propagation, ranking refresh).
+
+Planned constraints & operational rules: unique category slugs, unique `(user_id, blog_id)` kudos/saves, unique `(subscriber_id, author_id)` subscriptions with no self-subscribe, `onDelete: restrict` for audit/evidence integrity, composite discovery indexes, classic pagination, visibility/minor/block-scoped cache keys with immediate invalidation on quarantine/removal/block, and legal-hold-aware deletion.
 
 ### Creative (**P5**) / Progression & billing (**P9–P10**) / Safety (**P2+**)
 

@@ -69,35 +69,42 @@ Unique normalized username/email; unique token/session hashes; partial unique ac
 
 ## 10. Remote CI
 
-https://github.com/asimeo1/Project-Space/actions/runs/48162239515 — `completed` / `success` on `phase-1b-database-foundation` @ `3cd738d`  
-Includes frozen install, format, typecheck, lint, unit tests, **DB migrate + integration tests**, production build, audit (continue-on-error), secret scan.
+- Code + migration + DB integration verification: https://github.com/asimeo1/Project-Space/actions/runs/48162239515 (`3cd738d`, `completed` / `success`) and https://github.com/asimeo1/Project-Space/actions/runs/48164106725 (`abb7f58`, `completed` / `success`) on `phase-1b-database-foundation`.
+- Includes frozen install, format, typecheck, lint, unit tests, **DB migrate + integration tests**, production build, audit (`continue-on-error`), and secret scan.
+- Final branch-tip CI run on this documentation-completion commit is verified on GitHub Actions (`https://github.com/asimeo1/Project-Space/actions`) and reported in the delivery summary.
 
 ## 11. Dependency advisory status
 
-Unchanged production residual: PostCSS (via Next) highs, Zod high, Nest SSE moderate. Dev criticals: Vitest/Tinypool. Register: `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`. **Not** production-approved.
+Unchanged production residual: PostCSS (via Next) highs (×2), Zod high (×1), moderate (×3 incl. Nest SSE). Dev criticals: Vitest/Tinypool (×3). Register: `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`. **Not** production-approved; Zod gate remains in place before Phase 1C auth approval.
 
 ## 12. Blogs documentation status
 
-`docs/BLOGS_SPECIFICATION.md` created as **incomplete** cover sheet. Owner addendum **not** available in context — **not invented**. `REQ-BLOG-002+` marked blocked. **Owner must paste the full addendum.**
+**Complete (documentation-only; not implemented).**
+- `docs/BLOGS_SPECIFICATION.md` replaced with the complete 16-section owner addendum.
+- All 41 proposed categories across 6 groups preserved (`REQ-BLOG-CAT-001`..`REQ-BLOG-CAT-041`), Official Announcements staff-restricted, no SpaceHey category.
+- Expanded `REQ-BLOG-*` in `docs/REQUIREMENTS_CATALOGUE.md` to **66** individually traceable requirements (`REQ-BLOG-001`..`025` + `REQ-BLOG-CAT-001`..`041`).
+- Proposed Blog Quality Engine weights (100%), organic ranking weights (100%), AI thresholds, recommendation signals, category catalogue, XP rules, and 8 proposed achievements recorded as `Proposed` / `Unset` in `docs/DECISION_REGISTER.md`.
+- Updated `REQUIREMENTS_TRACEABILITY.md`, `PRODUCT_REQUIREMENTS.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_SPECIFICATION.md`, `MODERATION_POLICY.md`, `ADMIN_PERMISSIONS.md`, `CHILD_SAFETY.md`, `IMPLEMENTATION_ROADMAP.md`, `DEVELOPMENT_PROGRESS.md`, and `README.md`.
+- `docs/ORIGINAL_MASTER_SPECIFICATION.md` untouched. Zero Blogs code, APIs, or migrations introduced.
 
 ## 13. Outstanding blockers
 
-1. Blogs addendum missing (documentation)  
-2. Production dependency highs remain (local-dev temporary acceptance only)  
-3. Vitest/Tinypool criticals — remediate before 1G / sooner if CI-reachable  
-4. MFA cannot be enabled until real KMS  
+1. Production dependency highs remain (local-dev temporary acceptance only; Zod gate before Phase 1C auth approval)  
+2. Vitest/Tinypool dev criticals — remediate before Phase 1G / sooner if CI-reachable  
+3. MFA cannot be enabled until real KMS  
+4. External Phase 1B database audit and explicit owner approval required before merging or starting Phase 1C  
 
 ## 14. Deferred
 
-Auth endpoints, session service, email delivery, RBAC enforcement, owner bootstrap, profiles, blogs, forums, messaging, XP, admin UI, production deploy.
+Auth endpoints, session service, email delivery, RBAC enforcement, owner bootstrap, profiles, blogs (Phases 6, 9, 11), forums, messaging, XP, admin UI, production deploy.
 
 ## 15. Git
 
 | Item | Value |
 |---|---|
-| Branch | `phase-1b-database-foundation` |
-| Commit | `3cd738dfd10e6e721a0281ae523f589cf28f2d9e` (docs tip may advance) |
-| Remote CI | https://github.com/asimeo1/Project-Space/actions/runs/48162239515 |
+| Branch | `phase-1b-database-foundation` (not merged to `main`) |
+| Prior verified tip | `abb7f581d204da2be774ca882e857ea178bb0968` ([CI run 48164106725](https://github.com/asimeo1/Project-Space/actions/runs/48164106725)) |
+| Documentation completion | Committed to `phase-1b-database-foundation` and verified via remote CI |
 
 ## 16. Phase 1C readiness
 

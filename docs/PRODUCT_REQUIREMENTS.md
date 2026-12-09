@@ -60,7 +60,8 @@ A production-grade, independent retro social network: creative personal profiles
 
 ### Social
 - Chronological feed, posts, comments, reactions, hashtags
-- Blogs, bulletins
+- **Blogs subsystem** (full specification in [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md); Phases 6, 9, 11): classic two-column retro publishing UI, 7 discovery surfaces (Top Entries with timeframes, Recent Entries, For You, Rising Blogs, Subscriptions, Friends' Blogs, Saved Blogs), 41 proposed categories (Official Announcements staff-restricted; no SpaceHey category), classic rich-text editor with safe HTML/media/link rules, Blog Quality Engine distinct from universal safety moderation, organic quality-weighted ranking (Pro Supporter never boosts organic rank), engagement fraud detection, anti-farm progression/achievements, and Blogs admin department
+- Bulletins
 - Classic forums with configurable categories
 - Groups with progression/trust unlocks
 - Realtime messaging (DM + groups) with moderation

@@ -69,6 +69,6 @@ Default local ports (loopback only for datastores):
 - Database: Drizzle + PostgreSQL in `@retro-social/db` — see `docs/DATABASE_OPERATIONS.md`
 - Local object storage: **adobe/s3mock** (dev). Production `STORAGE` still Proposed
 - Dependency security: `docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`
-- Blogs: `docs/BLOGS_SPECIFICATION.md` awaits owner addendum (do not invent)
+- Blogs: `docs/BLOGS_SPECIFICATION.md` (complete 16-section requirements addendum; planned Phases 6, 9, 11 — not implemented in Phase 1B)
 
 See `docs/` especially `DATABASE_SCHEMA.md`, `AUTHENTICATION_ARCHITECTURE.md`, `PACKAGE_BOUNDARIES.md`.

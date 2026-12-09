@@ -2,7 +2,6 @@
 ./.cursor/rules/moderation.mdc
 ./.cursor/rules/project.mdc
 ./.cursor/rules/security.mdc
-./.env
 ./.env.example
 ./.github/workflows/ci.yml
 ./.gitignore

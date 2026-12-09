@@ -78,3 +78,10 @@ CSAM → specialist path only.
 - Self-declared adult age does **not** automatically bypass all child-safety protections without appropriate assurance status.
 - Local and restricted development may use **synthetic** test accounts.
 - Do not introduce public messaging or other public social features during Phase 1.
+
+## Blogs subsystem protections for minors (16–17) (Phase 6 — planned)
+
+Per `BLOGS_SPECIFICATION.md` §§3, 10, 12, and 15:
+- All blog discovery surfaces (`Top Entries`, `Recent Entries`, `For You`, `Rising Blogs`, `Subscriptions`, `Friends' Blogs`, `Saved Blogs`) must enforce minor age restrictions and visibility rules consistently across search, caches, previews, recommendations, notifications, and direct URLs.
+- Public, friends-only, and private blog visibility options remain subject to minor protective defaults (no search-engine indexing, no promotional showcase eligibility without approved policy, and restricted external links/handles).
+- Child-safety reports on blog entries, comments, images, or interactions receive priority handling; universal safety moderation overrides any blog quality score.

@@ -59,6 +59,13 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 
 | LOCAL-OBJECT-STORE | Local S3-compatible service | Accepted | adobe/s3mock:3.12.0 for local | adobe/s3mock:3.12.0 | Owner accepted for local; MinIO not currently necessary; revisit if needed |
 | PHASE0-APPROVAL | Phase 0 architecture approval | Accepted | Approved 2026-12-09 | Approved | Phase 1A authorized only |
+| BLOG-QUALITY-WEIGHTS | Blog Quality Engine signal weights | Proposed | Substance 25%, Coherence 15%, Originality 15%, Category relevance 10%, Title consistency 10%, Content value 15%, Spam-free 10% (sum 100%) | | Configurable defaults; not immutable production thresholds |
+| BLOG-RANKING-WEIGHTS | Blog organic ranking signal weights | Proposed | Content quality 35%, Genuine engagement 25%, Reading satisfaction 15%, Recency 10%, Author reliability 10%, New author discovery 5% (sum 100%) | | Versioned, auditable; Pro Supporter payments must not boost organic rank |
+| BLOG-AI-THRESHOLDS | Blog Quality Engine AI cutoffs & outage fallback policy | Unset | Deterministic-first; structured signals/confidence/reasons; unassessed excluded from quality-ranked discovery | | Never expose internal anti-abuse thresholds to users |
+| BLOG-CATEGORIES-CATALOGUE | Initial 41 blog categories across 6 groups | Proposed | 41 categories in `BLOGS_SPECIFICATION.md` §8; #41 Official Announcements staff-restricted; no SpaceHey category | | Centrally managed and admin-configurable |
+| BLOG-ACHIEVEMENTS | Blog achievement thresholds and rewards | Proposed | 8 proposed titles (First Chapter, Storyteller, The Writer, Reader's Favourite, Conversation Starter, The Archivist, Rising Author, Featured Writer) | | Exact thresholds and rewards Unset |
+| BLOG-XP-RULES | Eligible blog XP awards & anti-farm caps | Unset | Legitimate eligible activity only; never publication count alone; audited reversal | | Server-authoritative (Phase 9) |
+| BLOG-FOR-YOU-SIGNALS | Personalised `For You` blog recommendation weights | Unset | Separate from global Top Entries; user recommendation controls + chronological alternatives | | Privacy-conscious signals only |
 
 ## Change log
 
@@ -68,5 +75,6 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 | 2026-12-09 | Phase 1A complete locally; LOCAL-OBJECT-STORE=s3mock; Phase 1B paused |
 | 2026-12-09 | Phase 1A final verification: security overrides; STORAGE-ABSTRACTION / STORAGE-LOCALSTACK; S3Mock owner-accepted; Blogs addendum gap noted |
 | 2026-12-09 | Phase 1A closed; Phase 1B authorised; DEPENDENCY_SECURITY_REMEDIATION_REGISTER gates; BLOGS_SPECIFICATION awaiting owner addendum |
+| 2026-12-09 | Phase 1B docs completion: incorporated complete 16-section Blogs specification; added BLOG-* Proposed/Unset entries |
 | 2026-12-09 | Phase 0 approved; Phase 1A authorized; AUTH-COOKIE-HOST-ONLY, AUTH-TOKEN-HASH, LOCAL-DEV-HOSTNAMES accepted; PUBLIC-REGISTRATION unset |
 | 2026-12-09 | Phase 0 audit revision-1: AUTH-SESSION-MODEL, PUNISH-PRECEDENCE, ADMIN-DENY-DEFAULT, MOD-FAIL-CLOSED accepted; CHILD-DEFAULTS-PROPOSED recorded |

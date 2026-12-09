@@ -55,6 +55,14 @@ Pro Supporter is an **entitlement**, not a staff role.
 | `platform.config` | Platform settings |
 | `seo.manage` | SEO department |
 | `assets.manage` | Creative asset library admin |
+| `blogs.overview.read` | Blogs department overview and aggregated blog analytics |
+| `blogs.review` | Review pending/reported blogs and spam queue (public/reported scope) |
+| `blogs.quality.inspect` | Inspect quality and ranking decisions without unrestricted private-entry access |
+| `blogs.categories.manage` | Manage centrally configured blog categories and Official Announcements |
+| `blogs.ranking.config` | Edit versioned organic ranking weights and parameters (audited) |
+| `blogs.ai_quality.config` | Edit Blog Quality Engine weights and thresholds (audited) |
+| `blogs.fraud.investigate` | Investigate engagement fraud and reverse manipulated Kudos/XP |
+| `blogs.featured.manage` | Manage editorially featured blog entries (distinct from organic rank) |
 | `audit.read` | Read audit logs |
 
 ### Proposed role bundles (summary)
@@ -112,4 +120,8 @@ Mandatory for every staff role before admin route access.
 
 ## Audit
 
-Append-only `audit_logs` with hash-chaining or WORM storage target for sensitive classes (`evidence.*`, `punishments.*`, `staff.*`, `filters.activate`).
+Append-only `audit_logs` with hash-chaining or WORM storage target for sensitive classes (`evidence.*`, `punishments.*`, `staff.*`, `filters.activate`, `blogs.ranking.config`, `blogs.ai_quality.config`, `blogs.fraud.*`).
+
+## Blogs administration department (Phase 11 — planned)
+
+13 views (`BLOGS_SPECIFICATION.md` §13): Overview, All Blogs, Pending Review, Quality Review, Spam Detection, Reports, Category Management, Ranking Engine Configuration, AI Quality Configuration, Engagement Fraud, Featured Entries, Analytics, Audit Logs. All views enforce deny-by-default `blogs.*` permissions, audit all configuration edits, preserve restricted access to private blog entries (case-based investigation only), and clearly distinguish editorially featured entries from organic rankings.

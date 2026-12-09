@@ -123,3 +123,12 @@ AI output is advisory structured JSON only. Deterministic Enforcement Service ap
 ## Compromised approved assets
 
 Immediate unpublish from discovery; revoke assets; identify versions/profiles; quarantine; restore safe versions; notify; preserve evidence; no automatic punishment of innocent appliers.
+
+## Blogs subsystem integration (Phase 6 — planned)
+
+- Every blog entry, title, cover/inline image, hashtag, comment, reply, published revision, and report passes through this universal moderation engine (`BLOGS_SPECIFICATION.md` §12).
+- The **Blog Quality Engine** is strictly separate from universal safety moderation and **never overrides safety decisions**.
+- Low quality alone must **not** trigger account punishment; confirmed spam and repeat abuse follow the central `PUNISHMENT_MATRIX.md` enforcement policy.
+- Mandatory safety moderation remains **fail-closed**. A Blog Quality Engine or AI quality-provider outage never bypasses safety moderation; instead, a separate quality-outage fallback prevents unassessed entries from entering quality-ranked discovery.
+- Published blog revisions must re-enter applicable moderation before public display; drafts remain private and unexposed.
+- Prohibited blog content must be purged from all public surfaces (discovery feeds, search, caches, recommendations, previews, direct URLs) with lawful, restricted evidence retention.
