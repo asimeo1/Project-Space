@@ -86,6 +86,10 @@ export class LocalTestAntiBotProvider implements AntiBotProvider {
       }
     }
 
+    if (this.consumedTokens.size >= 10_000) {
+      const oldest = this.consumedTokens.values().next().value;
+      if (oldest !== undefined) this.consumedTokens.delete(oldest);
+    }
     this.consumedTokens.add(token);
     return {
       ok: true,
@@ -161,18 +165,20 @@ export class TurnstileAntiBotProvider implements AntiBotProvider {
       }
 
       const expectedHost = request.expectedHostname || this.expectedHostname;
-      if (data.hostname && data.hostname.toLowerCase() !== expectedHost.toLowerCase()) {
+      if (!data.hostname || data.hostname.toLowerCase() !== expectedHost.toLowerCase()) {
         return { ok: false, provider: this.providerName, reason: "hostname_mismatch" };
       }
-      if (data.action && data.action !== request.expectedAction) {
+      if (!data.action || data.action !== request.expectedAction) {
         return { ok: false, provider: this.providerName, reason: "action_mismatch" };
       }
-      if (data.challenge_ts) {
-        const ts = Date.parse(data.challenge_ts);
-        const nowMs = (request.now ?? new Date()).getTime();
-        if (Number.isNaN(ts) || nowMs - ts > this.maxChallengeAgeMs) {
-          return { ok: false, provider: this.providerName, reason: "expired_token" };
-        }
+      if (!data.challenge_ts) {
+        return { ok: false, provider: this.providerName, reason: "expired_token" };
+      }
+      const ts = Date.parse(data.challenge_ts);
+      const nowMs = (request.now ?? new Date()).getTime();
+      const maxFutureSkewMs = 60_000;
+      if (Number.isNaN(ts) || nowMs - ts > this.maxChallengeAgeMs || ts - nowMs > maxFutureSkewMs) {
+        return { ok: false, provider: this.providerName, reason: "expired_token" };
       }
 
       return {

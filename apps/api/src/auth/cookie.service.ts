@@ -3,6 +3,12 @@ import type { ServerConfig } from "@retro-social/config";
 export const PROD_SESSION_COOKIE_NAME = "__Host-ps_session";
 export const LOCAL_DEV_SESSION_COOKIE_NAME = "ps_session_dev";
 
+const KNOWN_SESSION_COOKIE_NAMES = new Set([
+  PROD_SESSION_COOKIE_NAME,
+  LOCAL_DEV_SESSION_COOKIE_NAME,
+]);
+const MAX_COOKIE_HEADER_BYTES = 16_384;
+
 export interface SessionCookieDescriptor {
   name: string;
   secure: boolean;
@@ -98,25 +104,41 @@ export class CookieService {
   }
 
   /**
-   * Parse the session cookie from a Cookie request header.
-   * Fails closed (returns null) if duplicate session cookies are present (cookie-smuggling defense).
+   * Parse the session cookie from a Cookie request header (single string or multiple headers).
+   * Fails closed (returns null) if:
+   * - Total Cookie header exceeds `MAX_COOKIE_HEADER_BYTES` (16 KiB).
+   * - Duplicate session cookies appear (within one header or across multiple Cookie headers).
+   * - Both production (`__Host-ps_session`) and local dev (`ps_session_dev`) cookies appear
+   *   simultaneously (cookie-smuggling / downgrade confusion defense).
+   * - The cookie value fails strict base64url token shape validation.
    */
-  extractSessionCookie(cookieHeader: string | undefined): string | null {
+  extractSessionCookie(cookieHeader: string | string[] | undefined): string | null {
     if (!cookieHeader) return null;
-    const parts = cookieHeader.split(";");
-    const matches: string[] = [];
+    const rawCombined = Array.isArray(cookieHeader) ? cookieHeader.join("; ") : cookieHeader;
+    if (!rawCombined || Buffer.byteLength(rawCombined, "utf8") > MAX_COOKIE_HEADER_BYTES) {
+      return null;
+    }
+
+    const parts = rawCombined.split(";");
+    const targetMatches: string[] = [];
+    let anyKnownSessionCookieCount = 0;
 
     for (const part of parts) {
       const idx = part.indexOf("=");
       if (idx === -1) continue;
       const name = part.slice(0, idx).trim();
-      if (name === this.descriptor.name) {
-        matches.push(part.slice(idx + 1).trim());
+      if (KNOWN_SESSION_COOKIE_NAMES.has(name)) {
+        anyKnownSessionCookieCount += 1;
+        if (name === this.descriptor.name) {
+          targetMatches.push(part.slice(idx + 1).trim());
+        }
       }
     }
 
-    if (matches.length !== 1) return null;
-    const value = matches[0]!;
+    if (anyKnownSessionCookieCount !== 1 || targetMatches.length !== 1) {
+      return null;
+    }
+    const value = targetMatches[0]!;
     return SAFE_COOKIE_VALUE_RE.test(value) ? value : null;
   }
 

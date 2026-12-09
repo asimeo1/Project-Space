@@ -1,20 +1,21 @@
 # Authentication Specification (Phase 1C)
 
-**Status:** Stage 1C.1 Implemented (Architecture, Primitives, Contracts, Rate Limiting, Providers, Documentation); Stages 1C.2–1C.5 Planned & Gated  
+**Status:** Stage 1C.1 Revision 1 Implemented (Architecture, Hardened Primitives, Contracts, Rate Limiting, Providers, Documentation); Stages 1C.2–1C.5 Planned & Gated  
 **Baseline:** `v0.1.0-foundation` (`5339366b68b3ad95db30b365c443fb1818399ae7`)  
-**Related:** `AUTHENTICATION_ARCHITECTURE.md`, `AUTHENTICATION_THREAT_MODEL.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `CHILD_SAFETY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`
+**Related:** `AUTHENTICATION_ARCHITECTURE.md`, `AUTHENTICATION_THREAT_MODEL.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `PHASE_1C1_HARDENING_REPORT.md`, `CHILD_SAFETY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`
 
 ---
 
-## 1. Architecture & Non-Goals
+## 1. Architecture, Database Pool & Non-Goals
 
-Project Space implements **first-party authentication** in NestJS (`apps/api`) backed by Drizzle ORM, PostgreSQL (`app` schema via `retro_api_runtime`), Redis (`7.4`), and Next.js same-origin `/api/*` rewrites (`apps/web/next.config.ts`).
+Project Space implements **first-party authentication** in NestJS (`apps/api`) backed by Drizzle ORM, PostgreSQL (`app` schema via least-privilege `retro_api_runtime`), Redis (`7.4`), and Next.js same-origin `/api/*` rewrites (`apps/web/next.config.ts`).
 
 - **Explicitly excluded:** Supabase Auth, Firebase Auth, Clerk, Auth0, browser-accessible DB credentials, long-lived browser JWTs, and `localStorage`/`sessionStorage` token storage.
+- **Single shared API database pool:** `AppModule` owns the sole PostgreSQL pool (`APP_DB_HANDLE`, `max: 8`, `applicationName: "project-space-api"`, `options: "-c search_path=app,pg_catalog"`, verified TLS via `buildPostgresPoolConfig()` with optional `DATABASE_SSL_CA`/`DATABASE_SSL_CA_PATH`, closed once in `AppModule.onModuleDestroy()`). `AuthModule` reuses that handle (`AUTH_DB_HANDLE === APP_DB_HANDLE`) so feature modules never create duplicate pools. Production runtime config rejects `postgres` and `retro_migrator` in `DATABASE_URL` and enforces `sslmode=verify-full`.
 - **Separation of concerns:**
   1. **Authentication:** Verifies identity and opaque session proof (`SessionService` / `AuthGuard`).
   2. **Eligibility & Enforcement:** Enforces `users.account_status`, `computeEffectiveAgePermissions()`, and `session_scope` (`standard` vs `restricted_appeals`).
-  3. **Authorisation:** Deferred to Phase 1D RBAC & mandatory staff MFA (`MfaChallengeEvaluator` integration seam). Authentication never implies staff privileges or verified adult capabilities.
+  3. **Authorisation & MFA:** Deferred to Phase 1D RBAC & mandatory staff MFA (`Phase1CMfaBoundaryEvaluator`). In Phase 1C, `Phase1CMfaBoundaryEvaluator` **fails closed** (`blocked_unimplemented`, `mfaSatisfied: false`) for any staff account or account with an enrolled MFA factor, and `verifyChallenge()` throws `MfaVerificationNotImplementedError` — guaranteeing no placeholder can ever satisfy MFA.
 - **Public registration gate:** `PUBLIC_REGISTRATION_ENABLED` defaults to `false` and fails closed server-side (`403 REGISTRATION_DISABLED`). Production config validation rejects `PUBLIC_REGISTRATION_ENABLED=true` until legal and age-assurance policies are approved (`PUBLIC-REGISTRATION`).
 
 ---
@@ -22,16 +23,21 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 ## 2. Password Security & Node 22.14.0 Benchmark
 
 - **Algorithm:** Argon2id (`v=19`, `@node-rs/argon2@2.2.2`, zero transitive dependencies) with 16-byte CSPRNG salt and 32-byte digest (`apps/api/src/auth/password.service.ts`).
-- **Policy (Proposed default — `AUTH-PASSWORD-POLICY`):**
-  - Minimum length: `12` Unicode codepoints (NIST SP 800-63B aligned for password-only authentication).
-  - Maximum length: `128` Unicode codepoints and `1024` UTF-8 bytes — **never silently truncated**; oversized passwords return an explicit validation error.
-  - No arbitrary character-class composition requirements and no routine scheduled rotation.
-- **Automatic rehashing:** `needsRehash()` inspects stored PHC parameters (`v`, `m`, `t`, `p`) and triggers transparent rehash on successful login if stored parameters fall below configured targets.
-- **DoS & timing protection:**
-  - Bounded `BoundedSemaphore` (`ARGON2_MAX_CONCURRENCY`, default `4`, queue cap `max(8, maxConcurrency * 8)`) rejects burst saturation cleanly (`PasswordHashOverloadError` -> `503`) rather than exhausting container memory.
-  - Unknown accounts and `synthetic_disabled` (`!disabled:...`) fixtures execute `verifyDummy()` with identical Argon2id cost so response timing does not leak account existence.
-  - `synthetic_disabled` credentials can **never** authenticate.
-- **Breached-password boundary:** `BreachedPasswordChecker` interface (`apps/api/src/auth/providers/security-boundaries.ts`) supports `disabled_local` (default local/CI) and `hibp_k_anonymity` (sends only 5-char SHA-1 prefix).
+- **Policy (Proposed default — `AUTH-PASSWORD-POLICY`, awaiting owner confirmation):**
+  - **New credentials:** Minimum `15` Unicode codepoints (`AUTH_MIN_PASSWORD_LENGTH=15`), maximum `128` Unicode codepoints and `1024` UTF-8 bytes — **never silently truncated**.
+  - **Existing credentials:** Verification (`verifyPassword`, `loginRequestSchema`, `passwordChangeRequestSchema.currentPassword`) preserves compatibility for existing legitimate credentials shorter than 15 characters while still rejecting empty or oversized inputs without truncation.
+  - No mandatory symbols, numbers, or uppercase characters; no routine password rotation; full password-manager and paste compatibility.
+- **Strict pre-verification PHC resource protection (`validateStoredArgon2Phc`):**
+  - Before any stored hash reaches native `@node-rs/argon2` `verify()`, `PasswordService` validates: total PHC length (`<= 512`), exact algorithm (`argon2id`), exact version (`v=19`), strict positive integer `m`/`t`/`p`, explicit resource bounds (`19456 <= m <= ARGON2_MAX_VERIFY_MEMORY_KIB` [default `131072` KiB], `2 <= t <= ARGON2_MAX_VERIFY_TIME_COST` [default `6`], `1 <= p <= ARGON2_MAX_VERIFY_PARALLELISM` [default `4`], `m >= 8*p`), and canonical unpadded RFC 4648 Base64 encoding with decoded salt and digest lengths strictly in `16..64` bytes.
+  - Legitimate older hashes within approved bounds (e.g. `19 MiB, t=2, p=1`) verify normally and return `needsRehash: true`.
+  - Malformed, unsupported, or excessive stored hashes **never** reach native `verify()`; instead `PasswordService` emits a hash-free `PasswordSecurityDiagnostic` event and runs bounded `verifyDummy()` for timing balance.
+- **Hardened concurrency, overload & dummy initialisation:**
+  - `BoundedSemaphore` enforces strict `maxConcurrent`, strict `maxQueued`, and bounded `maxQueueWaitMs` (default `5000 ms`).
+  - Expired queued waiters are cancelled cleanly with `PasswordHashOverloadError("queue_timeout")` without accumulating stale promises and **never** release an active hashing permit while the native operation is still running.
+  - Completing operations transfer permits directly to the next live waiter and release permits deterministically on exceptions.
+  - Dummy hash initialisation uses single-flight caching with failure clearing (an initial error/overload never poisons subsequent calls) plus eager startup preparation via `AuthModule.onModuleInit() -> warmUpDummyHash()`.
+  - `synthetic_disabled` (`!disabled:...`) credentials can **never** authenticate.
+- **Breached-password boundary:** `BreachedPasswordChecker` (`disabled_local` default for local/CI; `hibp_k_anonymity` sending only the 5-char uppercase SHA-1 prefix).
 
 ### Measured Benchmark (`scripts/benchmark-argon2.mjs`, Node.js `v22.14.0`, `darwin/arm64`, 5 iterations, concurrency=4)
 
@@ -41,7 +47,7 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 | Mid profile (`46 MiB`, `t=2`, `p=1`) | `60.2 ms` | `82.2 ms` | `48.9 ms` | `76.8 ms` | `295.4 MiB` |
 | Proposed default (`64 MiB`, `t=3`, `p=1`) | `137.2 ms` | `160.8 ms` | `120.3 ms` | `188.5 ms` | `375.7 MiB` |
 
-*Operational sizing note:* At `64 MiB` with `maxConcurrency=4`, worst-case Argon2id working memory is bounded to `256 MiB` across simultaneous hashes (safe for 512 MiB–1 GiB API containers; tighten `ARGON2_MAX_CONCURRENCY=2` or select `46 MiB / t=2` on constrained containers).
+*Operational sizing note:* The `64 MiB / t=3 / p=1` profile remains a **proposed local default** subject to realistic Linux deployment container benchmarks before production rollout. At `64 MiB` with `maxConcurrency=4`, worst-case active Argon2id working memory is bounded to `256 MiB`.
 
 ---
 
@@ -50,8 +56,8 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 - **Usernames (`apps/api/src/auth/identity-policy.ts`, proposed `AUTH-USERNAME-POLICY`):**
   - Strictly `3`–`32` ASCII characters (`^[a-zA-Z0-9](?:[a-zA-Z0-9]|_(?!_)){1,30}[a-zA-Z0-9]$`), verified pre- and post-NFKC to eliminate Unicode homoglyph/confusable impersonation.
   - Case-insensitive uniqueness via `users.username_normalized`.
-  - Protected against reserved route/system names (`RESERVED_EXACT_USERNAMES`) and staff/system impersonation segments (`admin`, `moderator`, `staff`, `support`, `security`, `official`, `system`, `owner`, `projectspace`, `retrosocial`, `trustandsafety`), alongside DB table `app.reserved_usernames`.
-  - Display names (`users.display_name`) remain separate (`1`–`50` NFC chars, rejecting control and bidi-override characters).
+  - Protected against reserved route/system names (`RESERVED_EXACT_USERNAMES`) and staff/system impersonation segments alongside DB table `app.reserved_usernames`.
+  - Display names (`users.display_name`) remain separate (`1`–`50` NFC chars, Unicode supported, rejecting control and bidi-override characters).
 - **Emails:** Strict syntax validation (`<= 254` chars, no whitespace/control chars/CRLF), canonical trim+lowercase normalization (`normalizeEmail()`), **no provider-specific dot or `+alias` merging**, unique via `user_emails.email_normalized`.
 - **Login identifier (`AUTH-LOGIN-IDENTIFIER` — Proposed):** Supports both username and email in a single `identifier` field (unambiguous because `@` is forbidden in usernames), paired with generic `INVALID_CREDENTIALS` errors and constant-work dummy verification.
 - **16+ Age eligibility:** Reuses `evaluateAgeState()` and `computeEffectiveAgePermissions()` from `@retro-social/db`. Accounts under 16 are rejected server-side (`rejected_underage`) and never activated. Declared 18+ receives `age_assurance_status = 'self_declared'` and `DEFAULT_FAIL_CLOSED_AGE_RESTRICTIONS` (`allowAdultCapabilities: false`). Vendor assurance stays decoupled behind `AgeAssuranceProvider` (`local_test_stub` forbidden in staging/production).
@@ -64,10 +70,15 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 - **Cookies (`apps/api/src/auth/cookie.service.ts`):**
   - Production/secure: `__Host-ps_session`, `Secure`, `HttpOnly`, `SameSite=Lax` (or `Strict`), `Path=/`, **no `Domain`**.
   - Local HTTP exception: `ps_session_dev`, `Secure=false`, strictly limited to `APP_ENV=local` + loopback/`app.project-space.local` HTTP origin; rejected fail-closed in `staging`/`production`.
-  - Duplicate session cookies in the `Cookie` header fail closed (`null`) to mitigate cookie smuggling.
-- **CSRF (`apps/api/src/auth/csrf.service.ts`):** Cookie-authenticated state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) require BOTH same-origin validation (`Origin`/`Referer` + non-cross-site `Sec-Fetch-Site`) AND `X-CSRF-Token` verified via constant-time `HMAC-SHA256(SESSION_SECRET, "ps-csrf-v1:" + session.id)`.
-- **Consistency & revocation latency:** Every authenticated request validates the session digest directly against PostgreSQL `app.sessions` (zero stale session cache), guaranteeing immediate (`0ms` cache staleness) revocation on logout, password change/reset, suspension, or termination. Sliding `last_seen_at`/`idle_expires_at` updates are throttled (`300s` default) to limit write amplification.
-- **Device info:** Minimal non-fingerprinting `summarizeUserAgent()` (`"Firefox on macOS"`), session timestamps, and optional trusted-edge `countryApprox` (`CF-IPCountry` only when `TRUSTED_PROXY_HOPS > 0`). IP addresses are never treated as proof of identity.
+  - `extractSessionCookie()` accepts single or multi-header `Cookie` inputs, bounds total header size (`16 KiB`), and fails closed (`null`) on duplicate session cookies OR simultaneous `__Host-ps_session` + `ps_session_dev` cookies.
+- **CSRF & Origin validation (`apps/api/src/auth/csrf.service.ts`):**
+  - **Unauthenticated state-changing auth endpoints** (`login`, `register`, `password/forgot`, `email/verify`, etc.): `verifyUnauthenticatedMutation()` enforces strict same-origin `Origin`/`Referer` validation (rejecting `Origin: "null"` and path-smuggled origins) and rejects any non-`same-origin` `Sec-Fetch-Site` header (`cross-site`, `same-site` sibling subdomain, `none`).
+  - **Cookie-authenticated state-changing endpoints:** `verifyAuthenticatedMutation()` requires BOTH strict same-origin validation AND `X-CSRF-Token` verified in constant time via `HMAC-SHA256(SESSION_SECRET, "ps-csrf-v1:" + session.id)`.
+- **Consistency & revocation latency:** Every authenticated request validates the session digest directly against PostgreSQL `app.sessions` (zero stale session cache), guaranteeing immediate revocation on logout, password change/reset, suspension, or termination.
+- **Device & proxy signals (`apps/api/src/auth/client-ip.ts`, `redirect.ts`):**
+  - Minimal non-fingerprinting `summarizeUserAgent()` (`"Firefox on macOS"`).
+  - `resolveTrustedClientIp()` ignores all forwarding headers when `TRUSTED_PROXY_HOPS === 0`, walks strictly `trustedProxyHops` from the right otherwise, and refuses to trust leftmost attacker entries when `chain.length < trustedProxyHops`.
+  - `resolveTrustedCountryApprox()` trusts `CF-IPCountry` ONLY when BOTH `TRUSTED_PROXY_HOPS > 0` AND `TRUST_CLOUDFLARE_HEADERS === true`, rejecting duplicates and sentinel values (`XX`, `T1`).
 
 ---
 
@@ -77,13 +88,40 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 - **Anti-scanner confirmation flow:** Verification, password reset, and email-change emails link to frontend confirmation pages; token consumption occurs strictly via explicit user-triggered `POST` (never `GET`), with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - **Token isolation:** Single-use atomic `consumeAccountToken()` enforces `purpose` separation (`email_verification`, `password_recovery`, `email_change_verification` in Stage 1C.2), short TTLs, and immutable `target_email_id`/`target_email_normalized` binding.
 - **Password reset & change:** Reset revokes all active sessions immediately, queues a security notice, does **not** auto-authenticate the user, and preserves suspension, age, termination, and future MFA checks. Authenticated password change requires current password + recent authentication (`stepUpWindowSeconds`, proposed `900s`), revokes all other sessions, and rotates the current session.
-- **Email change & compromised-email handling:** Requires password + recent authentication; verifies the new address before swapping `is_primary` and notifies the existing verified email. Accounts with compromised email access require future Phase 1F/2 verified staff/support recovery (no unverified self-service override).
 
 ---
 
-## 6. Rate Limiting, Anti-Bot & Security Events
+## 6. Rate Limiting, Privacy Pseudonymisation, Multi-Bucket Accounting & Security Events
 
-- **Redis rate limiting (`apps/api/src/auth/rate-limit.service.ts`):** Atomic Lua sliding-window counter across all 9 auth controls + global ceiling (`global_auth`), using SHA-256 hashed Redis keys (no raw PII in Redis key names). **Fail-closed on Redis outage:** throws `RateLimitUnavailableError` (`503 AUTH_TEMPORARILY_UNAVAILABLE`) so auth endpoints never become unlimited.
-- **Trusted proxy IP resolution (`apps/api/src/auth/client-ip.ts`):** Ignores client-supplied `X-Forwarded-For` / `CF-IPCountry` whenever `TRUSTED_PROXY_HOPS === 0`; walks strictly `TRUSTED_PROXY_HOPS` hops from the right when behind trusted proxies.
-- **Anti-bot (`apps/api/src/auth/providers/antibot.provider.ts`):** Provider-independent `AntiBotProvider` with fail-closed `UnconfiguredAntiBotProvider`, isolated `LocalTestAntiBotProvider` (hard-blocked outside `local`), and candidate `TurnstileAntiBotProvider` (validating hostname, action, freshness, replay).
-- **Allowlisted security events (`apps/api/src/auth/security-events.ts`):** All 18 `auth.*` categories enforce `.strict()` Zod metadata schemas before calling `recordSecurityEvent()`.
+- **Redis rate limiting (`apps/api/src/auth/rate-limit.service.ts`):**
+  - Atomic Lua sliding-window ZSET counter covering all 9 auth controls + global ceiling (`global_auth`).
+  - **Privacy-conscious pseudonymised keys (`ps:rl:v2`):** Derived with domain-separated `HMAC-SHA256(RATE_LIMIT_KEY_SECRET, "ps-rl-key-v2:" + control + ":" + dimension + ":" + normalizedSubject)`. `RATE_LIMIT_KEY_SECRET` is validated as `>= 32` chars, distinct from `SESSION_SECRET` in ALL environments, rejected if placeholder in staging/production, and redacted from logs.
+    - **Legal/privacy classification:** Keyed HMAC identifiers are treated as **pseudonymised personal data, not anonymous** (they resist offline dictionary guessing of emails/usernames/IPs if Redis memory leaks while remaining personal data under privacy regulations).
+    - **Secret rotation behaviour:** Rotating `RATE_LIMIT_KEY_SECRET` shifts derived Redis keys, effectively resetting active sliding-window counters; prior keys expire automatically via `PEXPIRE` within `<= 60` minutes without manual cleanup. Schedule routine rotations during low-traffic maintenance windows.
+  - **Availability, single-flight connect & strict parsing:**
+    - Concurrent first requests on `lazyConnect: true` share a single-flight connection promise (no connection race).
+    - Both connect (`2000 ms`) and Lua `eval` (`2000 ms`) enforce bounded deadlines alongside `ioredis` `connectTimeout`/`commandTimeout`.
+    - Bucket parameters (`control`, `dimension`, `subject`, `limit`, `windowSeconds`, `nowMs`) are strictly validated before touching Redis (`RateLimitConfigurationError`).
+    - Malformed Lua responses (non-array, wrong arity, non-integers, out-of-range counts, inconsistent retryMs) and outages fail **closed** with `RateLimitUnavailableError` (`503 AUTH_TEMPORARILY_UNAVAILABLE`).
+  - **Multi-bucket ordering & single-charge global accounting:**
+    - Evaluation order is strictly `global_auth -> ip -> account/session -> identifier`. If `global_auth` or `ip` denies the request, execution stops immediately and **never allocates attacker-controlled `identifier` keys in Redis** (mitigating Redis key-space flooding).
+    - Primary request-entry controls (`register`, `login`, `password_recovery_request`, `email_verification_request`, `email_verification_submit`, `password_recovery_submit`, `sensitive_account_change`) include `global_auth` once; secondary in-request controls (`failed_password`, `session_create`) omit `global_auth` by default.
+    - Request handlers pass a per-request `RateLimitRequestScope` (`createRequestScope()`) to `consumeControl(...)`, guaranteeing that invoking multiple controls within one HTTP request (e.g. `login` -> `failed_password` or `login` -> `session_create`) charges `global_auth` **at most once**.
+- **Anti-bot (`apps/api/src/auth/providers/antibot.provider.ts`):** Fail-closed `UnconfiguredAntiBotProvider`, isolated `LocalTestAntiBotProvider` (hard-blocked outside `local`), and hardened candidate `TurnstileAntiBotProvider` (strictly requiring `hostname`, `action`, and valid non-stale/non-future-skewed `challenge_ts`).
+- **Allowlisted security events (`apps/api/src/auth/security-events.ts`):** All 18 `auth.*` categories enforce `.strict()` Zod metadata schemas (including `unsafe_stored_password_hash` on `auth.activity.suspicious`) before calling `recordSecurityEvent()`.
+
+---
+
+## 7. Stage 1C.1 Primitives vs. Stages 1C.2–1C.3 HTTP Endpoint Enforcement
+
+| Security Control | Implemented in Stage 1C.1 (Primitives & Config) | Required Enforcement in Stages 1C.2–1C.3 (HTTP Endpoints & Guards) |
+|---|---|---|
+| Password hashing, PHC bounds, semaphore & dummy recovery | `PasswordService`, `BoundedSemaphore`, `validateStoredArgon2Phc`, `warmUpDummyHash` | Wire `PasswordService` into `/register`, `/login`, `/password/reset`, `/password/change`; map `PasswordHashOverloadError` -> `503`, emit `auth.activity.suspicious` (`unsafe_stored_password_hash`) |
+| Password policy (15-char new / legacy verify) | `PasswordService.validatePasswordPolicy`, `auth.contracts.ts` DTOs | Bind NestJS Zod validation pipe (`16 KiB` body limit) to all `/v1/auth/*` POST endpoints |
+| Opaque tokens & host-only `__Host-` cookies | `TokenService`, `CookieService` (single/multi-header duplicate & mixed-cookie rejection) | Emit `Set-Cookie` on `/login` & rotation, `Clear-Cookie` on `/logout`/`/logout-all`, attach `AuthGuard` extracting session cookie |
+| CSRF & same-origin / Fetch Metadata | `CsrfService` (`verifyUnauthenticatedMutation`, `verifyAuthenticatedMutation`) | Enforce `CsrfGuard` on ALL `/v1/auth/*` mutations (`verifyUnauthenticatedMutation` on unauthenticated POSTs; `verifyAuthenticatedMutation` on cookie-authenticated writes) |
+| Trusted proxy IP & `CF-IPCountry` | `resolveTrustedClientIp`, `resolveTrustedCountryApprox` (`TRUST_CLOUDFLARE_HEADERS` opt-in) | Pass `req`, `config.trustedProxyHops`, `config.trustCloudflareHeaders` inside NestJS auth request context / rate-limit guard |
+| Redis rate limiting & global accounting | `AuthRateLimitService` (HMAC keys, single-flight connect, bounded timeouts, `RateLimitRequestScope`) | Instantiate one `RateLimitRequestScope` per incoming HTTP auth request; map denied -> `429` + `Retry-After` and `RateLimitUnavailableError` -> `503` |
+| Anti-bot, email, age-assurance & MFA boundaries | Provider interfaces + fail-closed `Unconfigured*` & `Phase1CMfaBoundaryEvaluator` | Invoke `AntiBotProvider` on register/login/forgot/resend; invoke `Phase1CMfaBoundaryEvaluator` in login pipeline (reject `blocked_unimplemented`); dispatch `outbox_events` via `apps/worker` |
+| Response security headers & open-redirect protection | `sanitizeSafeRedirectPath`, `RequestIdMiddleware` (`SAFE_REQUEST_ID_RE`) | Attach `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` across all `/v1/auth/*` routes |
+| Registration gate (`PUBLIC_REGISTRATION_ENABLED=false`) | `ServerConfig` default `false` + production fail-closed guard | Check `config.publicRegistrationEnabled` at start of `POST /v1/auth/register` -> `403 REGISTRATION_DISABLED` |

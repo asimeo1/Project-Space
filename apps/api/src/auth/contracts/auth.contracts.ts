@@ -6,17 +6,54 @@ import type { SessionScope } from "../token.service.js";
 /** Strict maximum body size for JSON auth endpoints (16 KiB). */
 export const MAX_AUTH_REQUEST_BODY_BYTES = 16_384;
 
+/** Proposed default password bounds (see Decision Register `AUTH-PASSWORD-POLICY`). */
+export const MIN_NEW_PASSWORD_CODEPOINTS = 15;
+export const MAX_PASSWORD_CODEPOINTS = 128;
+export const MAX_PASSWORD_UTF8_BYTES = 1_024;
+
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const OPAQUE_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const POLICY_VERSION_RE = /^[a-zA-Z0-9._-]{1,64}$/;
+
+/**
+ * New-password DTO validator:
+ * - Enforces >= 15 Unicode codepoints, <= 128 codepoints, <= 1024 UTF-8 bytes without truncation.
+ * - No arbitrary composition requirements.
+ */
+const newPasswordSchema = z
+  .string()
+  .refine((v) => Array.from(v).length >= MIN_NEW_PASSWORD_CODEPOINTS, {
+    message: `Password must be at least ${MIN_NEW_PASSWORD_CODEPOINTS} characters`,
+  })
+  .refine((v) => Array.from(v).length <= MAX_PASSWORD_CODEPOINTS, {
+    message: `Password must not exceed ${MAX_PASSWORD_CODEPOINTS} characters`,
+  })
+  .refine((v) => Buffer.byteLength(v, "utf8") <= MAX_PASSWORD_UTF8_BYTES, {
+    message: `Password exceeds maximum byte limit (${MAX_PASSWORD_UTF8_BYTES} bytes)`,
+  });
+
+/**
+ * Existing-credential password DTO validator (login / currentPassword):
+ * - Preserves verification compatibility for existing legitimate credentials shorter than 15 chars,
+ *   while still rejecting empty or oversized inputs without silent truncation.
+ */
+const existingPasswordSchema = z
+  .string()
+  .min(1)
+  .refine((v) => Array.from(v).length <= MAX_PASSWORD_CODEPOINTS, {
+    message: `Password must not exceed ${MAX_PASSWORD_CODEPOINTS} characters`,
+  })
+  .refine((v) => Buffer.byteLength(v, "utf8") <= MAX_PASSWORD_UTF8_BYTES, {
+    message: `Password exceeds maximum byte limit (${MAX_PASSWORD_UTF8_BYTES} bytes)`,
+  });
 
 export const registerRequestSchema = z
   .object({
     username: z.string().min(3).max(32),
     displayName: z.string().min(1).max(50).optional(),
     email: z.string().min(5).max(254),
-    password: z.string().min(1).max(256),
-    passwordConfirmation: z.string().min(1).max(256),
+    password: newPasswordSchema,
+    passwordConfirmation: newPasswordSchema,
     dateOfBirth: z.string().regex(ISO_DATE_RE, "Date of birth must use YYYY-MM-DD format"),
     acceptedTermsVersion: z.string().regex(POLICY_VERSION_RE),
     acceptedPrivacyVersion: z.string().regex(POLICY_VERSION_RE),
@@ -34,7 +71,7 @@ export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 export const loginRequestSchema = z
   .object({
     identifier: z.string().min(1).max(254),
-    password: z.string().min(1).max(256),
+    password: existingPasswordSchema,
     antiBotToken: z.string().min(1).max(4096).optional(),
     redirectTo: z.string().max(512).optional(),
   })
@@ -71,8 +108,8 @@ export type PasswordForgotRequest = z.infer<typeof passwordForgotRequestSchema>;
 export const passwordResetRequestSchema = z
   .object({
     token: z.string().regex(OPAQUE_TOKEN_RE, "Invalid recovery token format"),
-    newPassword: z.string().min(1).max(256),
-    newPasswordConfirmation: z.string().min(1).max(256),
+    newPassword: newPasswordSchema,
+    newPasswordConfirmation: newPasswordSchema,
   })
   .strict()
   .refine((data) => data.newPassword === data.newPasswordConfirmation, {
@@ -84,9 +121,9 @@ export type PasswordResetRequest = z.infer<typeof passwordResetRequestSchema>;
 
 export const passwordChangeRequestSchema = z
   .object({
-    currentPassword: z.string().min(1).max(256),
-    newPassword: z.string().min(1).max(256),
-    newPasswordConfirmation: z.string().min(1).max(256),
+    currentPassword: existingPasswordSchema,
+    newPassword: newPasswordSchema,
+    newPasswordConfirmation: newPasswordSchema,
   })
   .strict()
   .refine((data) => data.newPassword === data.newPasswordConfirmation, {
@@ -99,7 +136,7 @@ export type PasswordChangeRequest = z.infer<typeof passwordChangeRequestSchema>;
 export const emailChangeRequestSchema = z
   .object({
     newEmail: z.string().min(5).max(254),
-    currentPassword: z.string().min(1).max(256),
+    currentPassword: existingPasswordSchema,
   })
   .strict();
 

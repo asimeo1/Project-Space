@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import Redis from "ioredis";
 import { randomUUID } from "node:crypto";
-import { AuthRateLimitService, RateLimitUnavailableError } from "./rate-limit.service.js";
+import {
+  AuthRateLimitService,
+  RateLimitUnavailableError,
+  buildRateLimitRedisKey,
+} from "./rate-limit.service.js";
 
 const REDIS_URL = process.env.REDIS_URL ?? "redis://:local_dev_only_redis@127.0.0.1:6379";
+const TEST_RL_SECRET = "integration_test_rate_limit_hmac_secret_at_least_32_chars";
 
 const DEFAULT_LIMITS = {
   registerPerIpHour: 10,
@@ -30,7 +35,8 @@ describe("AuthRateLimitService (real Redis integration)", () => {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
-      connectTimeout: 5_000,
+      connectTimeout: 2_000,
+      commandTimeout: 2_000,
     });
     await redis.connect();
     const pong = await redis.ping();
@@ -47,8 +53,45 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     }
   });
 
-  it("enforces exact limits under concurrent requests and normalizes identifiers", async () => {
-    const svc = new AuthRateLimitService(redis, DEFAULT_LIMITS, { keyPrefix: prefix });
+  it("handles concurrent first requests on a fresh lazyConnect client without connection race", async () => {
+    const freshRedis = new Redis(REDIS_URL, {
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+      connectTimeout: 2_000,
+      commandTimeout: 2_000,
+    });
+    freshRedis.on("error", () => {});
+
+    try {
+      const svc = new AuthRateLimitService(freshRedis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+        keyPrefix: `${prefix}:cold`,
+      });
+      // Fire 10 concurrent requests BEFORE connect() has ever been called
+      const results = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          svc.consumeSingleBucket({
+            control: "login",
+            dimension: "ip",
+            subject: "198.51.100.42",
+            limit: 6,
+            windowSeconds: 30,
+          }),
+        ),
+      );
+      expect(results.filter((r) => r.allowed)).toHaveLength(6);
+      expect(results.filter((r) => !r.allowed)).toHaveLength(4);
+    } finally {
+      const keys = await freshRedis.keys(`${prefix}:cold:*`).catch(() => []);
+      if (keys.length > 0) await freshRedis.del(...keys).catch(() => {});
+      freshRedis.disconnect();
+    }
+  });
+
+  it("enforces exact limits under concurrent requests and normalizes HMAC-pseudonymised identifiers", async () => {
+    const svc = new AuthRateLimitService(redis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+    });
     const subjectVariants = [
       "User@Example.COM",
       "user@example.com",
@@ -79,8 +122,76 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     expect(denied[0]!.retryAfterSeconds).toBeGreaterThanOrEqual(1);
   });
 
+  it("evaluates global protection BEFORE allocating attacker-controlled identifier keys and charges global_auth once per request", async () => {
+    const tightPrefix = `${prefix}:global`;
+    const svc = new AuthRateLimitService(
+      redis,
+      { ...DEFAULT_LIMITS, globalAuthPerMinute: 2 },
+      TEST_RL_SECRET,
+      { keyPrefix: tightPrefix },
+    );
+
+    // Request 1 invokes login + failed_password + session_create under ONE requestScope -> 1 global hit
+    const scope1 = svc.createRequestScope();
+    const d1 = await svc.consumeControl(
+      "login",
+      { ip: "203.0.113.1", normalizedIdentifier: "victim1@example.com" },
+      { requestScope: scope1 },
+    );
+    expect(d1.allowed).toBe(true);
+    await svc.consumeControl(
+      "failed_password",
+      { normalizedIdentifier: "victim1@example.com" },
+      { requestScope: scope1 },
+    );
+    await svc.consumeControl("session_create", { ip: "203.0.113.1" }, { requestScope: scope1 });
+
+    // Verify exact ZCARD on global_auth is 1 (not 3!)
+    const globalKey = buildRateLimitRedisKey(
+      "global_auth",
+      "global",
+      "all",
+      TEST_RL_SECRET,
+      tightPrefix,
+    );
+    expect(await redis.zcard(globalKey)).toBe(1);
+
+    // Request 2 consumes the 2nd (final) global slot
+    const scope2 = svc.createRequestScope();
+    const d2 = await svc.consumeControl(
+      "login",
+      { ip: "203.0.113.2", normalizedIdentifier: "victim2@example.com" },
+      { requestScope: scope2 },
+    );
+    expect(d2.allowed).toBe(true);
+    expect(await redis.zcard(globalKey)).toBe(2);
+
+    // Request 3 with an attacker-flooded unique identifier MUST be blocked by global_auth
+    // WITHOUT allocating the attacker identifier key in Redis
+    const floodedIdentifier = `flood-${randomUUID()}@attacker.example`;
+    const scope3 = svc.createRequestScope();
+    const d3 = await svc.consumeControl(
+      "login",
+      { ip: "203.0.113.3", normalizedIdentifier: floodedIdentifier },
+      { requestScope: scope3 },
+    );
+    expect(d3.allowed).toBe(false);
+    expect(d3.control).toBe("global_auth");
+
+    const floodedKey = buildRateLimitRedisKey(
+      "login",
+      "identifier",
+      floodedIdentifier,
+      TEST_RL_SECRET,
+      tightPrefix,
+    );
+    expect(await redis.exists(floodedKey)).toBe(0);
+  });
+
   it("resets cleanly after sliding-window expiration", async () => {
-    const svc = new AuthRateLimitService(redis, DEFAULT_LIMITS, { keyPrefix: prefix });
+    const svc = new AuthRateLimitService(redis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+    });
     const bucket = {
       control: "login" as const,
       dimension: "ip" as const,
@@ -94,10 +205,54 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     expect((await svc.consumeSingleBucket(bucket, t0 + 10)).allowed).toBe(true);
     expect((await svc.consumeSingleBucket(bucket, t0 + 20)).allowed).toBe(false);
 
-    // Advance past 1-second window
     const afterExpiry = await svc.consumeSingleBucket(bucket, t0 + 1_100);
     expect(afterExpiry.allowed).toBe(true);
     expect(afterExpiry.remaining).toBe(1);
+  });
+
+  it("rejects malformed Lua output and enforces bounded command timeout", async () => {
+    const malformedProxy = new Proxy(redis, {
+      get(target, prop, receiver) {
+        if (prop === "eval") {
+          return async () => ["bad", "payload", "shape"];
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const badSvc = new AuthRateLimitService(malformedProxy, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+    });
+    await expect(
+      badSvc.consumeSingleBucket({
+        control: "login",
+        dimension: "ip",
+        subject: "203.0.113.77",
+        limit: 5,
+        windowSeconds: 60,
+      }),
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+
+    const slowProxy = new Proxy(redis, {
+      get(target, prop, receiver) {
+        if (prop === "eval") {
+          return () => new Promise(() => {});
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const slowSvc = new AuthRateLimitService(slowProxy, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+      commandTimeoutMs: 40,
+    });
+    await expect(
+      slowSvc.consumeSingleBucket({
+        control: "login",
+        dimension: "ip",
+        subject: "203.0.113.78",
+        limit: 5,
+        windowSeconds: 60,
+      }),
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
   });
 
   it("fails closed during Redis outage and recovers once reconnected", async () => {
@@ -110,7 +265,10 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     });
     deadRedis.on("error", () => {});
 
-    const deadSvc = new AuthRateLimitService(deadRedis, DEFAULT_LIMITS, { keyPrefix: prefix });
+    const deadSvc = new AuthRateLimitService(deadRedis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+      connectTimeoutMs: 500,
+    });
     await expect(
       deadSvc.consumeSingleBucket({
         control: "login",
@@ -122,8 +280,9 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     ).rejects.toBeInstanceOf(RateLimitUnavailableError);
     deadRedis.disconnect();
 
-    // Live Redis instance still succeeds after outage simulation
-    const liveSvc = new AuthRateLimitService(redis, DEFAULT_LIMITS, { keyPrefix: prefix });
+    const liveSvc = new AuthRateLimitService(redis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      keyPrefix: prefix,
+    });
     const recovered = await liveSvc.consumeSingleBucket({
       control: "login",
       dimension: "ip",

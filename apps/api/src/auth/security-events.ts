@@ -76,6 +76,7 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
         "csrf_origin_mismatch",
         "invalid_request_id_header",
         "excessive_failed_logins",
+        "unsafe_stored_password_hash",
       ]),
       severity: shortEnum(["low", "medium", "high"]),
     })

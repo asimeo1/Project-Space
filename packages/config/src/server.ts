@@ -28,18 +28,34 @@ export const authConfigSchema = z
   .object({
     argon2: z
       .object({
-        /** Memory cost in KiB (OWASP minimum 19456 KiB; default 65536 KiB = 64 MiB). */
+        /** Memory cost in KiB (OWASP minimum 19456 KiB; proposed default 65536 KiB = 64 MiB). */
         memoryKiB: z.number().int().min(19_456).max(262_144),
         timeCost: z.number().int().min(2).max(10),
         parallelism: z.number().int().min(1).max(4),
         /** Bounded concurrency cap to prevent Argon2id computational/memory DoS. */
         maxConcurrency: z.number().int().min(1).max(32),
-        minPasswordLength: z.number().int().min(12).max(64),
+        /** Maximum time (ms) a queued password-hash request waits before failing with overload. */
+        maxQueueWaitMs: z.number().int().min(100).max(30_000),
+        /** Explicit upper resource bounds accepted when verifying stored PHC hashes. */
+        maxVerifyMemoryKiB: z.number().int().min(19_456).max(262_144),
+        maxVerifyTimeCost: z.number().int().min(2).max(10),
+        maxVerifyParallelism: z.number().int().min(1).max(4),
+        /** Proposed default: 15 Unicode codepoints for new password-only credentials. */
+        minPasswordLength: z.number().int().min(15).max(64),
         maxPasswordLength: z.number().int().min(64).max(256),
         maxPasswordBytes: z.number().int().min(128).max(4096),
       })
       .refine((a) => a.maxPasswordLength >= a.minPasswordLength, {
         message: "maxPasswordLength must be >= minPasswordLength",
+      })
+      .refine((a) => a.maxVerifyMemoryKiB >= a.memoryKiB, {
+        message: "maxVerifyMemoryKiB must be >= memoryKiB",
+      })
+      .refine((a) => a.maxVerifyTimeCost >= a.timeCost, {
+        message: "maxVerifyTimeCost must be >= timeCost",
+      })
+      .refine((a) => a.maxVerifyParallelism >= a.parallelism, {
+        message: "maxVerifyParallelism must be >= parallelism",
       }),
     sessions: z
       .object({
@@ -85,42 +101,53 @@ export const authConfigSchema = z
 
 export type AuthConfig = z.infer<typeof authConfigSchema>;
 
-export const serverConfigSchema = z.object({
-  public: z.custom<PublicConfig>(),
-  databaseUrl: z.string().min(1),
-  redisUrl: z.string().min(1),
-  sessionSecret: z.string().min(32),
-  cookieSecure: z.boolean(),
-  cookieSameSite: z.enum(["lax", "strict", "none"]),
-  trustedProxyHops: z.number().int().min(0).max(5),
-  corsOrigins: z.array(z.string()),
-  s3: z.object({
-    endpoint: z.string().min(1),
-    region: z.string().min(1),
-    accessKeyId: z.string().min(1),
-    secretAccessKey: z.string().min(1),
-    bucketApproved: z.string().min(1),
-    bucketQuarantine: z.string().min(1),
-    forcePathStyle: z.boolean(),
-  }),
-  rateLimits: z.object({
-    registerPerIpHour: z.number().int().positive(),
-    loginPerIpHour: z.number().int().positive(),
-    loginPerIdentifier15m: z.number().int().positive(),
-    failedPasswordPerIdentifier15m: z.number().int().positive(),
-    passwordResetPerIpHour: z.number().int().positive(),
-    passwordResetPerIdentifierHour: z.number().int().positive(),
-    passwordResetSubmitPerIpHour: z.number().int().positive(),
-    emailVerifyPerIpHour: z.number().int().positive(),
-    emailVerifySubmitPerIpHour: z.number().int().positive(),
-    sessionCreatePerIpHour: z.number().int().positive(),
-    sensitiveChangePerAccountHour: z.number().int().positive(),
-    globalAuthPerMinute: z.number().int().positive(),
-  }),
-  auth: authConfigSchema,
-  logLevel: z.enum(["debug", "info", "warn", "error"]),
-  publicRegistrationEnabled: z.boolean(),
-});
+export const serverConfigSchema = z
+  .object({
+    public: z.custom<PublicConfig>(),
+    databaseUrl: z.string().min(1),
+    databaseSslCa: z.string().optional(),
+    databaseSslCaPath: z.string().optional(),
+    redisUrl: z.string().min(1),
+    sessionSecret: z.string().min(32),
+    /** Dedicated HMAC secret for pseudonymising Redis rate-limit identifiers (never reuse SESSION_SECRET). */
+    rateLimitKeySecret: z.string().min(32),
+    cookieSecure: z.boolean(),
+    cookieSameSite: z.enum(["lax", "strict", "none"]),
+    trustedProxyHops: z.number().int().min(0).max(5),
+    /** True only when Cloudflare is directly in front of the trusted proxy chain. */
+    trustCloudflareHeaders: z.boolean(),
+    corsOrigins: z.array(z.string()),
+    s3: z.object({
+      endpoint: z.string().min(1),
+      region: z.string().min(1),
+      accessKeyId: z.string().min(1),
+      secretAccessKey: z.string().min(1),
+      bucketApproved: z.string().min(1),
+      bucketQuarantine: z.string().min(1),
+      forcePathStyle: z.boolean(),
+    }),
+    rateLimits: z.object({
+      registerPerIpHour: z.number().int().positive(),
+      loginPerIpHour: z.number().int().positive(),
+      loginPerIdentifier15m: z.number().int().positive(),
+      failedPasswordPerIdentifier15m: z.number().int().positive(),
+      passwordResetPerIpHour: z.number().int().positive(),
+      passwordResetPerIdentifierHour: z.number().int().positive(),
+      passwordResetSubmitPerIpHour: z.number().int().positive(),
+      emailVerifyPerIpHour: z.number().int().positive(),
+      emailVerifySubmitPerIpHour: z.number().int().positive(),
+      sessionCreatePerIpHour: z.number().int().positive(),
+      sensitiveChangePerAccountHour: z.number().int().positive(),
+      globalAuthPerMinute: z.number().int().positive(),
+    }),
+    auth: authConfigSchema,
+    logLevel: z.enum(["debug", "info", "warn", "error"]),
+    publicRegistrationEnabled: z.boolean(),
+  })
+  .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
+    message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
+    path: ["rateLimitKeySecret"],
+  });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
 
@@ -164,6 +191,17 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
       nonLocalFailures.push(
         "ANTIBOT_PROVIDER=turnstile requires ANTIBOT_SECRET_KEY and ANTIBOT_EXPECTED_HOSTNAME",
       );
+    }
+    if (
+      includesAny(cfg.rateLimitKeySecret, PLACEHOLDER_SECRETS) ||
+      cfg.rateLimitKeySecret.length < 32
+    ) {
+      nonLocalFailures.push(
+        "RATE_LIMIT_KEY_SECRET is missing, placeholder, or inadequately generated",
+      );
+    }
+    if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
+      nonLocalFailures.push("RATE_LIMIT_KEY_SECRET must not reuse SESSION_SECRET");
     }
     if (nonLocalFailures.length > 0 && env === "staging") {
       throw new ConfigValidationError(
@@ -224,6 +262,13 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
             "DATABASE_URL must enforce verified TLS (sslmode=verify-full) in production",
           );
         }
+        const dbUser = decodeURIComponent(dbUrl.username).trim().toLowerCase();
+        const baseRole = dbUser.split(".")[0] ?? "";
+        if (baseRole === "postgres" || baseRole === "retro_migrator") {
+          failures.push(
+            "DATABASE_URL in runtime config must use a least-privilege runtime role, not postgres or retro_migrator",
+          );
+        }
       }
     } catch {
       failures.push("DATABASE_URL is not a valid URL");
@@ -255,11 +300,15 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
   const cfg = serverConfigSchema.parse({
     public: publicConfig,
     databaseUrl: env.DATABASE_URL ?? "",
+    databaseSslCa: env.DATABASE_SSL_CA?.trim() || undefined,
+    databaseSslCaPath: env.DATABASE_SSL_CA_PATH?.trim() || undefined,
     redisUrl: env.REDIS_URL ?? "",
     sessionSecret: env.SESSION_SECRET ?? "",
+    rateLimitKeySecret: env.RATE_LIMIT_KEY_SECRET ?? "",
     cookieSecure: (env.COOKIE_SECURE ?? (isLocal ? "false" : "true")) === "true",
     cookieSameSite: (env.COOKIE_SAMESITE ?? "lax") as "lax" | "strict" | "none",
     trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? "0"),
+    trustCloudflareHeaders: (env.TRUST_CLOUDFLARE_HEADERS ?? "false") === "true",
     corsOrigins,
     s3: {
       endpoint: env.S3_ENDPOINT ?? "",
@@ -298,7 +347,11 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         timeCost: Number(env.ARGON2_TIME_COST ?? "3"),
         parallelism: Number(env.ARGON2_PARALLELISM ?? "1"),
         maxConcurrency: Number(env.ARGON2_MAX_CONCURRENCY ?? "4"),
-        minPasswordLength: Number(env.AUTH_MIN_PASSWORD_LENGTH ?? "12"),
+        maxQueueWaitMs: Number(env.ARGON2_MAX_QUEUE_WAIT_MS ?? "5000"),
+        maxVerifyMemoryKiB: Number(env.ARGON2_MAX_VERIFY_MEMORY_KIB ?? "131072"),
+        maxVerifyTimeCost: Number(env.ARGON2_MAX_VERIFY_TIME_COST ?? "6"),
+        maxVerifyParallelism: Number(env.ARGON2_MAX_VERIFY_PARALLELISM ?? "4"),
+        minPasswordLength: Number(env.AUTH_MIN_PASSWORD_LENGTH ?? "15"),
         maxPasswordLength: Number(env.AUTH_MAX_PASSWORD_LENGTH ?? "128"),
         maxPasswordBytes: Number(env.AUTH_MAX_PASSWORD_BYTES ?? "1024"),
       },

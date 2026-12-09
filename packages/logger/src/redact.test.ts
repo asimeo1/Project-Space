@@ -7,11 +7,15 @@ describe("redactValue", () => {
       password: "hunter2",
       sessionToken: "abc",
       authorization: "Bearer xyz",
+      rateLimitKeySecret: "super_secret_hmac_key_value_for_rate_limit",
+      RATE_LIMIT_KEY_SECRET: "super_secret_hmac_key_value_for_rate_limit",
       safe: "ok",
     }) as Record<string, unknown>;
     expect(out.password).toBe("[REDACTED]");
     expect(out.sessionToken).toBe("[REDACTED]");
     expect(out.authorization).toBe("[REDACTED]");
+    expect(out.rateLimitKeySecret).toBe("[REDACTED]");
+    expect(out.RATE_LIMIT_KEY_SECRET).toBe("[REDACTED]");
     expect(out.safe).toBe("ok");
   });
 

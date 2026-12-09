@@ -8,14 +8,14 @@
 
 ## Stage Breakdown & Review Gates
 
-### Stage 1C.1 — Architecture, Security Primitives, Contracts & Local Test Infra (**Current Stage**)
+### Stage 1C.1 — Architecture, Security Primitives, Contracts & Local Test Infra (**Current Stage — Revision 1 Hardened**)
 - **Deliverables:**
-  - `packages/config/src/server.ts`: Phase 1C auth config schema + fail-closed production/staging validation.
-  - `packages/logger/src/index.ts`: extended redaction for Argon2id PHC hashes, token URLs, session cookies, and DOB keys.
+  - `packages/config/src/server.ts`: Phase 1C auth config schema (15-char proposed min password, Argon2id verify cost caps, `RATE_LIMIT_KEY_SECRET` distinct from `SESSION_SECRET`, `TRUST_CLOUDFLARE_HEADERS`) + fail-closed staging/production validation.
+  - `packages/logger/src/index.ts`: extended redaction for Argon2id PHC hashes, token URLs, session cookies, secrets, and DOB keys.
   - `apps/api/src/request-id.middleware.ts`: `SAFE_REQUEST_ID_RE` sanitization.
-  - `apps/api/src/auth/`: `AuthModule`, `PasswordService` (Argon2id + concurrency semaphore + timing dummy + `synthetic_disabled` block), `TokenService`, `CookieService` (`__Host-`), `CsrfService`, `identity-policy.ts`, `client-ip.ts`, `redirect.ts`, strict Zod request/response contracts, 18 allowlisted `auth.*` security event schemas, Redis Lua `AuthRateLimitService` (fail-closed), and provider boundaries (`AntiBotProvider`, `EmailDeliveryProvider` + Mailpit, `BreachedPasswordChecker`, `AgeAssuranceProvider`, `MfaChallengeEvaluator`).
+  - `apps/api/src/app.module.ts` & `apps/api/src/auth/`: single shared PostgreSQL pool (`APP_DB_HANDLE === AUTH_DB_HANDLE`), `AuthModule`, `PasswordService` (Argon2id v19 + strict pre-verify PHC bounds + hardened `BoundedSemaphore` with bounded queue wait + recoverable single-flight dummy init + startup warmup + `synthetic_disabled` block), `TokenService`, `CookieService` (`__Host-`, multi-header & mixed-cookie smuggling rejection), `CsrfService` (unauthenticated & authenticated mutation helpers), `identity-policy.ts`, `client-ip.ts` (short-XFF & explicit CF-header trust), `redirect.ts`, strict Zod request/response contracts, 18 allowlisted `auth.*` security event schemas, Redis Lua `AuthRateLimitService` (HMAC-SHA256 pseudonymised keys, single-flight lazy connect, bounded deadlines, strict Lua parsing, global-before-identifier ordering, single-charge `RateLimitRequestScope`, fail-closed outage), and provider boundaries (`AntiBotProvider`, `EmailDeliveryProvider` + Mailpit, `BreachedPasswordChecker`, `AgeAssuranceProvider`, fail-closed `Phase1CMfaBoundaryEvaluator`).
   - `docker-compose.yml` (`mailpit` on `127.0.0.1:1025/8025`), `scripts/benchmark-argon2.mjs`, CI Redis service, comprehensive unit + real Redis integration tests.
-  - Documentation & traceability: `AUTHENTICATION_SPECIFICATION.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `AUTHENTICATION_THREAT_MODEL.md`, updated `REQUIREMENTS_CATALOGUE.md`, `REQUIREMENTS_TRACEABILITY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`, `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`, `DEVELOPMENT_PROGRESS.md`.
+  - Documentation & traceability: `AUTHENTICATION_SPECIFICATION.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `AUTHENTICATION_THREAT_MODEL.md`, `PHASE_1C1_HARDENING_REPORT.md`, updated `REQUIREMENTS_CATALOGUE.md`, `REQUIREMENTS_TRACEABILITY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`, `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`, `DEVELOPMENT_PROGRESS.md`.
 - **Exclusions:** Zero functional registration/login/recovery endpoints, zero final frontend UI, zero DB migrations, zero hosted DB changes.
 - **Stop gate:** Deliver Stage 1C.1 completion report + SHA-256 verified review archive and await owner approval.
 

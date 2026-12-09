@@ -1,4 +1,11 @@
-import { DynamicModule, Inject, Module, OnModuleDestroy, Optional } from "@nestjs/common";
+import {
+  DynamicModule,
+  Inject,
+  Module,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
+} from "@nestjs/common";
 import Redis from "ioredis";
 import type { ServerConfig } from "@retro-social/config";
 import { createDb, type DbHandle } from "@retro-social/db/client";
@@ -27,51 +34,79 @@ import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
   createAgeAssuranceProvider,
   createBreachedPasswordChecker,
-  Phase1CNoopMfaEvaluator,
+  Phase1CMfaBoundaryEvaluator,
 } from "./providers/security-boundaries.js";
+
+const AUTH_OWNS_DB_HANDLE = Symbol("AUTH_OWNS_DB_HANDLE");
 
 /**
  * Phase 1C Stage 1C.1 Authentication Module:
  * Registers validated security primitives, rate-limiting foundation, and provider boundaries.
  * Intentionally exposes ZERO functional registration/login/recovery HTTP controllers in Stage 1C.1.
+ *
+ * Reuses the shared `AppModule` `DbHandle` when supplied so the API maintains strictly ONE
+ * PostgreSQL pool with verified TLS, `search_path=app,pg_catalog`, and bounded connections.
  */
 @Module({})
-export class AuthModule implements OnModuleDestroy {
+export class AuthModule implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Optional() @Inject(AUTH_REDIS_CLIENT) private readonly redis?: Redis,
     @Optional() @Inject(AUTH_DB_HANDLE) private readonly dbHandle?: DbHandle,
+    @Optional() @Inject(AUTH_OWNS_DB_HANDLE) private readonly ownsDbHandle?: boolean,
+    @Optional() @Inject(AUTH_PASSWORD_SERVICE) private readonly passwordService?: PasswordService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    if (this.passwordService) {
+      // Pre-warm dummy Argon2id hash during startup; failures do not poison future lazy retries.
+      await this.passwordService.warmUpDummyHash().catch(() => {});
+    }
+  }
 
   async onModuleDestroy(): Promise<void> {
     if (this.redis) {
       this.redis.disconnect();
     }
-    if (this.dbHandle) {
+    if (this.ownsDbHandle && this.dbHandle) {
       await this.dbHandle.close().catch(() => {});
     }
   }
 
-  static forRoot(config: ServerConfig): DynamicModule {
+  static forRoot(config: ServerConfig, sharedDbHandle?: DbHandle): DynamicModule {
     const redis = new Redis(config.redisUrl, {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
-      connectTimeout: 3_000,
+      connectTimeout: 2_000,
+      commandTimeout: 2_000,
     });
     // Prevent unhandled 'error' event crashes when Redis is intentionally offline (fail-closed tests).
     redis.on("error", () => {});
 
-    const dbHandle = createDb({
-      connectionString: config.databaseUrl,
-      max: 8,
-      applicationName: "project-space-api",
-    });
+    const ownsDbHandle = !sharedDbHandle;
+    const dbHandle =
+      sharedDbHandle ??
+      createDb({
+        connectionString: config.databaseUrl,
+        max: 8,
+        idleTimeoutMillis: 30_000,
+        connectionTimeoutMillis: 10_000,
+        applicationName: "project-space-api",
+        tls:
+          config.databaseSslCa || config.databaseSslCaPath
+            ? { ca: config.databaseSslCa, caPath: config.databaseSslCaPath }
+            : undefined,
+      });
 
     const passwordService = new PasswordService(config.auth.argon2);
     const tokenService = new TokenService();
     const cookieService = new CookieService(config);
     const csrfService = new CsrfService(config.sessionSecret);
-    const rateLimitService = new AuthRateLimitService(redis, config.rateLimits);
+    const rateLimitService = new AuthRateLimitService(
+      redis,
+      config.rateLimits,
+      config.rateLimitKeySecret,
+    );
     const antiBotProvider = createAntiBotProvider(config.public.appEnv, config.auth.antiBot);
     const emailProvider = createEmailDeliveryProvider(config.public.appEnv, config.auth.email);
     const breachedPasswordChecker = createBreachedPasswordChecker(config.auth.breachedPassword);
@@ -79,7 +114,7 @@ export class AuthModule implements OnModuleDestroy {
       config.public.appEnv,
       config.auth.ageAssurance,
     );
-    const mfaEvaluator = new Phase1CNoopMfaEvaluator();
+    const mfaEvaluator = new Phase1CMfaBoundaryEvaluator();
 
     return {
       module: AuthModule,
@@ -88,6 +123,7 @@ export class AuthModule implements OnModuleDestroy {
         { provide: APP_CONFIG, useValue: config },
         { provide: AUTH_REDIS_CLIENT, useValue: redis },
         { provide: AUTH_DB_HANDLE, useValue: dbHandle },
+        { provide: AUTH_OWNS_DB_HANDLE, useValue: ownsDbHandle },
         { provide: AUTH_PASSWORD_SERVICE, useValue: passwordService },
         { provide: AUTH_TOKEN_SERVICE, useValue: tokenService },
         { provide: AUTH_COOKIE_SERVICE, useValue: cookieService },

@@ -136,19 +136,99 @@ export function createAgeAssuranceProvider(
 
 /**
  * Phase 1D integration seam for optional user TOTP and mandatory staff MFA.
- * In Phase 1C this returns `not_required` without implementing staff MFA prematurely.
+ *
+ * CRITICAL FAIL-CLOSED INVARIANT:
+ * - In Phase 1C, MFA challenge verification is NOT implemented yet.
+ * - Therefore, NO placeholder evaluator may EVER mark an MFA-required account as having
+ *   satisfied MFA (`mfaSatisfied` is ALWAYS `false` in Phase 1C).
+ * - If an account has an enrolled MFA factor (`hasEnrolledMfaFactor: true`) OR holds any
+ *   staff role (`isStaffAccount: true`), login MUST fail closed (`blocked_unimplemented`)
+ *   rather than bypassing MFA.
  */
-export interface MfaRequirementDecision {
-  required: boolean;
-  reason: "not_required" | "user_totp_enabled" | "staff_mfa_mandatory";
+export interface MfaLoginContext {
+  userId: string;
+  hasEnrolledMfaFactor: boolean;
+  isStaffAccount: boolean;
+}
+
+export type MfaRequirementDecision =
+  | {
+      status: "not_required";
+      required: false;
+      mfaSatisfied: false;
+      reason: "no_mfa_policy";
+    }
+  | {
+      status: "blocked_unimplemented";
+      required: true;
+      mfaSatisfied: false;
+      reason: "user_totp_enabled" | "staff_mfa_mandatory";
+    }
+  | {
+      status: "challenge_required";
+      required: true;
+      mfaSatisfied: false;
+      reason: "user_totp_enabled" | "staff_mfa_mandatory";
+    };
+
+export class MfaVerificationNotImplementedError extends Error {
+  readonly code = "MFA_VERIFICATION_UNAVAILABLE";
+
+  constructor() {
+    super(
+      "MFA verification is not implemented in Phase 1C; MFA-required accounts cannot authenticate until Phase 1D",
+    );
+    this.name = "MfaVerificationNotImplementedError";
+  }
 }
 
 export interface MfaChallengeEvaluator {
-  evaluateForLogin(userId: string): Promise<MfaRequirementDecision>;
+  evaluateForLogin(context: MfaLoginContext): Promise<MfaRequirementDecision>;
+  verifyChallenge(input: {
+    userId: string;
+    challengeToken: string;
+    code: string;
+  }): Promise<{ verified: boolean }>;
 }
 
-export class Phase1CNoopMfaEvaluator implements MfaChallengeEvaluator {
-  async evaluateForLogin(_userId: string): Promise<MfaRequirementDecision> {
-    return { required: false, reason: "not_required" };
+/**
+ * Fail-closed Phase 1C MFA boundary evaluator:
+ * - Permits non-staff users with no enrolled MFA factor (`not_required`, `mfaSatisfied: false`).
+ * - Blocks any staff account or any account with an enrolled MFA factor (`blocked_unimplemented`,
+ *   `required: true`, `mfaSatisfied: false`) so MFA can NEVER be silently bypassed.
+ * - Rejects all `verifyChallenge` calls with `MfaVerificationNotImplementedError`.
+ */
+export class Phase1CMfaBoundaryEvaluator implements MfaChallengeEvaluator {
+  async evaluateForLogin(context: MfaLoginContext): Promise<MfaRequirementDecision> {
+    if (context.isStaffAccount) {
+      return {
+        status: "blocked_unimplemented",
+        required: true,
+        mfaSatisfied: false,
+        reason: "staff_mfa_mandatory",
+      };
+    }
+    if (context.hasEnrolledMfaFactor) {
+      return {
+        status: "blocked_unimplemented",
+        required: true,
+        mfaSatisfied: false,
+        reason: "user_totp_enabled",
+      };
+    }
+    return {
+      status: "not_required",
+      required: false,
+      mfaSatisfied: false,
+      reason: "no_mfa_policy",
+    };
+  }
+
+  async verifyChallenge(_input: {
+    userId: string;
+    challengeToken: string;
+    code: string;
+  }): Promise<{ verified: boolean }> {
+    throw new MfaVerificationNotImplementedError();
   }
 }
