@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "policy": "Fail CI on any unapproved high or critical advisory, any expired exception, or any scanner/parser failure. Temporary exceptions do NOT authorise production deployment.",
+  "exceptions": [
+    {
+      "advisoryId": "GHSA-mrhx-c7xc-m3w5",
+      "package": "zod",
+      "scope": "prod",
+      "severity": "high",
+      "justification": "Installed zod@3.24.x is used strictly for server environment config validation in @retro-social/config (no untrusted public request schemas or authentication endpoints exist in Phase 1B). Upgrading to zod@4.6.6+ is a major version migration explicitly gated prior to Phase 1C authentication approval.",
+      "remediationMilestone": "Phase 1C pre-authentication review gate",
+      "expiresAt": "2027-01-31",
+      "trackingRef": "docs/DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md#zod"
+    }
+  ]
+}

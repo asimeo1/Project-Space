@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "phase-1b-*"]
+    branches: [main, "phase-*"]
   pull_request:
 
 permissions:
@@ -28,20 +28,23 @@ jobs:
           --health-retries 10
 
     env:
+      APP_ENV: test
       TEST_DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
       DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (full history for secret scanning)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
           version: 9.15.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22.14.0
           cache: pnpm
@@ -55,13 +58,13 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Lint
+      - name: Lint (including ESLint package-boundary rules)
         run: pnpm lint
 
-      - name: Unit / smoke tests
+      - name: Unit / smoke / boundary / security-gate tests
         run: pnpm test
 
-      - name: Database migrate + integration tests
+      - name: Database migrate + integration, concurrency, reset-rebuild & role tests
         run: |
           pnpm db:migrate
           pnpm test:db:integration
@@ -81,17 +84,8 @@ jobs:
           CORS_ORIGINS: http://app.project-space.local:3000
           NEXT_TELEMETRY_DISABLED: "1"
 
-      - name: Dependency vulnerability audit
-        run: pnpm audit --audit-level=high
-        continue-on-error: true
+      - name: Dependency security gate (expiring baseline, fail on unapproved high/critical)
+        run: pnpm security:audit
 
-      - name: Secret scan (gitleaks if available)
-        run: |
-          if command -v gitleaks >/dev/null 2>&1; then
-            gitleaks detect --source . --no-git -v
-          else
-            echo "gitleaks not installed on runner; running basic pattern scan"
-            ! rg -n --hidden -g '!.git' -g '!*.zip' -g '!pnpm-lock.yaml' -g '!docs/ORIGINAL_MASTER_SPECIFICATION.md' \
-              '(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |OPENSSH )?PRIVATE KEY-----|xox[baprs]-)' . \
-              || (echo "Potential secret pattern found" && exit 1)
-          fi
+      - name: Dedicated secret scan (pinned Gitleaks v8.28.0, SHA-256 verified, redacted)
+        run: pnpm security:secrets

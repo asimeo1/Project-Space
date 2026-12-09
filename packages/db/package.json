@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
     "./migrate": "./src/migrate.ts",
+    "./roles": "./src/roles.ts",
     "./seed": "./src/seed/dev.ts",
     "./test-utils": "./src/test-utils.ts"
   },
@@ -23,6 +24,7 @@
     "db:migrate": "tsx src/migrate-cli.ts",
     "db:status": "tsx src/migrate-status.ts",
     "db:seed:dev": "RUN_DB_SEED=1 tsx src/seed/dev.ts",
+    "db:provision:roles": "tsx src/provision-roles.ts",
     "db:reset:test:destructive": "tsx src/reset-test-db.ts"
   },
   "dependencies": {
@@ -30,11 +32,13 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
     "@types/pg": "^8.23.1",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
+    "eslint": "^9.17.0",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^4.1.12"
   }
 }

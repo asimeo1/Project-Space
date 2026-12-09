@@ -1,0 +1,17 @@
+title = "Project Space Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude local package caches, dependency stores, build artifacts, lockfiles, and review archives"
+paths = [
+  '''(^|/)\.cache/''',
+  '''(^|/)\.pnpm-store/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)\.next/''',
+  '''(^|/)\.turbo/''',
+  '''(^|/)dist/''',
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''\.zip$''',
+]
