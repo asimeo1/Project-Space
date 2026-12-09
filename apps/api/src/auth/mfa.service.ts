@@ -677,7 +677,9 @@ export class MfaService {
             ),
           );
 
-        const tier: SessionPrivilegeTier = input.session.isStaffAccount ? "staff" : "user";
+        // Preserve existing session privilege tier: a pre-existing 'user' session NEVER silently upgrades to 'staff'
+        // without a fresh login + MFA challenge!
+        const tier: SessionPrivilegeTier = input.session.sessionPrivilegeTier;
         const rotated = await this.sessionService.createSessionInTx(tx, {
           userId: actor.userId,
           sessionScope: input.session.sessionScope,
@@ -987,12 +989,14 @@ export class MfaService {
       }
 
       const tier: SessionPrivilegeTier = liveSnap.isStaffAccount ? "staff" : "user";
+      // Security invariant: an MFA recovery code establishes an authenticated session,
+      // but MUST NOT satisfy sensitive-action step-up MFA requirements (`lastStepUpAt: null`).
       const createdSession = await this.sessionService.createSessionInTx(tx, {
         userId: challenge.userId,
         sessionScope: "standard",
         sessionPrivilegeTier: tier,
         mfaVerifiedAt: now,
-        lastStepUpAt: now,
+        lastStepUpAt: input.method === "totp" ? now : null,
         ip: ctx.ip,
         countryApprox: ctx.countryApprox,
         userAgent: ctx.userAgent,

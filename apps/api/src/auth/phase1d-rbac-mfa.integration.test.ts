@@ -505,6 +505,29 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
     expect(recOk.body.sessionPrivilegeTier).toBe("staff");
     expect(recOk.body.remainingRecoveryCodes).toBe(9);
 
+    // Recovery-code login MUST NOT satisfy sensitive-action step-up MFA (`lastStepUpAt` must be null)!
+    const recCookie = extractCookieValue(recOk.headers["set-cookie"]);
+    const recCsrf = recOk.body.csrfToken as string;
+    const recMe = await request(app.getHttpServer())
+      .get("/v1/admin/rbac/me")
+      .set("Cookie", recCookie)
+      .expect(200);
+    expect(recMe.body.lastStepUpAt).toBeNull();
+
+    const recStepUpDenied = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/roles/assign")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", recCookie)
+      .set("X-CSRF-Token", recCsrf)
+      .send({
+        targetUserId: "00000000-0000-4000-8000-000000000099",
+        roleKey: "moderator",
+        reason: "Recovery-code session must not bypass step-up",
+      })
+      .expect(403);
+    expect(recStepUpDenied.body.code).toBe("STEP_UP_MFA_REQUIRED");
+
     // Challenge replay rejected
     await request(app.getHttpServer())
       .post("/v1/auth/mfa/challenge/verify")
@@ -887,15 +910,17 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
       })
       .expect(200);
 
-    // 10. Case-based investigation boundary: EVEN THE OWNER is denied without an active grant!
+    // 10. Case-based investigation boundary: EVEN THE OWNER is denied without an active target-bound grant!
     const noGrant = await request(app.getHttpServer())
-      .get("/v1/admin/rbac/investigations/access-check?scope=private_messages")
+      .get(
+        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userA.userId}`,
+      )
       .set("Cookie", ownerCookie)
       .expect(403);
     expect(noGrant.body.code).toBe("INVESTIGATION_GRANT_REQUIRED");
 
-    // Issue time-boxed case grant -> access allowed & audited
-    const createdGrant = await request(app.getHttpServer())
+    // Independent self-granting of sensitive investigation access MUST BE FORBIDDEN!
+    const selfGrantAttempt = await request(app.getHttpServer())
       .post("/v1/admin/rbac/investigations/grants")
       .set("Origin", ORIGIN)
       .set("Sec-Fetch-Site", "same-origin")
@@ -906,19 +931,108 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
         caseRef: "TS-CASE-2026-0042",
         resourceScope: "private_messages",
         targetUserId: userA.userId,
+        purpose: "Self-grant attempt must be blocked",
+        ttlMinutes: 30,
+      })
+      .expect(403);
+    expect(selfGrantAttempt.body.code).toBe("SELF_INVESTIGATION_GRANT_FORBIDDEN");
+
+    // Unrestricted grant without targetUserId MUST BE REJECTED (400)!
+    await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", ownerCookie)
+      .set("X-CSRF-Token", ownerCsrf)
+      .send({
+        granteeUserId: userA.userId,
+        caseRef: "TS-CASE-2026-0042",
+        resourceScope: "private_messages",
+        purpose: "Wildcard grant without targetUserId must be rejected",
+        ttlMinutes: 30,
+      })
+      .expect(400);
+
+    // Promote userA to trust_safety_lead (has `investigations.conversation`), enrol MFA, and issue cross-approver grant from Owner
+    await request(app.getHttpServer())
+      .post("/v1/admin/rbac/roles/assign")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", ownerCookie)
+      .set("X-CSRF-Token", ownerCsrf)
+      .send({
+        targetUserId: userA.userId,
+        roleKey: "trust_safety_lead",
+        reason: "Assign T&S investigator role for case review",
+      })
+      .expect(200);
+
+    const invLogin = await request(app.getHttpServer())
+      .post("/v1/auth/login")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .send({ identifier: "ordinary_alice", password: VALID_PASSWORD })
+      .expect(200);
+    const invStart = await request(app.getHttpServer())
+      .post("/v1/auth/mfa/enroll/start")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .send({ challengeToken: invLogin.body.challengeToken })
+      .expect(200);
+    const invConfirm = await request(app.getHttpServer())
+      .post("/v1/auth/mfa/enroll/confirm")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .send({
+        challengeToken: invLogin.body.challengeToken,
+        factorId: invStart.body.factorId,
+        code: generateTotp(invStart.body.manualEntryKey),
+      })
+      .expect(200);
+    const invCookie = extractCookieValue(invConfirm.headers["set-cookie"]);
+
+    // Investigator denied before grant
+    await request(app.getHttpServer())
+      .get(
+        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userB.userId}`,
+      )
+      .set("Cookie", invCookie)
+      .expect(403);
+
+    // Owner issues time-boxed target-bound case grant to investigator userA for subject userB
+    const createdGrant = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Sec-Fetch-Site", "same-origin")
+      .set("Cookie", ownerCookie)
+      .set("X-CSRF-Token", ownerCsrf)
+      .send({
+        granteeUserId: userA.userId,
+        caseRef: "TS-CASE-2026-0042",
+        resourceScope: "private_messages",
+        targetUserId: userB.userId,
         purpose: "Escalated child-safety report review for case TS-CASE-2026-0042",
         ttlMinutes: 30,
       })
       .expect(201);
 
+    // Access allowed strictly for authorized target userB
     const grantedBoundary = await request(app.getHttpServer())
       .get(
-        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userA.userId}`,
+        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userB.userId}`,
       )
-      .set("Cookie", ownerCookie)
+      .set("Cookie", invCookie)
       .expect(200);
     expect(grantedBoundary.body.authorized).toBe(true);
     expect(grantedBoundary.body.scope).toBe("private_messages");
+
+    // Access STILL denied for ANY OTHER target user (e.g. ownerUserId)
+    await request(app.getHttpServer())
+      .get(
+        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${ownerUserId}`,
+      )
+      .set("Cookie", invCookie)
+      .expect(403);
 
     // Revoking grant immediately re-enforces denial!
     await request(app.getHttpServer())
@@ -932,9 +1046,9 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
 
     await request(app.getHttpServer())
       .get(
-        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userA.userId}`,
+        `/v1/admin/rbac/investigations/access-check?scope=private_messages&targetUserId=${userB.userId}`,
       )
-      .set("Cookie", ownerCookie)
+      .set("Cookie", invCookie)
       .expect(403);
   });
 

@@ -199,6 +199,20 @@ export class RbacService {
     // 5. Case-based investigation boundary — enforced even for Owner and SuperAdmin!
     const requiredScope = requirement.investigationScope ?? permMeta?.requiresInvestigationScope;
     if (requiredScope) {
+      if (!requirement.targetUserId) {
+        await this.recordDeniedAudit(
+          session.userId,
+          ctx,
+          "investigation_target_required",
+          requirement,
+        );
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "INVESTIGATION_GRANT_REQUIRED",
+          message:
+            "A target-bound, purpose-documented case investigation access grant is required.",
+        });
+      }
       const hasGrant = await this.hasActiveInvestigationGrant(this.dbHandle.db, {
         granteeUserId: session.userId,
         resourceScope: requiredScope,
@@ -229,25 +243,23 @@ export class RbacService {
     input: {
       granteeUserId: string;
       resourceScope: InvestigationResourceScope;
-      targetUserId?: string;
+      targetUserId: string;
       now?: Date;
     },
   ): Promise<boolean> {
     const now = input.now ?? new Date();
-    const conditions = [
-      eq(investigationAccessGrants.granteeUserId, input.granteeUserId),
-      eq(investigationAccessGrants.resourceScope, input.resourceScope),
-      isNull(investigationAccessGrants.revokedAt),
-      gt(investigationAccessGrants.expiresAt, now),
-    ];
-    if (input.targetUserId) {
-      conditions.push(eq(investigationAccessGrants.targetUserId, input.targetUserId));
-    }
-
     const rows = await db
       .select({ id: investigationAccessGrants.id })
       .from(investigationAccessGrants)
-      .where(and(...conditions))
+      .where(
+        and(
+          eq(investigationAccessGrants.granteeUserId, input.granteeUserId),
+          eq(investigationAccessGrants.resourceScope, input.resourceScope),
+          eq(investigationAccessGrants.targetUserId, input.targetUserId),
+          isNull(investigationAccessGrants.revokedAt),
+          gt(investigationAccessGrants.expiresAt, now),
+        ),
+      )
       .limit(1);
 
     return rows.length > 0;
@@ -648,7 +660,7 @@ export class RbacService {
 
         sessionsRevoked = revokedSessions.length;
 
-        // Also revoke any in-flight MFA challenges for the demoted account.
+        // Also revoke any in-flight MFA challenges and active investigation grants for the demoted account.
         await tx
           .update(mfaChallenges)
           .set({ revokedAt: sql`GREATEST(now(), ${mfaChallenges.createdAt})` })
@@ -657,6 +669,19 @@ export class RbacService {
               eq(mfaChallenges.userId, input.targetUserId),
               isNull(mfaChallenges.consumedAt),
               isNull(mfaChallenges.revokedAt),
+            ),
+          );
+
+        await tx
+          .update(investigationAccessGrants)
+          .set({
+            revokedAt: sql`GREATEST(now(), ${investigationAccessGrants.createdAt})`,
+            revokedByUserId: actorSession.userId,
+          })
+          .where(
+            and(
+              eq(investigationAccessGrants.granteeUserId, input.targetUserId),
+              isNull(investigationAccessGrants.revokedAt),
             ),
           );
       }
@@ -700,14 +725,16 @@ export class RbacService {
   }
 
   /**
-   * Creates a time-boxed, purpose-documented case investigation access grant.
+   * Creates a time-boxed, target-bound, purpose-documented case investigation access grant.
+   * Security invariant: an investigator may NEVER independently grant themselves access to
+   * sensitive data, nor create an unrestricted wildcard grant (`targetUserId` is mandatory).
    */
   async createInvestigationGrant(
     actorSession: ValidatedSessionContext,
     input: {
       caseRef: string;
       granteeUserId: string;
-      targetUserId?: string;
+      targetUserId: string;
       resourceScope: InvestigationResourceScope;
       purpose: string;
       ttlMinutes: number;
@@ -722,17 +749,54 @@ export class RbacService {
       now,
     );
 
+    if (actorSession.userId === input.granteeUserId) {
+      await this.recordDeniedAudit(actorSession.userId, ctx, "self_investigation_grant", {
+        permission: "incidents.manage",
+        investigationScope: input.resourceScope,
+        targetUserId: input.targetUserId,
+      });
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "SELF_INVESTIGATION_GRANT_FORBIDDEN",
+        message:
+          "Independent self-granting of sensitive investigation access is forbidden. Another authorised approver must issue the case grant.",
+      });
+    }
+
     const boundedMinutes = Math.max(5, Math.min(1_440, Math.floor(input.ttlMinutes)));
     const expiresAt = new Date(now.getTime() + boundedMinutes * 60_000);
 
     return withTransaction(this.dbHandle.db, async (tx) => {
+      // Grantee must be an active staff account; target must be a real account.
+      const granteeAuth = await this.getLiveAuthorizationSnapshot(tx, input.granteeUserId);
+      if (!granteeAuth.isStaff) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: "INVALID_INVESTIGATION_GRANTEE",
+          message: "Investigation access grants may only be issued to active staff accounts.",
+        });
+      }
+
+      const [targetAccount] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, input.targetUserId))
+        .limit(1);
+      if (!targetAccount) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "TARGET_USER_NOT_FOUND",
+          message: "Target account for investigation access grant was not found.",
+        });
+      }
+
       const [created] = await tx
         .insert(investigationAccessGrants)
         .values({
           caseRef: input.caseRef.trim(),
           granteeUserId: input.granteeUserId,
           grantedByUserId: actorSession.userId,
-          targetUserId: input.targetUserId ?? null,
+          targetUserId: input.targetUserId,
           resourceScope: input.resourceScope,
           purpose: input.purpose.trim(),
           createdAt: now,
@@ -754,6 +818,7 @@ export class RbacService {
           grantId: created!.id,
           caseRef: input.caseRef.trim(),
           resourceScope: input.resourceScope,
+          subjectUserId: input.targetUserId,
           ttlMinutes: boundedMinutes,
         },
       });

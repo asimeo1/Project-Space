@@ -50,7 +50,7 @@ const createInvestigationGrantSchema = z
   .object({
     caseRef: z.string().regex(/^[A-Za-z0-9._:-]{3,64}$/),
     granteeUserId: z.string().uuid(),
-    targetUserId: z.string().uuid().optional(),
+    targetUserId: z.string().uuid(),
     resourceScope: z.enum(["private_messages", "age_assurance_evidence", "security_records"]),
     purpose: z.string().min(10).max(1000),
     ttlMinutes: z.number().int().min(5).max(1_440),
@@ -62,7 +62,7 @@ const grantIdParamSchema = z.object({ grantId: z.string().uuid() }).strict();
 const investigationCheckQuerySchema = z
   .object({
     scope: z.enum(["private_messages", "age_assurance_evidence", "security_records"]),
-    targetUserId: z.string().uuid().optional(),
+    targetUserId: z.string().uuid(),
   })
   .strict();
 
