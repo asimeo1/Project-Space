@@ -11,8 +11,8 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Visual identity / design system | design-tokens, web | 0,3 | P | DESIGN_SYSTEM |
 | Global navigation | web | 3 | P | DESIGN_SYSTEM |
 | Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | P | PRD |
-| Auth & accounts | Identity, Accounts, Security | 1 | I (1B schema + 1C.1 primitives + 1C.2 register/login/sessions) | AUTHENTICATION_SPECIFICATION, PHASE_1C2_COMPLETION_REPORT |
-| Password / session security | Identity, Security | 1 | I (1C.1 primitives + 1C.2 HTTP/session enforcement) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
+| Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C complete locally; hosted Supabase untouched) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
+| Password / session security | Identity, Security | 1 | D (Phase 1C complete locally — Argon2id, opaque sessions, CSRF, rate limits, outbox) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
 | Database foundation | packages/db | 1B | D (`v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
 | User profiles + contact panel | Profiles, Friends | 3 | P | PRD |
 | Friends / blocks / favorites | Friends | 3 | P | API |

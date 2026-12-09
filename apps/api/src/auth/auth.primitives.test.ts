@@ -890,7 +890,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
     expect(breachRes.breached).toBe(false);
   });
 
-  it("shares ONE PostgreSQL pool between AppModule and AuthModule with Phase 1B-S TLS, app schema, and clean shutdown, and exposes zero functional auth routes", async () => {
+  it("shares ONE PostgreSQL pool between AppModule and AuthModule with Phase 1B-S TLS, app schema, and clean shutdown, and protects Phase 1C auth routes", async () => {
     const config = loadServerConfig({
       APP_ENV: "local",
       DATABASE_URL:
@@ -927,13 +927,13 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       expect(healthRes.headers["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
       expect(healthRes.headers["x-request-id"]).not.toContain("invalid header");
 
-      // Stage 1C.2 MUST NOT expose Stage 1C.3 email verification, password recovery, or email change routes yet
-      await request(app.getHttpServer()).post("/v1/auth/email/verify").send({}).expect(404);
-      await request(app.getHttpServer()).post("/v1/auth/password/forgot").send({}).expect(404);
-      await request(app.getHttpServer()).post("/v1/auth/password/reset").send({}).expect(404);
-      await request(app.getHttpServer()).post("/v1/auth/email/change").send({}).expect(404);
+      // Stage 1C.3 routes are registered and fail closed on missing Origin (403 CSRF_ORIGIN_INVALID)
+      await request(app.getHttpServer()).post("/v1/auth/email/verify").send({}).expect(403);
+      await request(app.getHttpServer()).post("/v1/auth/password/forgot").send({}).expect(403);
+      await request(app.getHttpServer()).post("/v1/auth/password/reset").send({}).expect(403);
+      await request(app.getHttpServer()).post("/v1/auth/email/change").send({}).expect(401);
 
-      // Stage 1C.2 GET /v1/auth/session works cleanly without an authenticated cookie
+      // GET /v1/auth/session works cleanly without an authenticated cookie
       const sessionRes = await request(app.getHttpServer()).get("/v1/auth/session").expect(200);
       expect(sessionRes.body).toEqual({
         authenticated: false,

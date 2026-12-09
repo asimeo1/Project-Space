@@ -178,7 +178,7 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       }
 
       const contentType = (getHeaderSingle(req, "content-type") ?? "").toLowerCase();
-      if (isAuthRoute && contentType && !contentType.includes("application/json")) {
+      if (isAuthRoute && !contentType.includes("application/json")) {
         res.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).json({
           code: "UNSUPPORTED_MEDIA_TYPE",
           message: "Authentication endpoints require application/json request bodies.",

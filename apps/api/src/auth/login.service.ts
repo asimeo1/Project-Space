@@ -209,6 +209,29 @@ export class LoginService {
       }
     }
 
+    // 7b. Session creation rate limit OUTSIDE DB transaction so Redis I/O never holds PG row locks
+    //     (reuses requestScope -> global_auth charged at most once).
+    const sessionCreateLimit = await this.rateLimitService.consumeControl(
+      "session_create",
+      { ip: ctx.ip },
+      { requestScope: ctx.requestScope },
+    );
+    if (!sessionCreateLimit.allowed) {
+      await this.recordRateLimited(
+        ctx,
+        sessionCreateLimit.control,
+        sessionCreateLimit.dimension,
+        sessionCreateLimit.retryAfterSeconds,
+        candidate.userId,
+      );
+      throw new AuthApiError({
+        statusCode: HttpStatus.TOO_MANY_REQUESTS,
+        code: "RATE_LIMITED",
+        message: "Too many active session creations. Please try again shortly.",
+        retryAfterSeconds: sessionCreateLimit.retryAfterSeconds,
+      });
+    }
+
     // 8. Transactional eligibility re-check + race protection + CAS rehash + session creation
     //    Acquires row-level FOR UPDATE lock on `app.users` so concurrent account suspension,
     //    termination, deletion, or credential changes cannot race session issuance.
@@ -315,38 +338,6 @@ export class LoginService {
           )
           .returning({ userId: credentials.userId });
         credentialRehashed = rehashRows.length === 1;
-      }
-
-      // Session creation rate limit (reuses requestScope -> global_auth charged at most once)
-      const sessionCreateLimit = await this.rateLimitService.consumeControl(
-        "session_create",
-        { ip: ctx.ip },
-        { requestScope: ctx.requestScope },
-      );
-      if (!sessionCreateLimit.allowed) {
-        await recordAuthSecurityEvent(tx, {
-          category: "auth.rate_limit.triggered",
-          outcome: "denied",
-          userId: candidate.userId,
-          requestId: ctx.requestId,
-          ip: ctx.ip,
-          countryApprox: ctx.countryApprox,
-          meta: {
-            control: sessionCreateLimit.control,
-            dimension: sessionCreateLimit.dimension,
-            retryAfterSeconds: sessionCreateLimit.retryAfterSeconds,
-          },
-        });
-        return {
-          ok: false as const,
-          error: new AuthApiError({
-            statusCode: HttpStatus.TOO_MANY_REQUESTS,
-            code: "RATE_LIMITED",
-            message: "Too many active session creations. Please try again shortly.",
-            retryAfterSeconds: sessionCreateLimit.retryAfterSeconds,
-          }),
-          eventReason: "rate_limited" as const,
-        };
       }
 
       // Create new opaque session (and atomically revoke any incoming session cookie for fixation defense)

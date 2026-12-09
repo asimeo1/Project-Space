@@ -594,20 +594,22 @@ export class AuthRateLimitService {
       });
     }
 
-    const ip = subjects.ip?.trim() || "unknown";
+    const ip = subjects.ip?.trim() || null;
     const normalizedIdentifier = subjects.normalizedIdentifier?.trim() || null;
     const accountId = subjects.accountId?.trim() || null;
     const sessionId = subjects.sessionId?.trim() || null;
 
     switch (control) {
       case "register":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.registerPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.registerPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         if (normalizedIdentifier) {
           buckets.push({
             control,
@@ -620,13 +622,15 @@ export class AuthRateLimitService {
         break;
 
       case "login":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.loginPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.loginPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         if (normalizedIdentifier) {
           buckets.push({
             control,
@@ -660,13 +664,15 @@ export class AuthRateLimitService {
         break;
 
       case "password_recovery_request":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.passwordResetPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.passwordResetPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         if (normalizedIdentifier) {
           buckets.push({
             control,
@@ -679,13 +685,15 @@ export class AuthRateLimitService {
         break;
 
       case "email_verification_request":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.emailVerifyPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.emailVerifyPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         if (accountId) {
           buckets.push({
             control,
@@ -706,43 +714,51 @@ export class AuthRateLimitService {
         break;
 
       case "email_verification_submit":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.emailVerifySubmitPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.emailVerifySubmitPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         break;
 
       case "password_recovery_submit":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.passwordResetSubmitPerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.passwordResetSubmitPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         break;
 
       case "session_create":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.sessionCreatePerIpHour,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.sessionCreatePerIpHour,
+            windowSeconds: 3600,
+          });
+        }
         break;
 
       case "sensitive_account_change":
-        buckets.push({
-          control,
-          dimension: "ip",
-          subject: ip,
-          limit: this.limits.sensitiveChangePerAccountHour * 2,
-          windowSeconds: 3600,
-        });
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.sensitiveChangePerAccountHour * 2,
+            windowSeconds: 3600,
+          });
+        }
         if (accountId) {
           buckets.push({
             control,

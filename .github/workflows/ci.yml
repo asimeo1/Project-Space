@@ -149,7 +149,7 @@ jobs:
           pnpm test:db:integration
 
   api-auth-integration:
-    name: API Auth Integration (${{ matrix.pg_label }} + Redis 7.4)
+    name: API & Worker Auth Integration (${{ matrix.pg_label }} + Redis 7.4 + Mailpit)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -184,6 +184,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.22
+        env:
+          MP_SMTP_AUTH_ACCEPT_ANY: "1"
+          MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+          MP_MAX_MESSAGES: "500"
+        ports:
+          - 1025:1025
+          - 8025:8025
+        options: >-
+          --health-cmd "wget -qO- http://127.0.0.1:8025/api/v1/info >/dev/null 2>&1 || exit 1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       APP_ENV: test
@@ -191,6 +205,9 @@ jobs:
       TEST_DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
       DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
       REDIS_URL: redis://127.0.0.1:6379
+      MAILPIT_SMTP_HOST: 127.0.0.1
+      MAILPIT_SMTP_PORT: "1025"
+      MAILPIT_API_URL: http://127.0.0.1:8025
 
     steps:
       - name: Checkout
@@ -234,5 +251,8 @@ jobs:
             })().catch((err) => { console.error(err); process.exit(1); });
           '
 
-      - name: Run real PostgreSQL + Redis + HTTP API authentication integration tests
+      - name: Run real PostgreSQL + Mailpit worker outbox integration tests
+        run: pnpm test:worker:integration
+
+      - name: Run real PostgreSQL + Redis + Mailpit + HTTP API authentication integration tests
         run: pnpm test:api:integration

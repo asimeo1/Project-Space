@@ -36,6 +36,13 @@
       "when": 1796900000000,
       "tag": "0004_phase1c2_auth_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0005_phase1c3_email_change_tokens",
+      "breakpoints": true
     }
   ]
 }

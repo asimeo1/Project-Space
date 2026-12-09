@@ -426,20 +426,30 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
 
-      // 5. Upgrade forward from approved foundation 0003 -> 0004 (Phase 1C.2 sessions metadata)
+      // 5. Upgrade forward from approved foundation 0003 -> 0004 & 0005 (Phase 1C sessions + email-change tokens)
       await applyMigrations(testUrl);
-      const after0004 = await captureCatalogueSnapshot(pool, "app");
-      expect(after0004.migrations).toHaveLength(5);
-      expect(after0004.migrations.slice(0, 4)).toEqual(after0003.migrations);
-      expect(after0004.tables).toEqual(after0003.tables);
+      const afterLatest = await captureCatalogueSnapshot(pool, "app");
+      expect(afterLatest.migrations).toHaveLength(6);
+      expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
+      expect(afterLatest.tables).toEqual(after0003.tables);
 
-      const newSessionConstraints = after0004.constraints.map((c) => c.name);
+      const newSessionConstraints = afterLatest.constraints.map((c) => c.name);
       expect(newSessionConstraints).toContain("sessions_scope_chk");
       expect(newSessionConstraints).toContain("sessions_reauth_chk");
       expect(newSessionConstraints).toContain("sessions_device_summary_chk");
       expect(newSessionConstraints).toContain("sessions_country_approx_chk");
 
-      const newSessionIdx = after0004.indexes.find(
+      const purposeChk = afterLatest.constraints.find(
+        (c) => c.name === "account_tokens_purpose_chk",
+      );
+      expect(purposeChk?.definition).toContain("email_change_verification");
+
+      const emailBindingChk = afterLatest.constraints.find(
+        (c) => c.name === "account_tokens_email_binding_chk",
+      );
+      expect(emailBindingChk?.definition).toContain("email_change_verification");
+
+      const newSessionIdx = afterLatest.indexes.find(
         (i) => i.name === "sessions_user_active_created_idx",
       );
       expect(newSessionIdx).toBeDefined();

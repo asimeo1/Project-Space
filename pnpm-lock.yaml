@@ -176,6 +176,9 @@ importers:
       '@retro-social/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@retro-social/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@retro-social/logger':
         specifier: workspace:*
         version: link:../../packages/logger

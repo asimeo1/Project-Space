@@ -14,29 +14,30 @@ Base path: `/v1`. JSON. OpenAPI generated from NestJS decorators; this doc track
 | Pagination | Cursor or page/limit; never unbounded lists |
 | Admin | `/v1/admin/*` + granular permission keys + audit; no public admin register |
 
-## Phase 1 — Identity (Stage 1C.2 Implemented; Stage 1C.3 Gated)
+## Phase 1 — Identity (Phase 1C Implemented Locally; Phase 1D MFA Pending)
 
-All `/v1/auth/*` endpoints enforce: pre-parse `16 KiB` JSON body size cap (`413 PAYLOAD_TOO_LARGE`), strict `.strict()` Zod request validation, `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, Problem+JSON errors `{ code, message, requestId, retryAfterSeconds?, details? }` (zero stack traces), Redis rate limiting (`429` + `Retry-After`; fail-closed `503` on outage), Argon2id overload protection (`503`), and same-origin + session-bound HMAC CSRF verification on cookie-authenticated writes.
+All `/v1/auth/*` endpoints enforce: pre-parse `16 KiB` JSON body size cap (`413 PAYLOAD_TOO_LARGE`), strict `Content-Type: application/json` enforcement on non-empty bodies (`415 UNSUPPORTED_MEDIA_TYPE`), strict `.strict()` Zod request validation, `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, Problem+JSON errors `{ code, message, requestId, retryAfterSeconds?, details? }` (zero stack traces), Redis rate limiting (`429` + `Retry-After`; fail-closed `503` on outage), Argon2id overload protection (`503`), and same-origin + session-bound HMAC CSRF verification on cookie-authenticated writes.
 
-### Implemented in Stage 1C.2
+### Implemented in Phase 1C (Stages 1C.2 & 1C.3)
 
-- `POST /v1/auth/register` — `201 Created` (`{ registered, accountStatus: "pending_verification", emailVerificationRequired: true, verificationEmailSent: false, message, account }`). Gated fail-closed (`403 REGISTRATION_DISABLED`) unless isolated `APP_ENV=local` + `PUBLIC_REGISTRATION_ENABLED=true`. No session cookie issued; never grants adult capabilities from DOB alone.
+- `POST /v1/auth/register` — `201 Created` (`{ registered, accountStatus: "pending_verification", emailVerificationRequired: true, verificationEmailQueued: true, verificationEmailSent: false, message, account }`). Gated fail-closed (`403 REGISTRATION_DISABLED`) unless isolated `APP_ENV=local` + `PUBLIC_REGISTRATION_ENABLED=true`. Atomically creates user, primary email, Argon2id credential, single-use `email_verification` token, and AES-256-GCM sealed `app.outbox_events` email job; never issues a session cookie or grants adult capabilities from DOB alone.
 - `POST /v1/auth/login` — `200 OK` (`AuthSessionResponse & { redirectTo }`) + `Set-Cookie` host-only opaque session. Supports canonical username or email identifier; generic `401 INVALID_CREDENTIALS`; enforces `failed_password` limits (identifier & account); `FOR UPDATE` race protection; CAS password rehash; session fixation rotation; fail-closed MFA/staff block (`403 MFA_REQUIRED_UNAVAILABLE`).
 - `GET /v1/auth/session` — `200 OK` (`{ authenticated, publicRegistrationEnabled, csrfToken, sessionScope, account }`). Authoritative PostgreSQL + live eligibility check (0ms staleness); clears stale/smuggled cookie; secure mechanism to obtain session-bound `X-CSRF-Token`.
 - `POST /v1/auth/logout` — `200 OK` (`{ loggedOut: true }`) + `Set-Cookie` clear. Requires same-origin always plus valid `X-CSRF-Token` when an active unrevoked session cookie is present; safely clears cookie even when supplied session is expired or invalid.
 - `POST /v1/auth/logout-all` — `200 OK` (`{ revokedCount }`) + `Set-Cookie` clear. Authenticated + same-origin + session-bound `X-CSRF-Token`; atomically revokes all active sessions for the account.
 - `GET /v1/auth/sessions` — `200 OK` (`{ sessions: ActiveSessionView[] }`). Authenticated; returns ONLY owned active unexpired sessions (`id`, `isCurrent`, `scope`, `deviceSummary`, `countryApprox`, `createdAt`, `lastSeenAt`, `idleExpiresAt`) — never digests, raw IPs, or other users' sessions.
 - `DELETE /v1/auth/sessions/:sessionId` — `200 OK` (`{ revoked: true, sessionId }`). Authenticated + same-origin + session-bound `X-CSRF-Token` + UUID param check; enforces ownership (`404 SESSION_NOT_FOUND` on cross-account or missing session); clears cookie if revoking current session.
+- `POST /v1/auth/email/verify` — `200 OK` (`{ verified: true, accountActivated }`). POST-only single-use confirmation defeating email link scanners; purpose-isolated (`email_verification`), immutably bound to `(target_email_id, target_email_normalized)`; transitions `pending_verification -> active` only.
+- `POST /v1/auth/email/resend` — `202 Accepted` (generic non-enumerating response). Rate-limited; revokes prior active verification tokens and queues a fresh sealed outbox email for eligible unverified accounts.
+- `POST /v1/auth/password/forgot` — `202 Accepted` (generic non-enumerating response). Rate-limited; issues single-use 30-minute `password_recovery` token via sealed outbox for eligible verified accounts; blocks deleted/terminated/unverified/`synthetic_disabled`.
+- `POST /v1/auth/password/reset` — `200 OK` (`{ passwordReset: true, sessionsRevoked }`). POST-only atomic single-use consume, hashes new password outside DB transaction, revokes ALL active sessions, queues security notice, NEVER auto-logs in, preserves suspension/age/MFA gates.
+- `GET /v1/auth/account/security` — `200 OK` (`AccountSecurityOverviewResponse`). Authenticated; returns masked primary/pending emails, password update timestamp, active session count, and MFA status.
+- `POST /v1/auth/password/change` — `200 OK` (`{ passwordChanged: true, otherSessionsRevoked, csrfToken }`) + rotated session cookie. Requires active session + CSRF + current password step-up; rotates current session, revokes all other sessions, queues security alert.
+- `POST /v1/auth/email/change` — `202 Accepted` (`{ pendingEmailMasked, confirmationEmailQueued: true, currentEmailNotified: true }`). Requires active session + CSRF + current password; creates non-primary pending `user_emails` row, queues confirmation link to new email AND security alert to current primary email.
+- `POST /v1/auth/email/change/confirm` — `200 OK` (`{ emailChanged: true, primaryEmailMasked }`). POST-only single-use `email_change_verification` consume; atomically demotes previous primary (`is_primary = false`) and promotes verified pending email, queueing security alerts to both addresses.
 
-### Planned for Stage 1C.3 & Phase 1D (Currently `404` — Not Implemented)
+### Planned for Phase 1D (Not Implemented)
 
-- `POST /v1/auth/email/verify` (Stage 1C.3 — POST-only confirmation defeating link scanners)
-- `POST /v1/auth/email/resend` (Stage 1C.3 — rate-limited generic resend)
-- `POST /v1/auth/password/forgot` (Stage 1C.3 — rate-limited generic recovery request)
-- `POST /v1/auth/password/reset` (Stage 1C.3 — POST-only atomic consume, password replace, all-session revoke, no auto-login)
-- `POST /v1/auth/password/change` (Stage 1C.3 — step-up recent auth + current password, rotate current & revoke other sessions)
-- `POST /v1/auth/email/change` (Stage 1C.3 — step-up + current password, create pending non-primary email, notify both addresses)
-- `POST /v1/auth/email/change/confirm` (Stage 1C.3 — POST-only atomic consume, swap primary verified email)
 - `POST /v1/auth/mfa/setup` / `verify` / recovery redeem (Phase 1D — staff mandatory)
 - Owner bootstrap: **CLI only** — not an HTTP public endpoint
 

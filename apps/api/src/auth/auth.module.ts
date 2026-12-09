@@ -11,6 +11,7 @@ import type { ServerConfig } from "@retro-social/config";
 import { createDb, type DbHandle } from "@retro-social/db/client";
 import { APP_CONFIG } from "../tokens.js";
 import {
+  AUTH_ACCOUNT_SECURITY_SERVICE,
   AUTH_AGE_ASSURANCE_PROVIDER,
   AUTH_ANTIBOT_PROVIDER,
   AUTH_BREACHED_PASSWORD_CHECKER,
@@ -19,8 +20,10 @@ import {
   AUTH_DB_HANDLE,
   AUTH_ELIGIBILITY_SERVICE,
   AUTH_EMAIL_PROVIDER,
+  AUTH_EMAIL_VERIFICATION_SERVICE,
   AUTH_LOGIN_SERVICE,
   AUTH_MFA_EVALUATOR,
+  AUTH_PASSWORD_RECOVERY_SERVICE,
   AUTH_PASSWORD_SERVICE,
   AUTH_RATE_LIMIT_SERVICE,
   AUTH_REDIS_CLIENT,
@@ -29,11 +32,14 @@ import {
   AUTH_TOKEN_SERVICE,
 } from "./auth.tokens.js";
 import { AccountEligibilityService } from "./account-eligibility.service.js";
+import { AccountSecurityService } from "./account-security.service.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthCsrfGuard, AuthRateLimitGuard, AuthSessionGuard } from "./auth.http.js";
 import { CookieService } from "./cookie.service.js";
 import { CsrfService } from "./csrf.service.js";
+import { EmailVerificationService } from "./email-verification.service.js";
 import { LoginService } from "./login.service.js";
+import { PasswordRecoveryService } from "./password-recovery.service.js";
 import { PasswordService } from "./password.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
@@ -131,6 +137,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       dbHandle,
       config,
       passwordService,
+      tokenService,
       rateLimitService,
       antiBotProvider,
       breachedPasswordChecker,
@@ -145,6 +152,32 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       eligibilityService,
       sessionService,
       csrfService,
+    );
+    const emailVerificationService = new EmailVerificationService(
+      dbHandle,
+      config,
+      tokenService,
+      rateLimitService,
+      antiBotProvider,
+    );
+    const passwordRecoveryService = new PasswordRecoveryService(
+      dbHandle,
+      config,
+      passwordService,
+      tokenService,
+      rateLimitService,
+      antiBotProvider,
+      breachedPasswordChecker,
+    );
+    const accountSecurityService = new AccountSecurityService(
+      dbHandle,
+      config,
+      passwordService,
+      tokenService,
+      sessionService,
+      csrfService,
+      rateLimitService,
+      breachedPasswordChecker,
     );
 
     return {
@@ -169,6 +202,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: AUTH_SESSION_SERVICE, useValue: sessionService },
         { provide: AUTH_REGISTRATION_SERVICE, useValue: registrationService },
         { provide: AUTH_LOGIN_SERVICE, useValue: loginService },
+        { provide: AUTH_EMAIL_VERIFICATION_SERVICE, useValue: emailVerificationService },
+        { provide: AUTH_PASSWORD_RECOVERY_SERVICE, useValue: passwordRecoveryService },
+        { provide: AUTH_ACCOUNT_SECURITY_SERVICE, useValue: accountSecurityService },
         AuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
@@ -190,6 +226,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         AUTH_SESSION_SERVICE,
         AUTH_REGISTRATION_SERVICE,
         AUTH_LOGIN_SERVICE,
+        AUTH_EMAIL_VERIFICATION_SERVICE,
+        AUTH_PASSWORD_RECOVERY_SERVICE,
+        AUTH_ACCOUNT_SECURITY_SERVICE,
       ],
     };
   }

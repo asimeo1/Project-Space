@@ -349,6 +349,7 @@ describe("Phase 1C Stage 1C.2 — Real PostgreSQL, Redis & HTTP Auth Integration
     expect(res.body.registered).toBe(true);
     expect(res.body.accountStatus).toBe("pending_verification");
     expect(res.body.emailVerificationRequired).toBe(true);
+    expect(res.body.verificationEmailQueued).toBe(true);
     expect(res.body.verificationEmailSent).toBe(false);
     expect(res.body.account.username).toBe("retro_kid_2005");
     expect(res.body.account.displayName).toBe("Retro Kid ✨");
@@ -380,7 +381,7 @@ describe("Phase 1C Stage 1C.2 — Real PostgreSQL, Redis & HTTP Auth Integration
       .from(securityEvents)
       .where(eq(securityEvents.category, "auth.registration.completed"));
     expect(regEvents).toHaveLength(1);
-    expect((regEvents[0]!.meta as Record<string, unknown>).verificationEmailQueued).toBe(false);
+    expect((regEvents[0]!.meta as Record<string, unknown>).verificationEmailQueued).toBe(true);
 
     // Unverified newly registered account CANNOT log in for ordinary platform access
     const loginRes = await request(app.getHttpServer())

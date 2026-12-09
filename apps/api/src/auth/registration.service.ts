@@ -1,6 +1,7 @@
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
+  accountTokens,
   credentials,
   DEFAULT_FAIL_CLOSED_AGE_RESTRICTIONS,
   evaluateAgeState,
@@ -14,11 +15,14 @@ import {
 } from "@retro-social/db";
 import {
   and,
+  buildVerificationEmailContent,
+  enqueueOutboxEvent,
   eq,
   gt,
   isNull,
   lte,
   or,
+  sealAuthOutboxEmailPayload,
   withTransaction,
   type DbHandle,
 } from "@retro-social/db/client";
@@ -37,6 +41,7 @@ import type {
 } from "./providers/security-boundaries.js";
 import { AuthRateLimitService, type RateLimitRequestScope } from "./rate-limit.service.js";
 import { recordAuthSecurityEvent } from "./security-events.js";
+import { TokenService } from "./token.service.js";
 
 export interface RegisterRequestContext {
   ip: string;
@@ -51,9 +56,10 @@ export interface RegisterAccountResponse {
   accountStatus: "pending_verification";
   emailVerificationRequired: true;
   /**
-   * Explicitly `false` in Stage 1C.2 — actual email delivery is implemented in Stage 1C.3.
-   * Never falsely claims a verification email has been dispatched.
+   * True when the transactional email-verification outbox job was atomically enqueued for worker
+   * dispatch; `verificationEmailSent` remains `false` because delivery is asynchronous via outbox.
    */
+  verificationEmailQueued: true;
   verificationEmailSent: false;
   message: string;
   account: AuthenticatedAccountSummary;
@@ -70,6 +76,7 @@ export class RegistrationService {
     private readonly dbHandle: DbHandle,
     private readonly config: ServerConfig,
     private readonly passwordService: PasswordService,
+    private readonly tokenService: TokenService,
     private readonly rateLimitService: AuthRateLimitService,
     private readonly antiBotProvider: AntiBotProvider,
     private readonly breachedPasswordChecker: BreachedPasswordChecker,
@@ -370,15 +377,22 @@ export class RegistrationService {
         }
 
         // 4. Insert primary email (unverified)
-        await tx.insert(userEmails).values({
-          userId: userRow.id,
-          email: emailCheck.email,
-          emailNormalized: emailCheck.emailNormalized,
-          isPrimary: true,
-          verifiedAt: null,
-          createdAt: now,
-          updatedAt: now,
-        });
+        const [emailRow] = await tx
+          .insert(userEmails)
+          .values({
+            userId: userRow.id,
+            email: emailCheck.email,
+            emailNormalized: emailCheck.emailNormalized,
+            isPrimary: true,
+            verifiedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .returning({ id: userEmails.id });
+
+        if (!emailRow) {
+          throw new Error("Failed to insert primary user_emails row");
+        }
 
         // 5. Insert Argon2id credential
         await tx.insert(credentials).values({
@@ -432,7 +446,55 @@ export class RegistrationService {
           })),
         );
 
-        // 9. Record transactional security event (`verificationEmailQueued: false` in Stage 1C.2!)
+        // 9. Create single-use email_verification token (immutably bound to primary email)
+        //    and enqueue sealed outbox email atomically in the SAME transaction.
+        const { rawToken, tokenHash } = this.tokenService.generateOpaqueToken();
+        const verifyTtlSeconds = this.config.auth.tokens.emailVerifyTtlSeconds;
+        const verifyExpiresAt = new Date(now.getTime() + verifyTtlSeconds * 1000);
+        const [verifyTokenRow] = await tx
+          .insert(accountTokens)
+          .values({
+            userId: userRow.id,
+            purpose: "email_verification",
+            tokenHash,
+            targetEmailId: emailRow.id,
+            targetEmailNormalized: emailCheck.emailNormalized,
+            createdAt: now,
+            expiresAt: verifyExpiresAt,
+          })
+          .returning({ id: accountTokens.id });
+
+        const verifyIdempotencyKey = `email-verify:${verifyTokenRow!.id}`;
+        await enqueueOutboxEvent(tx, {
+          eventType: "auth.email.verification_requested",
+          idempotencyKey: verifyIdempotencyKey,
+          payload: sealAuthOutboxEmailPayload({
+            eventType: "auth.email.verification_requested",
+            idempotencyKey: verifyIdempotencyKey,
+            sessionSecret: this.config.sessionSecret,
+            content: buildVerificationEmailContent({
+              recipientEmail: emailCheck.email,
+              publicOrigin: this.config.public.publicOrigin,
+              rawToken,
+              expiresHours: Math.max(1, Math.round(verifyTtlSeconds / 3600)),
+            }),
+          }),
+        });
+
+        // 10. Record transactional security events
+        await recordAuthSecurityEvent(tx, {
+          category: "auth.email_verification.requested",
+          outcome: "success",
+          userId: userRow.id,
+          requestId: ctx.requestId,
+          ip: ctx.ip,
+          countryApprox: ctx.countryApprox,
+          meta: {
+            trigger: "registration",
+            outboxQueued: true,
+          },
+        });
+
         await recordAuthSecurityEvent(tx, {
           category: "auth.registration.completed",
           outcome: "success",
@@ -443,7 +505,7 @@ export class RegistrationService {
           meta: {
             ageBand: ageEval.ageBand as "minor_16_17" | "adult",
             ageAssuranceStatus: initialAssuranceStatus,
-            verificationEmailQueued: false,
+            verificationEmailQueued: true,
           },
         });
 
@@ -459,9 +521,10 @@ export class RegistrationService {
         registered: true,
         accountStatus: "pending_verification",
         emailVerificationRequired: true,
+        verificationEmailQueued: true,
         verificationEmailSent: false,
         message:
-          "Account created in pending_verification state. Email verification is required before normal platform activation; email delivery is not yet enabled in Stage 1C.2.",
+          "Account created in pending_verification state. A verification email has been queued; verify your email address before signing in.",
         account: {
           publicAccountId: created.publicAccountId,
           username: created.username,

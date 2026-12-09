@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(5);
+      expect(migs.rows[0]?.n).toBe(6);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -186,15 +186,15 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         entries: Array<Record<string, unknown>>;
       };
       journal.entries.push({
-        idx: 5,
+        idx: journal.entries.length,
         version: "7",
-        when: 1796950100000,
-        tag: "0005_synthetic_app_only_check",
+        when: 1797100100000,
+        tag: "0006_synthetic_app_only_check",
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal, null, 2));
       writeFileSync(
-        path.join(tmpFutureDir, "0005_synthetic_app_only_check.sql"),
+        path.join(tmpFutureDir, "0006_synthetic_app_only_check.sql"),
         `CREATE TABLE "app"."_phase1bs_future_mig_probe" ("id" uuid PRIMARY KEY);\n--> statement-breakpoint\nDROP TABLE "app"."_phase1bs_future_mig_probe";\n`,
       );
 
@@ -285,16 +285,16 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         entries: Array<Record<string, unknown>>;
       };
       journal.entries.push({
-        idx: 5,
+        idx: journal.entries.length,
         version: "7",
-        when: 1796950000000,
-        tag: "0005_synthetic_unqualified_app_table",
+        when: 1797100000000,
+        tag: "0006_synthetic_unqualified_app_table",
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0004 + 0005 run in ONE invocation
+      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0005 + 0006 run in ONE invocation
       writeFileSync(
-        path.join(tmpBatchDir, "0005_synthetic_unqualified_app_table.sql"),
+        path.join(tmpBatchDir, "0006_synthetic_unqualified_app_table.sql"),
         `CREATE TABLE "_phase1bs_unqualified_0005_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
       );
 
@@ -331,7 +331,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(6);
+        expect(migCount.rows[0]?.n).toBe(7);
       } finally {
         await verifyPool.end();
       }

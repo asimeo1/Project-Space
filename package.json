@@ -15,6 +15,7 @@
     "test": "turbo run test",
     "test:db:integration": "pnpm --filter @retro-social/db test:integration",
     "test:api:integration": "pnpm --filter @retro-social/api test:integration",
+    "test:worker:integration": "pnpm --filter @retro-social/worker test:integration",
     "db:generate": "pnpm --filter @retro-social/db db:generate",
     "db:migrate": "pnpm --filter @retro-social/db db:migrate",
     "db:status": "pnpm --filter @retro-social/db db:status",

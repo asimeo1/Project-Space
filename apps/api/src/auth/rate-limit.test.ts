@@ -245,6 +245,29 @@ describe("AuthRateLimitService (unit)", () => {
     expect(globalHits).toHaveLength(1);
   });
 
+  it("never allocates a shared phantom ip:unknown bucket when ip is omitted in identifier-only consumeControl calls", async () => {
+    const executedKeys: string[] = [];
+    const mockRedis = {
+      eval: async (_script: string, _numKeys: number, key: string) => {
+        executedKeys.push(key);
+        return [1, 4, 0];
+      },
+    } as unknown as Redis;
+
+    const svc = new AuthRateLimitService(mockRedis, DEFAULT_LIMITS, TEST_RL_SECRET);
+    const requestScope = svc.createRequestScope();
+
+    // Stage 1 (guard): IP + global_auth
+    await svc.consumeControl("login", { ip: "198.51.100.7" }, { requestScope });
+    // Stage 2 (service): identifier only — MUST NOT charge any :ip: bucket again!
+    await svc.consumeControl("login", { normalizedIdentifier: "alice" }, { requestScope });
+
+    const ipHits = executedKeys.filter((k) => k.includes(":login:ip:"));
+    const idHits = executedKeys.filter((k) => k.includes(":login:identifier:"));
+    expect(ipHits).toHaveLength(1);
+    expect(idHits).toHaveLength(1);
+  });
+
   it("removes all temporary Redis connection listeners on repeated timeouts, handles concurrent waiters, and recovers cleanly", async () => {
     const { EventEmitter } = await import("node:events");
     const emitter = new EventEmitter();
