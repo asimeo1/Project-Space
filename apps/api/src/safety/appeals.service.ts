@@ -358,7 +358,7 @@ export class AppealsService {
    * internal reviewer notes, or confidential investigation evidence.
    */
   async listOwnAppeals(session: ValidatedSessionContext) {
-    const activeEnforcements = await this.enforcementService.listEnforcements(this.dbHandle.db, {
+    const activeEnforcements = await this.enforcementService.listEnforcements({
       userId: session.userId,
       limit: 50,
       offset: 0,

@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source:
-          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*)",
+          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*)",
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },

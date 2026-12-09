@@ -502,7 +502,7 @@ export class ModerationCaseService {
   ) {
     await this.rbacService.assertAuthorized(
       actorSession,
-      { permission: "evidence.view" },
+      { permission: "reports.queue" },
       ctx,
       now,
     );
@@ -617,47 +617,35 @@ export class ModerationCaseService {
       });
     }
 
-    const sensitiveScopes: ReadonlySet<string> = new Set([
-      "private_messages",
-      "age_assurance_evidence",
-      "security_records",
-    ]);
-    const requiresInvestigationGrant = sensitiveScopes.has(item.resourceScope);
+    const requiredScope = item.resourceScope as InvestigationResourceScope;
 
     await this.rbacService.assertAuthorized(
       actorSession,
       {
         permission: "evidence.view",
         requireStepUp: true,
-        ...(requiresInvestigationGrant
-          ? {
-              investigationScope: item.resourceScope as InvestigationResourceScope,
-              targetUserId: item.subjectUserId,
-            }
-          : {}),
+        investigationScope: requiredScope,
+        targetUserId: item.subjectUserId,
       },
       ctx,
       now,
     );
 
-    // Resolve matching grant ID for immutable `evidence_access_history` linkage when applicable.
-    let grantId: string | null = null;
-    if (requiresInvestigationGrant) {
-      const [grantRow] = await this.dbHandle.db
-        .select({ id: investigationAccessGrants.id })
-        .from(investigationAccessGrants)
-        .where(
-          and(
-            eq(investigationAccessGrants.granteeUserId, actorSession.userId),
-            eq(investigationAccessGrants.resourceScope, item.resourceScope),
-            eq(investigationAccessGrants.targetUserId, item.subjectUserId),
-            isNull(investigationAccessGrants.revokedAt),
-            gt(investigationAccessGrants.expiresAt, now),
-          ),
-        )
-        .limit(1);
-      grantId = grantRow?.id ?? null;
-    }
+    // Resolve matching grant ID for immutable `evidence_access_history` linkage.
+    const [grantRow] = await this.dbHandle.db
+      .select({ id: investigationAccessGrants.id })
+      .from(investigationAccessGrants)
+      .where(
+        and(
+          eq(investigationAccessGrants.granteeUserId, actorSession.userId),
+          eq(investigationAccessGrants.resourceScope, requiredScope),
+          eq(investigationAccessGrants.targetUserId, item.subjectUserId),
+          isNull(investigationAccessGrants.revokedAt),
+          gt(investigationAccessGrants.expiresAt, now),
+        ),
+      )
+      .limit(1);
+    const grantId = grantRow?.id ?? null;
 
     if (item.purgedAt || (!item.legalHold && item.retentionExpiresAt.getTime() <= now.getTime())) {
       throw new AuthApiError({

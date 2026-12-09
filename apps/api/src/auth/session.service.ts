@@ -103,7 +103,7 @@ export async function loadLiveAccountEligibilitySnapshot(
   // temporary mutes/suspensions never linger while preserving all other active punishments.
   const expiredRows = await db
     .update(accountEnforcements)
-    .set({ status: "expired" })
+    .set({ status: "expired", expiredAt: now, updatedAt: now })
     .where(
       and(
         eq(accountEnforcements.userId, userId),

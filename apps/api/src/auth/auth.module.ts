@@ -45,6 +45,8 @@ import { LoginService } from "./login.service.js";
 import { createMfaEncryptionKeyProvider } from "./mfa-key-provider.js";
 import { MfaService } from "./mfa.service.js";
 import { PasswordRecoveryService } from "./password-recovery.service.js";
+import { AdminController } from "../admin/admin.controller.js";
+import { AdminPortalService } from "../admin/admin.service.js";
 import { RbacController } from "../rbac/rbac.controller.js";
 import { RbacPermissionGuard } from "../rbac/rbac.guard.js";
 import { RbacService } from "../rbac/rbac.service.js";
@@ -54,6 +56,7 @@ import { AppealsController } from "../safety/appeals.controller.js";
 import { AppealsService } from "../safety/appeals.service.js";
 import { ModerationCaseService } from "../safety/moderation-case.service.js";
 import {
+  ADMIN_PORTAL_SERVICE,
   SAFETY_ABUSE_SIGNALS_SERVICE,
   SAFETY_ACCOUNT_ENFORCEMENT_SERVICE,
   SAFETY_APPEALS_SERVICE,
@@ -225,10 +228,18 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       enforcementService,
     );
     const abuseSignalsService = new AbuseSignalsService(dbHandle, rbacService);
+    const adminPortalService = new AdminPortalService(
+      dbHandle,
+      redis,
+      config,
+      mfaKeyProvider,
+      rbacService,
+      enforcementService,
+    );
 
     return {
       module: AuthModule,
-      controllers: [AuthController, RbacController, AppealsController],
+      controllers: [AuthController, RbacController, AppealsController, AdminController],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
         { provide: AUTH_REDIS_CLIENT, useFactory: () => redis },
@@ -258,6 +269,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: SAFETY_MODERATION_CASE_SERVICE, useFactory: () => moderationCaseService },
         { provide: SAFETY_APPEALS_SERVICE, useFactory: () => appealsService },
         { provide: SAFETY_ABUSE_SIGNALS_SERVICE, useFactory: () => abuseSignalsService },
+        { provide: ADMIN_PORTAL_SERVICE, useFactory: () => adminPortalService },
         AuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
@@ -290,6 +302,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SAFETY_MODERATION_CASE_SERVICE,
         SAFETY_APPEALS_SERVICE,
         SAFETY_ABUSE_SIGNALS_SERVICE,
+        ADMIN_PORTAL_SERVICE,
       ],
     };
   }

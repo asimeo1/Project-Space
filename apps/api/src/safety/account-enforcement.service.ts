@@ -460,7 +460,7 @@ export class AccountEnforcementService {
         tx,
         input.targetUserId,
       );
-      if (targetAuth.isStaffAccount && targetAuth.highestRank >= actorAuth.highestRank) {
+      if (targetAuth.isStaff && targetAuth.highestRank >= actorAuth.highestRank) {
         throw new AuthApiError({
           statusCode: HttpStatus.FORBIDDEN,
           code: "STAFF_HIERARCHY_VIOLATION",
@@ -773,7 +773,6 @@ export class AccountEnforcementService {
   }
 
   async listEnforcements(
-    db: Database,
     filters: {
       userId?: string;
       caseId?: string;
@@ -781,6 +780,7 @@ export class AccountEnforcementService {
       limit: number;
       offset: number;
     },
+    db: Database = this.dbHandle.db,
   ): Promise<EnforcementRecordView[]> {
     const conditions = [];
     if (filters.userId) conditions.push(eq(accountEnforcements.userId, filters.userId));

@@ -58,7 +58,7 @@ function getUserAgent(req: AuthRequest): string | null {
  * - `/v1/appeals/mine` and `/v1/appeals` expose ONLY privacy-safe enforcement summaries and the
  *   account owner's own appeal records — never reporter identities or private investigation notes.
  */
-@Controller("v1/appeals")
+@Controller("appeals")
 @UseFilters(AuthHttpExceptionFilter)
 export class AppealsController {
   constructor(

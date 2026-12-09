@@ -351,13 +351,19 @@ export class RbacService {
         const [ageRow] = await tx
           .select({
             ageEligibility: userAgeState.ageEligibility,
+            ageBand: userAgeState.ageBand,
             manualAgeLock: userAgeState.manualAgeLock,
           })
           .from(userAgeState)
           .where(eq(userAgeState.userId, input.targetUserId))
           .limit(1);
 
-        if (!ageRow || ageRow.manualAgeLock || ageRow.ageEligibility !== "eligible_18_plus") {
+        if (
+          !ageRow ||
+          ageRow.manualAgeLock ||
+          ageRow.ageEligibility !== "eligible_16_plus" ||
+          ageRow.ageBand !== "adult"
+        ) {
           throw new AuthApiError({
             statusCode: HttpStatus.FORBIDDEN,
             code: "AGE_ELIGIBILITY_REQUIRED",
