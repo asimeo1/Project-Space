@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { RetroChrome } from "../../components/RetroChrome";
 import { authApiRequest } from "../../lib/auth-api";
 
@@ -17,6 +17,13 @@ function ResetPasswordInner() {
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Immediately scrub sensitive reset token from the browser URL bar & history.
+  useEffect(() => {
+    if (initialToken && typeof window !== "undefined") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [initialToken]);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

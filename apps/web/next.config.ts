@@ -13,6 +13,19 @@ const nextConfig: NextConfig = {
     "@retro-social/design-tokens",
     "@retro-social/config",
   ],
+  async headers() {
+    return [
+      {
+        source: "/(login|register|verify-email|forgot-password|reset-password|account/:path*)",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "no-store" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     return [
       {

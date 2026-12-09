@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { RetroChrome } from "../../components/RetroChrome";
 import { authApiRequest } from "../../lib/auth-api";
 
@@ -15,6 +15,13 @@ function VerifyEmailInner() {
   const [state, setState] = useState<VerifyUiState>(initialToken ? "confirm" : "resend");
   const [token, setToken] = useState(initialToken);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Immediately scrub sensitive verification token from the browser URL bar & history.
+  useEffect(() => {
+    if (initialToken && typeof window !== "undefined") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [initialToken]);
 
   const [resendEmail, setResendEmail] = useState("");
   const [resendSubmitting, setResendSubmitting] = useState(false);

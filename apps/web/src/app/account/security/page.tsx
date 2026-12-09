@@ -25,6 +25,13 @@ function AccountSecurityInner() {
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [confirmSubmitting, setConfirmSubmitting] = useState(false);
 
+  // Immediately scrub sensitive email-change token from the browser URL bar & history.
+  useEffect(() => {
+    if (confirmEmailTokenParam && typeof window !== "undefined") {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, [confirmEmailTokenParam]);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newPasswordConfirmation, setNewPasswordConfirmation] = useState("");

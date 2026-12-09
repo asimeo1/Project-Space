@@ -2,6 +2,7 @@ import net from "node:net";
 import type { AuthConfig, PublicConfig, ServerConfig } from "@retro-social/config";
 import { formatSafeOutboxError, outboxEvents } from "@retro-social/db";
 import {
+  and,
   eq,
   unsealAuthOutboxEmailPayload,
   type AuthOutboxEmailContent,
@@ -194,6 +195,7 @@ export interface OutboxDispatcherOptions {
   maxAttempts?: number;
   baseBackoffMs?: number;
   maxBackoffMs?: number;
+  processingLeaseMs?: number;
 }
 
 export interface OutboxDispatchBatchResult {
@@ -227,6 +229,7 @@ export class OutboxEmailDispatcher {
   private readonly maxAttempts: number;
   private readonly baseBackoffMs: number;
   private readonly maxBackoffMs: number;
+  private readonly processingLeaseMs: number;
 
   constructor(
     private readonly dbHandle: DbHandle,
@@ -238,6 +241,7 @@ export class OutboxEmailDispatcher {
     this.maxAttempts = options?.maxAttempts ?? 5;
     this.baseBackoffMs = options?.baseBackoffMs ?? 5_000;
     this.maxBackoffMs = options?.maxBackoffMs ?? 300_000;
+    this.processingLeaseMs = options?.processingLeaseMs ?? 60_000;
   }
 
   computeNextRetryDelayMs(attemptNumber: number): number {
@@ -246,7 +250,8 @@ export class OutboxEmailDispatcher {
   }
 
   async processBatch(now: Date = new Date()): Promise<OutboxDispatchBatchResult> {
-    // 1. Atomically claim due pending/failed rows via `FOR UPDATE SKIP LOCKED` on a single connection
+    // 1. Atomically claim due pending/failed rows (plus crash-orphaned processing rows past lease)
+    //    via `FOR UPDATE SKIP LOCKED` on a single connection.
     const client = await this.dbHandle.pool.connect();
     let claimed: ClaimedOutboxRow[];
     try {
@@ -258,6 +263,7 @@ export class OutboxEmailDispatcher {
            AND (
              status = 'pending'
              OR (status = 'failed' AND (next_attempt_at IS NULL OR next_attempt_at <= $2::timestamptz))
+             OR (status = 'processing' AND next_attempt_at IS NOT NULL AND next_attempt_at <= $2::timestamptz)
            )
          ORDER BY created_at ASC
          LIMIT $3
@@ -267,11 +273,15 @@ export class OutboxEmailDispatcher {
 
       if (selectRes.rows.length > 0) {
         const ids = selectRes.rows.map((r) => r.id);
+        const leaseUntil = new Date(
+          Math.max(now.getTime(), Date.now()) + this.processingLeaseMs,
+        ).toISOString();
         await client.query(
           `UPDATE app.outbox_events
-           SET status = 'processing'
+           SET status = 'processing',
+               next_attempt_at = GREATEST($2::timestamptz, created_at)
            WHERE id = ANY($1::uuid[])`,
-          [ids],
+          [ids, leaseUntil],
         );
       }
 
@@ -322,7 +332,7 @@ export class OutboxEmailDispatcher {
             lastError: null,
             publishedAt,
           })
-          .where(eq(outboxEvents.id, row.id));
+          .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
 
         summary.published += 1;
       } catch (err) {
@@ -330,7 +340,9 @@ export class OutboxEmailDispatcher {
         const isDead = nextAttempt >= this.maxAttempts;
         const retryAt = isDead
           ? null
-          : new Date(now.getTime() + this.computeNextRetryDelayMs(nextAttempt));
+          : new Date(
+              Math.max(now.getTime(), Date.now()) + this.computeNextRetryDelayMs(nextAttempt),
+            );
 
         await this.dbHandle.db
           .update(outboxEvents)
@@ -340,7 +352,7 @@ export class OutboxEmailDispatcher {
             nextAttemptAt: retryAt,
             lastError: safeError,
           })
-          .where(eq(outboxEvents.id, row.id));
+          .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
 
         if (isDead) {
           summary.deadLettered += 1;

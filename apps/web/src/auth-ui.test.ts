@@ -81,18 +81,25 @@ describe("Stage 1C.4 retro auth frontend invariants", () => {
     expect(verifyPage).toContain('"/email/verify"');
     expect(verifyPage).toContain('method: "POST"');
     expect(verifyPage).toContain("Confirm Email Address");
+    expect(verifyPage).toContain("window.history.replaceState");
     expect(verifyPage).not.toMatch(/useEffect\([^)]*email\/verify/);
 
     const resetPage = readFileSync(join(__dirname, "app/reset-password/page.tsx"), "utf8");
     expect(resetPage).toContain('"/password/reset"');
     expect(resetPage).toContain('method: "POST"');
     expect(resetPage).toContain("not automatically logged in");
+    expect(resetPage).toContain("window.history.replaceState");
 
     const securityPage = readFileSync(join(__dirname, "app/account/security/page.tsx"), "utf8");
     expect(securityPage).toContain('"/email/change/confirm"');
     expect(securityPage).toContain('"/password/change"');
     expect(securityPage).toContain('"/logout-all"');
     expect(securityPage).toContain('method: "DELETE"');
+    expect(securityPage).toContain("window.history.replaceState");
+
+    const nextCfg = readFileSync(join(__dirname, "../next.config.ts"), "utf8");
+    expect(nextCfg).toContain("Referrer-Policy");
+    expect(nextCfg).toContain("no-referrer");
   });
 
   it("preserves semantic landmarks, skip link, focus-visible styling, and @retro-social/branding usage", () => {
