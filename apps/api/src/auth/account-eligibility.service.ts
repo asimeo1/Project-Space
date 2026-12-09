@@ -39,6 +39,8 @@ export interface AccountEligibilitySnapshot {
   primaryEmailVerifiedAt: Date | null;
   ageState: StoredAgeProjection | null;
   hasEnrolledMfaFactor: boolean;
+  /** True ONLY when an unrevoked MFA factor has been explicitly verified (`verified_at IS NOT NULL`). */
+  hasVerifiedMfaFactor?: boolean;
   isStaffAccount: boolean;
 }
 
@@ -87,6 +89,7 @@ export class AccountEligibilityService {
     snapshot: AccountEligibilitySnapshot,
     now: Date = new Date(),
     requestedScope: SessionScope = "standard",
+    options?: { mfaSatisfied?: boolean },
   ): Promise<AccountEligibilityDecision> {
     const emailVerified = Boolean(snapshot.emailVerifiedAt && snapshot.primaryEmailVerifiedAt);
 
@@ -99,11 +102,13 @@ export class AccountEligibilityService {
     const ageAssuranceStatus: AgeAssuranceStatus =
       snapshot.ageState?.ageAssuranceStatus ?? "self_declared";
 
-    const mfaDecision = await this.mfaEvaluator.evaluateForLogin({
+    const rawMfaDecision = await this.mfaEvaluator.evaluateForLogin({
       userId: snapshot.userId,
       hasEnrolledMfaFactor: snapshot.hasEnrolledMfaFactor,
       isStaffAccount: snapshot.isStaffAccount,
     });
+    const mfaDecision: MfaRequirementDecision =
+      options?.mfaSatisfied === true ? { ...rawMfaDecision, mfaSatisfied: true } : rawMfaDecision;
 
     const accountSummary: AuthenticatedAccountSummary = {
       publicAccountId: snapshot.publicAccountId,

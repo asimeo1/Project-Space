@@ -23,6 +23,7 @@ import {
   AUTH_DB_HANDLE,
   AUTH_EMAIL_VERIFICATION_SERVICE,
   AUTH_LOGIN_SERVICE,
+  AUTH_MFA_SERVICE,
   AUTH_PASSWORD_RECOVERY_SERVICE,
   AUTH_RATE_LIMIT_SERVICE,
   AUTH_REGISTRATION_SERVICE,
@@ -49,6 +50,11 @@ import {
   emailResendRequestSchema,
   emailVerifyRequestSchema,
   loginRequestSchema,
+  mfaChallengeVerifyRequestSchema,
+  mfaEnrollConfirmRequestSchema,
+  mfaEnrollStartRequestSchema,
+  mfaRegenerateRecoveryCodesRequestSchema,
+  mfaStepUpRequestSchema,
   passwordChangeRequestSchema,
   passwordForgotRequestSchema,
   passwordResetRequestSchema,
@@ -65,7 +71,14 @@ import {
   EmailVerificationService,
   type EmailVerifyResponse,
 } from "./email-verification.service.js";
-import { LoginService } from "./login.service.js";
+import { LoginService, type LoginResult } from "./login.service.js";
+import {
+  MfaService,
+  type MfaChallengeVerifyResult,
+  type MfaEnrollmentConfirmResult,
+  type MfaEnrollmentStartResponse,
+  type MfaStatusResponse,
+} from "./mfa.service.js";
 import {
   PasswordRecoveryService,
   type PasswordResetResponse,
@@ -94,6 +107,7 @@ export class AuthController {
     private readonly passwordRecoveryService: PasswordRecoveryService,
     @Inject(AUTH_ACCOUNT_SECURITY_SERVICE)
     private readonly accountSecurityService: AccountSecurityService,
+    @Inject(AUTH_MFA_SERVICE) private readonly mfaService: MfaService,
     @Inject(AUTH_DB_HANDLE) private readonly dbHandle: DbHandle,
   ) {}
 
@@ -148,7 +162,7 @@ export class AuthController {
     @Body() rawBody: unknown,
     @Req() req: AuthRequest,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthSessionResponse & { redirectTo: string }> {
+  ): Promise<LoginResult["response"]> {
     const parsedBody = loginRequestSchema.parse(rawBody);
     const net = extractRequestNetworkContext(req, this.config);
     const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
@@ -182,10 +196,12 @@ export class AuthController {
       requestScope,
     });
 
-    res.setHeader(
-      "Set-Cookie",
-      this.cookieService.serializeSetCookie(result.rawSessionToken, result.cookieMaxAgeSeconds),
-    );
+    if (result.kind === "session") {
+      res.setHeader(
+        "Set-Cookie",
+        this.cookieService.serializeSetCookie(result.rawSessionToken, result.cookieMaxAgeSeconds),
+      );
+    }
 
     return result.response;
   }
@@ -256,6 +272,9 @@ export class AuthController {
       publicRegistrationEnabled,
       csrfToken,
       sessionScope: validated.sessionScope,
+      sessionPrivilegeTier: validated.sessionPrivilegeTier,
+      mfaVerifiedAt: validated.mfaVerifiedAt ? validated.mfaVerifiedAt.toISOString() : null,
+      isStaff: validated.isStaffAccount,
       account: validated.eligibility.accountSummary,
     };
   }
@@ -581,5 +600,277 @@ export class AuthController {
       countryApprox: net.countryApprox,
       requestId: req.requestId ?? "unknown",
     });
+  }
+
+  /**
+   * Phase 1D: Authenticated MFA status overview (no secrets or hashes).
+   */
+  @Get("mfa/status")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthSessionGuard)
+  async getMfaStatus(@Req() req: AuthRequest): Promise<MfaStatusResponse> {
+    return this.mfaService.getMfaStatus(req.authSession!);
+  }
+
+  /**
+   * Phase 1D: Start TOTP enrolment (generates encrypted unverified secret + QR data URL).
+   * Supports either an active CSRF-verified session OR a `mfa_enrollment_required` challenge token.
+   */
+  @Post("mfa/enroll/start")
+  @HttpCode(HttpStatus.OK)
+  @CsrfMode("unauthenticated")
+  @RateLimitAction("mfa_verify")
+  @UseGuards(AuthCsrfGuard, AuthRateLimitGuard)
+  async startMfaEnrollment(
+    @Body() rawBody: unknown,
+    @Req() req: AuthRequest,
+  ): Promise<MfaEnrollmentStartResponse> {
+    const parsedBody = mfaEnrollStartRequestSchema.parse(rawBody);
+    const net = extractRequestNetworkContext(req, this.config);
+    const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
+    const requestId = req.requestId ?? "unknown";
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+
+    if (parsedBody.challengeToken) {
+      return this.mfaService.startTotpEnrollment(
+        {
+          challengeToken: parsedBody.challengeToken,
+          label: parsedBody.label,
+        },
+        {
+          ip: net.ip,
+          countryApprox: net.countryApprox,
+          userAgent,
+          requestId,
+          requestScope,
+        },
+      );
+    }
+
+    const session = await this.requireAuthenticatedSessionAndCsrf(req);
+    return this.mfaService.startTotpEnrollment(
+      {
+        session,
+        label: parsedBody.label,
+      },
+      {
+        ip: net.ip,
+        countryApprox: net.countryApprox,
+        userAgent,
+        requestId,
+        requestScope,
+      },
+    );
+  }
+
+  /**
+   * Phase 1D: Confirm TOTP enrolment with a live 6-digit code.
+   * Activates factor, returns single-use recovery codes ONCE, revokes other sessions,
+   * and issues a fresh MFA-verified session cookie when issued.
+   */
+  @Post("mfa/enroll/confirm")
+  @HttpCode(HttpStatus.OK)
+  @CsrfMode("unauthenticated")
+  @RateLimitAction("mfa_verify")
+  @UseGuards(AuthCsrfGuard, AuthRateLimitGuard)
+  async confirmMfaEnrollment(
+    @Body() rawBody: unknown,
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{
+    enrolled: true;
+    factorId: string;
+    recoveryCodes: string[];
+    session?: MfaEnrollmentConfirmResult["sessionIssued"] extends infer S
+      ? S extends { response: infer R }
+        ? R
+        : never
+      : never;
+  }> {
+    const parsedBody = mfaEnrollConfirmRequestSchema.parse(rawBody);
+    const net = extractRequestNetworkContext(req, this.config);
+    const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
+    const requestId = req.requestId ?? "unknown";
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+    const rawSessionToken = this.cookieService.extractSessionCookie(req.headers.cookie);
+
+    const session = parsedBody.challengeToken
+      ? null
+      : await this.requireAuthenticatedSessionAndCsrf(req);
+
+    const result = await this.mfaService.confirmTotpEnrollment(
+      {
+        factorId: parsedBody.factorId,
+        code: parsedBody.code,
+        challengeToken: parsedBody.challengeToken,
+        session,
+      },
+      {
+        ip: net.ip,
+        countryApprox: net.countryApprox,
+        userAgent,
+        requestId,
+        existingSessionRawToken: rawSessionToken,
+        requestScope,
+      },
+    );
+
+    if (result.sessionIssued) {
+      res.setHeader(
+        "Set-Cookie",
+        this.cookieService.serializeSetCookie(
+          result.sessionIssued.rawSessionToken,
+          result.sessionIssued.cookieMaxAgeSeconds,
+        ),
+      );
+    }
+
+    return {
+      enrolled: true,
+      factorId: result.factorId,
+      recoveryCodes: result.recoveryCodes,
+      ...(result.sessionIssued ? { session: result.sessionIssued.response } : {}),
+    };
+  }
+
+  /**
+   * Phase 1D: Complete an active login MFA challenge using TOTP or a single-use recovery code.
+   * Issues a session cookie ONLY after MFA verification and live account eligibility pass.
+   */
+  @Post("mfa/challenge/verify")
+  @HttpCode(HttpStatus.OK)
+  @CsrfMode("unauthenticated")
+  @RateLimitAction("mfa_verify")
+  @UseGuards(AuthCsrfGuard, AuthRateLimitGuard)
+  async verifyMfaChallenge(
+    @Body() rawBody: unknown,
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<MfaChallengeVerifyResult["response"]> {
+    const parsedBody = mfaChallengeVerifyRequestSchema.parse(rawBody);
+    const net = extractRequestNetworkContext(req, this.config);
+    const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
+    const requestId = req.requestId ?? "unknown";
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+    const existingSessionRawToken = this.cookieService.extractSessionCookie(req.headers.cookie);
+
+    const result = await this.mfaService.verifyLoginChallenge(parsedBody, {
+      ip: net.ip,
+      countryApprox: net.countryApprox,
+      userAgent,
+      requestId,
+      existingSessionRawToken,
+      requestScope,
+    });
+
+    res.setHeader(
+      "Set-Cookie",
+      this.cookieService.serializeSetCookie(result.rawSessionToken, result.cookieMaxAgeSeconds),
+    );
+    return result.response;
+  }
+
+  /**
+   * Phase 1D: Step-up TOTP verification for sensitive administrative operations.
+   */
+  @Post("mfa/step-up")
+  @HttpCode(HttpStatus.OK)
+  @CsrfMode("authenticated")
+  @RateLimitAction("mfa_verify")
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, AuthRateLimitGuard)
+  async verifyMfaStepUp(
+    @Body() rawBody: unknown,
+    @Req() req: AuthRequest,
+  ): Promise<{ steppedUp: true; lastStepUpAt: string }> {
+    const parsedBody = mfaStepUpRequestSchema.parse(rawBody);
+    const session = req.authSession!;
+    const net = extractRequestNetworkContext(req, this.config);
+    const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+    return this.mfaService.verifyStepUp(session, parsedBody.code, {
+      ip: net.ip,
+      countryApprox: net.countryApprox,
+      userAgent,
+      requestId: req.requestId ?? "unknown",
+      requestScope,
+    });
+  }
+
+  /**
+   * Phase 1D: Regenerate single-use recovery codes (requires current password + live TOTP).
+   * Atomically invalidates all old recovery codes, revokes other sessions, rotates current session.
+   */
+  @Post("mfa/recovery-codes/regenerate")
+  @HttpCode(HttpStatus.OK)
+  @CsrfMode("authenticated")
+  @RateLimitAction("sensitive_account_change")
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, AuthRateLimitGuard)
+  async regenerateRecoveryCodes(
+    @Body() rawBody: unknown,
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<{ recoveryCodes: string[]; otherSessionsRevoked: number; csrfToken: string }> {
+    const parsedBody = mfaRegenerateRecoveryCodesRequestSchema.parse(rawBody);
+    const session = req.authSession!;
+    const net = extractRequestNetworkContext(req, this.config);
+    const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
+    const rawSessionToken = this.cookieService.extractSessionCookie(req.headers.cookie) ?? "";
+    const userAgent =
+      typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+
+    const result = await this.mfaService.regenerateRecoveryCodes(session, parsedBody, {
+      ip: net.ip,
+      countryApprox: net.countryApprox,
+      userAgent,
+      requestId: req.requestId ?? "unknown",
+      rawSessionToken,
+      requestScope,
+    });
+
+    res.setHeader(
+      "Set-Cookie",
+      this.cookieService.serializeSetCookie(result.rawSessionToken, result.cookieMaxAgeSeconds),
+    );
+    return result.response;
+  }
+
+  private async requireAuthenticatedSessionAndCsrf(req: AuthRequest) {
+    if (this.cookieService.hasSuspiciousSessionCookies(req.headers.cookie)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Valid authentication session is required.",
+      });
+    }
+    const rawToken = this.cookieService.extractSessionCookie(req.headers.cookie);
+    if (!rawToken) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Valid authentication session is required.",
+      });
+    }
+    const validated = await this.sessionService.validateSession(rawToken);
+    if (!validated) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Valid authentication session is required.",
+      });
+    }
+    const csrfHeader =
+      typeof req.headers["x-csrf-token"] === "string" ? req.headers["x-csrf-token"] : undefined;
+    if (!csrfHeader || !this.csrfService.verifyTokenForSession(validated.sessionId, csrfHeader)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "CSRF_TOKEN_INVALID",
+        message: "Missing or invalid CSRF token.",
+      });
+    }
+    return validated;
   }
 }

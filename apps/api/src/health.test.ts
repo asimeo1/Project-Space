@@ -31,7 +31,7 @@ describe("API health (unit/smoke)", () => {
     app = await NestFactory.create(AppModule.forRoot(config), { logger: false });
     app.setGlobalPrefix("v1");
     await app.init();
-  });
+  }, 30_000);
 
   afterAll(async () => {
     await app.close();

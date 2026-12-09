@@ -11,8 +11,8 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Visual identity / design system | design-tokens, web | 0,3 | P | DESIGN_SYSTEM |
 | Global navigation | web | 3 | P | DESIGN_SYSTEM |
 | Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | P | PRD |
-| Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C complete locally; hosted Supabase untouched) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
-| Password / session security | Identity, Security | 1 | D (Phase 1C complete locally — Argon2id, opaque sessions, CSRF, rate limits, outbox) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
+| Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C merged to `main`; Phase 1D complete locally — hosted Supabase untouched) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
+| Password / session security | Identity, Security | 1 | D (Phase 1C merged; Phase 1D staff MFA, staff-tier sessions & step-up complete locally) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
 | Database foundation | packages/db | 1B | D (`v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
 | User profiles + contact panel | Profiles, Friends | 3 | P | PRD |
 | Friends / blocks / favorites | Friends | 3 | P | API |
@@ -43,7 +43,7 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Leaderboards | Leaderboards | 9–10 | P | PRD |
 | Pro Supporters | Subscriptions, Entitlements | 10 | B | DECISION_REGISTER |
 | Admin dashboard departments | Administration | 1,11 | P | ADMIN_PERMISSIONS |
-| Staff / creator RBAC | Administration, Identity | 1 | P | ADMIN_PERMISSIONS |
+| Staff / creator RBAC | Administration, Identity | 1 | D (Phase 1D complete locally — 10 roles, 41 permissions, CLI owner bootstrap, Last-Owner, investigation boundaries; matrix pending owner approval) | ADMIN_PERMISSIONS, AUTHENTICATION_SPECIFICATION |
 | Critical incidents | Incidents | 2,11 | P | MODERATION |
 | Central logs | AuditLogging | 1–2 | P | SECURITY |
 | Business analytics | Analytics | 11 | P | PRD |

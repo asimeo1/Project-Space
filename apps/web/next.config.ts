@@ -16,7 +16,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        source: "/(login|register|verify-email|forgot-password|reset-password|account/:path*)",
+        source:
+          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*)",
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },

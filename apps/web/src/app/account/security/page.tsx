@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type FormEvent } from "react";
+import { MfaFlowPanel } from "../../../components/MfaFlowPanel";
+import { MfaRecoveryCodesPanel } from "../../../components/MfaRecoveryCodesPanel";
 import { RetroChrome } from "../../../components/RetroChrome";
 import {
   authApiRequest,
   type AccountSecurityOverview,
   type ActiveSessionView,
   type AuthSessionResponse,
+  type MfaRegenerateRecoveryCodesResponse,
+  type MfaStatusResponse,
 } from "../../../lib/auth-api";
 
 function AccountSecurityInner() {
@@ -17,8 +21,20 @@ function AccountSecurityInner() {
 
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [overview, setOverview] = useState<AccountSecurityOverview | null>(null);
+  const [mfaStatus, setMfaStatus] = useState<MfaStatusResponse | null>(null);
   const [sessions, setSessions] = useState<ActiveSessionView[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [showEnrollMfa, setShowEnrollMfa] = useState(false);
+  const [regenPassword, setRegenPassword] = useState("");
+  const [regenTotpCode, setRegenTotpCode] = useState("");
+  const [regenSubmitting, setRegenSubmitting] = useState(false);
+  const [regenError, setRegenError] = useState<string | null>(null);
+  const [regeneratedCodes, setRegeneratedCodes] = useState<string[] | null>(null);
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [stepUpSubmitting, setStepUpSubmitting] = useState(false);
+  const [stepUpMessage, setStepUpMessage] = useState<string | null>(null);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
 
   const [confirmToken, setConfirmToken] = useState(confirmEmailTokenParam);
   const [confirmMessage, setConfirmMessage] = useState<string | null>(null);
@@ -54,15 +70,17 @@ function AccountSecurityInner() {
     if (!sessionRes.ok || !sessionRes.data.authenticated) {
       setSession(sessionRes.ok ? sessionRes.data : null);
       setOverview(null);
+      setMfaStatus(null);
       setSessions([]);
       setLoading(false);
       return;
     }
 
     setSession(sessionRes.data);
-    const [overviewRes, sessionsRes] = await Promise.all([
+    const [overviewRes, sessionsRes, mfaRes] = await Promise.all([
       authApiRequest<AccountSecurityOverview>("/account/security"),
       authApiRequest<{ sessions: ActiveSessionView[] }>("/sessions"),
+      authApiRequest<MfaStatusResponse>("/mfa/status"),
     ]);
 
     if (overviewRes.ok) {
@@ -70,6 +88,9 @@ function AccountSecurityInner() {
     }
     if (sessionsRes.ok) {
       setSessions(sessionsRes.data.sessions);
+    }
+    if (mfaRes.ok) {
+      setMfaStatus(mfaRes.data);
     }
     setLoading(false);
   }, []);
@@ -223,6 +244,76 @@ function AccountSecurityInner() {
     await loadAccountState();
   }
 
+  async function handleRegenerateRecoveryCodes(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setRegenError(null);
+    setRegeneratedCodes(null);
+
+    const cleanCode = regenTotpCode.replaceAll(/[\s-]+/g, "");
+    if (!regenPassword || !/^\d{6}$/.test(cleanCode)) {
+      setRegenError("Enter your current password and a live 6-digit authenticator code.");
+      return;
+    }
+
+    setRegenSubmitting(true);
+    const res = await authApiRequest<MfaRegenerateRecoveryCodesResponse>(
+      "/mfa/recovery-codes/regenerate",
+      {
+        method: "POST",
+        csrfToken: session?.csrfToken ?? null,
+        body: {
+          currentPassword: regenPassword,
+          totpCode: cleanCode,
+        },
+      },
+    );
+    setRegenSubmitting(false);
+    setRegenPassword("");
+    setRegenTotpCode("");
+
+    if (!res.ok) {
+      setRegenError(res.error.message);
+      return;
+    }
+
+    if (session) {
+      setSession({ ...session, csrfToken: res.data.csrfToken });
+    }
+    setRegeneratedCodes(res.data.recoveryCodes);
+    await loadAccountState();
+  }
+
+  async function handleStepUpVerify(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setStepUpError(null);
+    setStepUpMessage(null);
+
+    const cleanCode = stepUpCode.replaceAll(/[\s-]+/g, "");
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setStepUpError("Enter a valid 6-digit authenticator code.");
+      return;
+    }
+
+    setStepUpSubmitting(true);
+    const res = await authApiRequest<{ steppedUp: true; lastStepUpAt: string }>("/mfa/step-up", {
+      method: "POST",
+      csrfToken: session?.csrfToken ?? null,
+      body: { code: cleanCode },
+    });
+    setStepUpSubmitting(false);
+    setStepUpCode("");
+
+    if (!res.ok) {
+      setStepUpError(res.error.message);
+      return;
+    }
+
+    setStepUpMessage(
+      `Step-up MFA verification recorded at ${new Date(res.data.lastStepUpAt).toLocaleTimeString()}.`,
+    );
+    await loadAccountState();
+  }
+
   return (
     <div style={{ display: "grid", gap: "14px" }}>
       {confirmToken || confirmMessage || confirmError ? (
@@ -350,12 +441,201 @@ function AccountSecurityInner() {
                     <th scope="row">Multi-Factor Authentication</th>
                     <td>
                       <span className="retro-badge">
-                        {overview?.mfaEnabled ? "enabled" : "not configured (hook ready)"}
-                      </span>
+                        {mfaStatus?.enrolled || overview?.mfaEnabled
+                          ? "enabled (TOTP)"
+                          : mfaStatus?.required
+                            ? "mandatory enrolment required"
+                            : "not enrolled"}
+                      </span>{" "}
+                      {mfaStatus?.enrolled ? (
+                        <span className="retro-muted" style={{ fontSize: "12px" }}>
+                          ({mfaStatus.remainingRecoveryCodes} recovery code(s) remaining)
+                        </span>
+                      ) : null}
+                    </td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Session Privilege Tier</th>
+                    <td>
+                      <span className="retro-badge">{session.sessionPrivilegeTier ?? "user"}</span>{" "}
+                      {session.mfaVerifiedAt ? (
+                        <span className="retro-muted" style={{ fontSize: "12px" }}>
+                          MFA verified at {new Date(session.mfaVerifiedAt).toLocaleString()}
+                        </span>
+                      ) : null}
                     </td>
                   </tr>
                 </tbody>
               </table>
+            </div>
+          </section>
+
+          <section className="retro-panel">
+            <div className="retro-panel-header">
+              Multi-Factor Authentication (Authenticator App &amp; Recovery Codes)
+            </div>
+            <div className="retro-panel-body">
+              {regeneratedCodes ? (
+                <MfaRecoveryCodesPanel
+                  recoveryCodes={regeneratedCodes}
+                  heading="New Single-Use Recovery Codes Issued (Previous Codes Invalidated)"
+                  continueLabel="I Have Saved These New Codes"
+                  onContinue={() => setRegeneratedCodes(null)}
+                />
+              ) : null}
+
+              {!mfaStatus?.enrolled ? (
+                showEnrollMfa ? (
+                  <MfaFlowPanel
+                    mode="session_enroll"
+                    csrfToken={session.csrfToken}
+                    onCancel={() => setShowEnrollMfa(false)}
+                    onEnrollmentFinished={() => {
+                      setShowEnrollMfa(false);
+                      void loadAccountState();
+                    }}
+                  />
+                ) : (
+                  <div>
+                    <p style={{ margin: "0 0 10px" }}>
+                      Protect your account with an authenticator app (TOTP) and 10 single-use
+                      recovery codes. Staff accounts are required to keep MFA active at all times.
+                    </p>
+                    <div className="retro-actions">
+                      <button
+                        type="button"
+                        className="retro-btn retro-btn-primary"
+                        onClick={() => setShowEnrollMfa(true)}
+                      >
+                        Set Up Authenticator App (TOTP)
+                      </button>
+                      <Link href="/mfa/enroll" className="retro-btn">
+                        Open Dedicated Enrolment Page
+                      </Link>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  <p style={{ margin: 0 }}>
+                    Active authenticator:{" "}
+                    <strong>{mfaStatus.activeFactor?.label ?? "Authenticator App"}</strong>{" "}
+                    {mfaStatus.activeFactor?.keyVersion ? (
+                      <span className="retro-muted">
+                        (key version <code>{mfaStatus.activeFactor.keyVersion}</code>)
+                      </span>
+                    ) : null}{" "}
+                    — <strong>{mfaStatus.remainingRecoveryCodes}</strong> unused recovery code(s)
+                    remaining.
+                  </p>
+
+                  <div className="retro-two-col">
+                    <form onSubmit={(e) => void handleRegenerateRecoveryCodes(e)} noValidate>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>
+                        Regenerate Single-Use Recovery Codes
+                      </h3>
+                      <p className="retro-muted" style={{ margin: "0 0 8px", fontSize: "12px" }}>
+                        Invalidates all previous recovery codes, revokes other active sessions, and
+                        rotates your current session.
+                      </p>
+                      {regenError ? (
+                        <div className="retro-alert retro-alert-error" role="alert">
+                          {regenError}
+                        </div>
+                      ) : null}
+                      <div className="retro-form-row">
+                        <label htmlFor="mfa-regen-pass" className="retro-label">
+                          Current Password
+                        </label>
+                        <input
+                          id="mfa-regen-pass"
+                          type="password"
+                          autoComplete="current-password"
+                          className="retro-input"
+                          value={regenPassword}
+                          onChange={(e) => setRegenPassword(e.target.value)}
+                          disabled={regenSubmitting}
+                        />
+                      </div>
+                      <div className="retro-form-row">
+                        <label htmlFor="mfa-regen-totp" className="retro-label">
+                          Live 6-Digit Authenticator Code
+                        </label>
+                        <input
+                          id="mfa-regen-totp"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="123456"
+                          maxLength={8}
+                          className="retro-input"
+                          value={regenTotpCode}
+                          onChange={(e) => setRegenTotpCode(e.target.value)}
+                          disabled={regenSubmitting}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="retro-btn retro-btn-primary"
+                        disabled={regenSubmitting}
+                      >
+                        {regenSubmitting ? "Regenerating..." : "Regenerate Recovery Codes"}
+                      </button>
+                    </form>
+
+                    <form onSubmit={(e) => void handleStepUpVerify(e)} noValidate>
+                      <h3 style={{ margin: "0 0 8px", fontSize: "13px" }}>
+                        Step-Up MFA Verification
+                      </h3>
+                      <p className="retro-muted" style={{ margin: "0 0 8px", fontSize: "12px" }}>
+                        Refresh your short-lived step-up verification window before sensitive staff
+                        or security operations.
+                        {mfaStatus.lastStepUpAt ? (
+                          <>
+                            {" "}
+                            Last verified:{" "}
+                            <code>{new Date(mfaStatus.lastStepUpAt).toLocaleTimeString()}</code>.
+                          </>
+                        ) : null}
+                      </p>
+                      {stepUpError ? (
+                        <div className="retro-alert retro-alert-error" role="alert">
+                          {stepUpError}
+                        </div>
+                      ) : null}
+                      {stepUpMessage ? (
+                        <div
+                          className="retro-alert retro-alert-success"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {stepUpMessage}
+                        </div>
+                      ) : null}
+                      <div className="retro-form-row">
+                        <label htmlFor="mfa-step-up-code" className="retro-label">
+                          6-Digit Authenticator Code
+                        </label>
+                        <input
+                          id="mfa-step-up-code"
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          placeholder="123456"
+                          maxLength={8}
+                          className="retro-input"
+                          value={stepUpCode}
+                          onChange={(e) => setStepUpCode(e.target.value)}
+                          disabled={stepUpSubmitting}
+                        />
+                      </div>
+                      <button type="submit" className="retro-btn" disabled={stepUpSubmitting}>
+                        {stepUpSubmitting ? "Verifying..." : "Verify Step-Up Code"}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 

@@ -8,8 +8,11 @@ import {
   mapAuthErrorToRestrictedState,
   sanitizeClientRedirectPath,
   type AuthSessionResponse,
+  type LoginEndpointResponse,
+  type LoginMfaChallengeResponse,
   type RestrictedAccountStateKind,
 } from "../lib/auth-api";
+import { MfaFlowPanel } from "./MfaFlowPanel";
 import { RestrictedStatePanel } from "./RestrictedStatePanel";
 
 interface LoginFormProps {
@@ -29,6 +32,7 @@ export function LoginForm({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [restrictedState, setRestrictedState] = useState<RestrictedAccountStateKind | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<LoginMfaChallengeResponse | null>(null);
 
   const idPrefix = compact ? "compact-login" : "page-login";
 
@@ -44,7 +48,7 @@ export function LoginForm({
 
     setSubmitting(true);
     const safeTarget = sanitizeClientRedirectPath(redirectTo, "/account/security");
-    const result = await authApiRequest<AuthSessionResponse & { redirectTo?: string }>("/login", {
+    const result = await authApiRequest<LoginEndpointResponse>("/login", {
       method: "POST",
       body: {
         identifier: identifier.trim(),
@@ -69,6 +73,12 @@ export function LoginForm({
     }
 
     setPassword("");
+
+    if ("mfaRequired" in result.data && result.data.mfaRequired === true) {
+      setMfaChallenge(result.data);
+      return;
+    }
+
     if (onSuccess) {
       onSuccess(result.data);
       return;
@@ -79,6 +89,34 @@ export function LoginForm({
       "/account/security",
     );
     router.push(nextPath);
+  }
+
+  if (mfaChallenge) {
+    return (
+      <MfaFlowPanel
+        mode={
+          mfaChallenge.mfaState === "enrollment_required" ? "challenge_enroll" : "challenge_verify"
+        }
+        challengeToken={mfaChallenge.challengeToken}
+        challengeExpiresAt={mfaChallenge.expiresAt}
+        onCancel={() => {
+          setMfaChallenge(null);
+          setErrorMessage(null);
+        }}
+        onAuthenticated={(sessionData, target) => {
+          setMfaChallenge(null);
+          if (onSuccess) {
+            onSuccess(sessionData);
+            return;
+          }
+          const nextPath = sanitizeClientRedirectPath(
+            target ?? mfaChallenge.redirectTo,
+            "/account/security",
+          );
+          router.push(nextPath);
+        }}
+      />
+    );
   }
 
   return (

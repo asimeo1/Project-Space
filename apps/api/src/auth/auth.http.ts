@@ -28,6 +28,7 @@ import { resolveTrustedClientIp, resolveTrustedCountryApprox } from "./client-ip
 import { MAX_AUTH_REQUEST_BODY_BYTES } from "./contracts/auth.contracts.js";
 import { CookieService } from "./cookie.service.js";
 import { CsrfService } from "./csrf.service.js";
+import { MfaEncryptionError } from "./mfa-key-provider.js";
 import { PasswordHashOverloadError } from "./password.service.js";
 import {
   AuthRateLimitService,
@@ -107,8 +108,12 @@ export function extractRequestNetworkContext(
  */
 export function createAuthBodyLimitAndHeadersMiddleware() {
   return (req: AuthRequest, res: Response, next: NextFunction): void => {
-    const isAuthRoute = req.path === "/v1/auth" || req.path.startsWith("/v1/auth/");
-    if (isAuthRoute) {
+    const isProtectedSecurityRoute =
+      req.path === "/v1/auth" ||
+      req.path.startsWith("/v1/auth/") ||
+      req.path === "/v1/admin" ||
+      req.path.startsWith("/v1/admin/");
+    if (isProtectedSecurityRoute) {
       applyAuthSecurityHeaders(res);
     }
 
@@ -118,7 +123,9 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       return;
     }
 
-    const maxBytes = isAuthRoute ? MAX_AUTH_REQUEST_BODY_BYTES : DEFAULT_NON_AUTH_BODY_LIMIT_BYTES;
+    const maxBytes = isProtectedSecurityRoute
+      ? MAX_AUTH_REQUEST_BODY_BYTES
+      : DEFAULT_NON_AUTH_BODY_LIMIT_BYTES;
     const requestId = req.requestId ?? "unknown";
 
     const contentLengthHeader = getHeaderSingle(req, "content-length");
@@ -178,10 +185,11 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       }
 
       const contentType = (getHeaderSingle(req, "content-type") ?? "").toLowerCase();
-      if (isAuthRoute && !contentType.includes("application/json")) {
+      if (isProtectedSecurityRoute && !contentType.includes("application/json")) {
         res.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).json({
           code: "UNSUPPORTED_MEDIA_TYPE",
-          message: "Authentication endpoints require application/json request bodies.",
+          message:
+            "Authentication and administrative endpoints require application/json request bodies.",
           requestId,
         });
         return;
@@ -457,7 +465,12 @@ export class AuthHttpExceptionFilter implements ExceptionFilter {
     const req = ctx.getRequest<AuthRequest>();
     const res = ctx.getResponse<Response>();
 
-    if (req.path === "/v1/auth" || req.path.startsWith("/v1/auth/")) {
+    if (
+      req.path === "/v1/auth" ||
+      req.path.startsWith("/v1/auth/") ||
+      req.path === "/v1/admin" ||
+      req.path.startsWith("/v1/admin/")
+    ) {
       applyAuthSecurityHeaders(res);
     }
 
@@ -485,6 +498,15 @@ export class AuthHttpExceptionFilter implements ExceptionFilter {
           "Authentication protection services are temporarily unavailable. Please try again shortly.",
         requestId,
         retryAfterSeconds: 5,
+      });
+      return;
+    }
+
+    if (exception instanceof MfaEncryptionError) {
+      res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+        code: exception.code,
+        message: "Multi-factor authentication cryptography service is currently unavailable.",
+        requestId,
       });
       return;
     }

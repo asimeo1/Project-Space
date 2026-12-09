@@ -28,6 +28,10 @@ export const sessions = appSchema.table(
     lastReauthenticatedAt: timestamp("last_reauthenticated_at", { withTimezone: true }),
     deviceSummary: text("device_summary"),
     countryApprox: text("country_approx"),
+    /** Distinguishes ordinary `'user'` sessions from MFA-verified `'staff'` sessions. */
+    sessionPrivilegeTier: text("session_privilege_tier").notNull().default("user"),
+    mfaVerifiedAt: timestamp("mfa_verified_at", { withTimezone: true }),
+    lastStepUpAt: timestamp("last_step_up_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("sessions_token_hash_uidx").on(t.tokenHash),
@@ -60,6 +64,19 @@ export const sessions = appSchema.table(
     check(
       "sessions_country_approx_chk",
       sql`${t.countryApprox} is null or ${t.countryApprox} ~ '^[A-Z]{2}$'`,
+    ),
+    check("sessions_privilege_tier_chk", sql`${t.sessionPrivilegeTier} in ('user', 'staff')`),
+    check(
+      "sessions_staff_requires_mfa_chk",
+      sql`${t.sessionPrivilegeTier} <> 'staff' or ${t.mfaVerifiedAt} is not null`,
+    ),
+    check(
+      "sessions_mfa_verified_at_chk",
+      sql`${t.mfaVerifiedAt} is null or ${t.mfaVerifiedAt} >= ${t.createdAt} - interval '15 minutes'`,
+    ),
+    check(
+      "sessions_last_step_up_at_chk",
+      sql`${t.lastStepUpAt} is null or ${t.lastStepUpAt} >= ${t.createdAt} - interval '15 minutes'`,
     ),
   ],
 );

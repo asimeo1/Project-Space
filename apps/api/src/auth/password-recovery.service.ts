@@ -1,6 +1,13 @@
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
-import { accountTokens, credentials, sessions, userEmails, users } from "@retro-social/db";
+import {
+  accountTokens,
+  credentials,
+  mfaChallenges,
+  sessions,
+  userEmails,
+  users,
+} from "@retro-social/db";
 import {
   and,
   buildPasswordRecoveryEmailContent,
@@ -405,7 +412,7 @@ export class PasswordRecoveryService {
           ),
         );
 
-      // Revoke ALL active sessions for this user immediately inside the same transaction.
+      // Revoke ALL active sessions and any open MFA challenges for this user immediately inside the same transaction.
       const revokedSessions = await tx
         .update(sessions)
         .set({
@@ -414,6 +421,17 @@ export class PasswordRecoveryService {
         })
         .where(and(eq(sessions.userId, userRow.id), isNull(sessions.revokedAt)))
         .returning({ id: sessions.id });
+
+      await tx
+        .update(mfaChallenges)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(mfaChallenges.userId, userRow.id),
+            isNull(mfaChallenges.consumedAt),
+            isNull(mfaChallenges.revokedAt),
+          ),
+        );
 
       const sessionsRevoked = revokedSessions.length;
 

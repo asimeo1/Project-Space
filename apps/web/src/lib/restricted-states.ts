@@ -49,10 +49,49 @@ export const RESTRICTED_ACCOUNT_STATES: Record<RestrictedAccountStateKind, Restr
   mfa_required: {
     heading: "Multi-Factor Authentication Required",
     summary:
-      "This account requires multi-factor authentication, which is not yet available on this endpoint.",
+      "This account requires multi-factor authentication before a privileged session can be issued.",
     guidance:
-      "For security, accounts requiring MFA (including staff accounts) fail closed until MFA verification is enabled in a later phase.",
+      "Sign in again to complete your authenticator app (TOTP) challenge or enter one of your single-use recovery codes.",
     tone: "warning",
+    actionHref: "/login",
+    actionLabel: "Return to Sign In",
+  },
+  mfa_enrollment_required: {
+    heading: "Mandatory MFA Enrolment Required",
+    summary:
+      "Staff and privileged accounts must enrol an authenticator app (TOTP) before privileged access is granted.",
+    guidance:
+      "Sign in to begin guided MFA enrolment, scan your QR code, verify a 6-digit code, and record your single-use recovery codes.",
+    tone: "warning",
+    actionHref: "/login",
+    actionLabel: "Sign In to Enrol MFA",
+  },
+  staff_mfa_session_required: {
+    heading: "Fresh Staff MFA Session Required",
+    summary: "Your current session does not carry verified staff-tier MFA privileges.",
+    guidance:
+      "Existing ordinary sessions never inherit staff privileges automatically after role assignment. Sign out and sign in with MFA to obtain a staff session.",
+    tone: "warning",
+    actionHref: "/login",
+    actionLabel: "Re-authenticate with MFA",
+  },
+  step_up_mfa_required: {
+    heading: "Recent MFA Step-Up Verification Required",
+    summary:
+      "This sensitive security or administrative action requires a fresh 6-digit authenticator code.",
+    guidance:
+      "Complete MFA step-up verification in Account Security before retrying this operation.",
+    tone: "warning",
+    actionHref: "/account/security",
+    actionLabel: "Go to Account Security",
+  },
+  insufficient_permissions: {
+    heading: "Access Denied — Insufficient Permissions",
+    summary:
+      "Your account does not have the explicit server-side permission or active investigation grant required for this operation.",
+    guidance:
+      "Administrative and investigation endpoints deny access by default. Contact the Platform Owner if an authorised role or time-boxed case grant is needed.",
+    tone: "error",
   },
   registration_disabled: {
     heading: "Public Registration Currently Closed",

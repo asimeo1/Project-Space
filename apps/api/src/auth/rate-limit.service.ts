@@ -12,6 +12,7 @@ export type AuthRateLimitControl =
   | "password_recovery_submit"
   | "session_create"
   | "sensitive_account_change"
+  | "mfa_verify"
   | "global_auth";
 
 export type RateLimitDimension = "ip" | "identifier" | "account" | "session" | "global";
@@ -26,6 +27,7 @@ const VALID_CONTROLS = new Set<AuthRateLimitControl>([
   "password_recovery_submit",
   "session_create",
   "sensitive_account_change",
+  "mfa_verify",
   "global_auth",
 ]);
 
@@ -775,6 +777,27 @@ export class AuthRateLimitService {
             subject: sessionId,
             limit: this.limits.sensitiveChangePerAccountHour,
             windowSeconds: 3600,
+          });
+        }
+        break;
+
+      case "mfa_verify":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: this.limits.mfaVerifyPerIpHour,
+            windowSeconds: 3600,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: this.limits.mfaVerifyPerAccount15m,
+            windowSeconds: 900,
           });
         }
         break;

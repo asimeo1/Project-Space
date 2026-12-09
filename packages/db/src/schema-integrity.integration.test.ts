@@ -426,18 +426,29 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
 
-      // 5. Upgrade forward from approved foundation 0003 -> 0004 & 0005 (Phase 1C sessions + email-change tokens)
+      // 5. Upgrade forward from approved foundation 0003 -> 0004, 0005 & 0006 (Phase 1C + Phase 1D)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(6);
+      expect(afterLatest.migrations).toHaveLength(7);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
-      expect(afterLatest.tables).toEqual(after0003.tables);
+      expect(afterLatest.tables.map((t) => t.table)).toEqual(
+        [
+          ...after0003.tables.map((t) => t.table),
+          "investigation_access_grants",
+          "mfa_challenges",
+        ].sort(),
+      );
 
       const newSessionConstraints = afterLatest.constraints.map((c) => c.name);
       expect(newSessionConstraints).toContain("sessions_scope_chk");
       expect(newSessionConstraints).toContain("sessions_reauth_chk");
       expect(newSessionConstraints).toContain("sessions_device_summary_chk");
       expect(newSessionConstraints).toContain("sessions_country_approx_chk");
+      expect(newSessionConstraints).toContain("sessions_privilege_tier_chk");
+      expect(newSessionConstraints).toContain("sessions_staff_requires_mfa_chk");
+      expect(newSessionConstraints).toContain("mfa_factors_totp_step_chk");
+      expect(newSessionConstraints).toContain("mfa_challenges_purpose_chk");
+      expect(newSessionConstraints).toContain("investigation_grants_scope_chk");
 
       const purposeChk = afterLatest.constraints.find(
         (c) => c.name === "account_tokens_purpose_chk",

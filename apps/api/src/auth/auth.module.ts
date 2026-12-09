@@ -23,9 +23,12 @@ import {
   AUTH_EMAIL_VERIFICATION_SERVICE,
   AUTH_LOGIN_SERVICE,
   AUTH_MFA_EVALUATOR,
+  AUTH_MFA_KEY_PROVIDER,
+  AUTH_MFA_SERVICE,
   AUTH_PASSWORD_RECOVERY_SERVICE,
   AUTH_PASSWORD_SERVICE,
   AUTH_RATE_LIMIT_SERVICE,
+  AUTH_RBAC_SERVICE,
   AUTH_REDIS_CLIENT,
   AUTH_REGISTRATION_SERVICE,
   AUTH_SESSION_SERVICE,
@@ -39,7 +42,12 @@ import { CookieService } from "./cookie.service.js";
 import { CsrfService } from "./csrf.service.js";
 import { EmailVerificationService } from "./email-verification.service.js";
 import { LoginService } from "./login.service.js";
+import { createMfaEncryptionKeyProvider } from "./mfa-key-provider.js";
+import { MfaService } from "./mfa.service.js";
 import { PasswordRecoveryService } from "./password-recovery.service.js";
+import { RbacController } from "../rbac/rbac.controller.js";
+import { RbacPermissionGuard } from "../rbac/rbac.guard.js";
+import { RbacService } from "../rbac/rbac.service.js";
 import { PasswordService } from "./password.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
@@ -133,6 +141,19 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     const mfaEvaluator = new Phase1CMfaBoundaryEvaluator();
     const eligibilityService = new AccountEligibilityService(mfaEvaluator);
     const sessionService = new SessionService(dbHandle, tokenService, eligibilityService, config);
+    const mfaKeyProvider = createMfaEncryptionKeyProvider(config);
+    const mfaService = new MfaService(
+      dbHandle,
+      config,
+      tokenService,
+      mfaKeyProvider,
+      passwordService,
+      rateLimitService,
+      eligibilityService,
+      sessionService,
+      csrfService,
+    );
+    const rbacService = new RbacService(dbHandle, config);
     const registrationService = new RegistrationService(
       dbHandle,
       config,
@@ -152,6 +173,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       eligibilityService,
       sessionService,
       csrfService,
+      mfaService,
     );
     const emailVerificationService = new EmailVerificationService(
       dbHandle,
@@ -182,32 +204,36 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
 
     return {
       module: AuthModule,
-      controllers: [AuthController],
+      controllers: [AuthController, RbacController],
       providers: [
-        { provide: APP_CONFIG, useValue: config },
-        { provide: AUTH_REDIS_CLIENT, useValue: redis },
-        { provide: AUTH_DB_HANDLE, useValue: dbHandle },
+        { provide: APP_CONFIG, useFactory: () => config },
+        { provide: AUTH_REDIS_CLIENT, useFactory: () => redis },
+        { provide: AUTH_DB_HANDLE, useFactory: () => dbHandle },
         { provide: AUTH_OWNS_DB_HANDLE, useValue: ownsDbHandle },
-        { provide: AUTH_PASSWORD_SERVICE, useValue: passwordService },
-        { provide: AUTH_TOKEN_SERVICE, useValue: tokenService },
-        { provide: AUTH_COOKIE_SERVICE, useValue: cookieService },
-        { provide: AUTH_CSRF_SERVICE, useValue: csrfService },
-        { provide: AUTH_RATE_LIMIT_SERVICE, useValue: rateLimitService },
-        { provide: AUTH_ANTIBOT_PROVIDER, useValue: antiBotProvider },
-        { provide: AUTH_EMAIL_PROVIDER, useValue: emailProvider },
-        { provide: AUTH_BREACHED_PASSWORD_CHECKER, useValue: breachedPasswordChecker },
-        { provide: AUTH_AGE_ASSURANCE_PROVIDER, useValue: ageAssuranceProvider },
-        { provide: AUTH_MFA_EVALUATOR, useValue: mfaEvaluator },
-        { provide: AUTH_ELIGIBILITY_SERVICE, useValue: eligibilityService },
-        { provide: AUTH_SESSION_SERVICE, useValue: sessionService },
-        { provide: AUTH_REGISTRATION_SERVICE, useValue: registrationService },
-        { provide: AUTH_LOGIN_SERVICE, useValue: loginService },
-        { provide: AUTH_EMAIL_VERIFICATION_SERVICE, useValue: emailVerificationService },
-        { provide: AUTH_PASSWORD_RECOVERY_SERVICE, useValue: passwordRecoveryService },
-        { provide: AUTH_ACCOUNT_SECURITY_SERVICE, useValue: accountSecurityService },
+        { provide: AUTH_PASSWORD_SERVICE, useFactory: () => passwordService },
+        { provide: AUTH_TOKEN_SERVICE, useFactory: () => tokenService },
+        { provide: AUTH_COOKIE_SERVICE, useFactory: () => cookieService },
+        { provide: AUTH_CSRF_SERVICE, useFactory: () => csrfService },
+        { provide: AUTH_RATE_LIMIT_SERVICE, useFactory: () => rateLimitService },
+        { provide: AUTH_ANTIBOT_PROVIDER, useFactory: () => antiBotProvider },
+        { provide: AUTH_EMAIL_PROVIDER, useFactory: () => emailProvider },
+        { provide: AUTH_BREACHED_PASSWORD_CHECKER, useFactory: () => breachedPasswordChecker },
+        { provide: AUTH_AGE_ASSURANCE_PROVIDER, useFactory: () => ageAssuranceProvider },
+        { provide: AUTH_MFA_EVALUATOR, useFactory: () => mfaEvaluator },
+        { provide: AUTH_MFA_KEY_PROVIDER, useFactory: () => mfaKeyProvider },
+        { provide: AUTH_MFA_SERVICE, useFactory: () => mfaService },
+        { provide: AUTH_RBAC_SERVICE, useFactory: () => rbacService },
+        { provide: AUTH_ELIGIBILITY_SERVICE, useFactory: () => eligibilityService },
+        { provide: AUTH_SESSION_SERVICE, useFactory: () => sessionService },
+        { provide: AUTH_REGISTRATION_SERVICE, useFactory: () => registrationService },
+        { provide: AUTH_LOGIN_SERVICE, useFactory: () => loginService },
+        { provide: AUTH_EMAIL_VERIFICATION_SERVICE, useFactory: () => emailVerificationService },
+        { provide: AUTH_PASSWORD_RECOVERY_SERVICE, useFactory: () => passwordRecoveryService },
+        { provide: AUTH_ACCOUNT_SECURITY_SERVICE, useFactory: () => accountSecurityService },
         AuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
+        RbacPermissionGuard,
       ],
       exports: [
         AUTH_REDIS_CLIENT,
@@ -222,6 +248,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         AUTH_BREACHED_PASSWORD_CHECKER,
         AUTH_AGE_ASSURANCE_PROVIDER,
         AUTH_MFA_EVALUATOR,
+        AUTH_MFA_KEY_PROVIDER,
+        AUTH_MFA_SERVICE,
+        AUTH_RBAC_SERVICE,
         AUTH_ELIGIBILITY_SERVICE,
         AUTH_SESSION_SERVICE,
         AUTH_REGISTRATION_SERVICE,
