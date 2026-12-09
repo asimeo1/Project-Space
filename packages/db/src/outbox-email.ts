@@ -4,10 +4,17 @@ export type AuthOutboxEmailEventType =
   | "auth.email.verification_requested"
   | "auth.email.password_recovery_requested"
   | "auth.email.email_change_requested"
-  | "auth.email.security_notice";
+  | "auth.email.security_notice"
+  | "auth.email.enforcement_notice"
+  | "auth.email.appeal_decision";
 
 export type AuthOutboxEmailTemplate =
-  "email_verification" | "password_recovery" | "email_change_verification" | "security_notice";
+  | "email_verification"
+  | "password_recovery"
+  | "email_change_verification"
+  | "security_notice"
+  | "enforcement_notice"
+  | "appeal_decision";
 
 export interface AuthOutboxEmailContent {
   template: AuthOutboxEmailTemplate;
@@ -223,5 +230,98 @@ export function buildSecurityNoticeEmailContent(input: {
       "",
       "If you did not perform this action, change your password immediately and revoke all active sessions from your Account Security page.",
     ].join("\n"),
+  };
+}
+
+/**
+ * Safe account enforcement notification email.
+ * NEVER includes reporter identities, prohibited sensitive material, or confidential investigation notes.
+ */
+export function buildEnforcementNoticeEmailContent(input: {
+  recipientEmail: string;
+  action: "applied" | "reversed";
+  enforcementType: string;
+  policyReason: string;
+  effectiveDurationLabel: string;
+  appealEligible: boolean;
+  safeEvidenceSummary: string | null;
+  decisionRef: string;
+  publicOrigin: string;
+}): AuthOutboxEmailContent {
+  const baseUrl = input.publicOrigin.replace(/\/+$/, "");
+  const appealsUrl = `${baseUrl}/appeals`;
+  const heading =
+    input.action === "applied"
+      ? `Account enforcement action: ${input.enforcementType}`
+      : `Account enforcement reversed: ${input.enforcementType}`;
+
+  const lines = [
+    heading,
+    `Decision reference: ${input.decisionRef}`,
+    `Policy reason: ${input.policyReason}`,
+    `Effective duration: ${input.effectiveDurationLabel}`,
+    `Appeal eligible: ${input.appealEligible ? "Yes" : "No"}`,
+  ];
+
+  if (input.safeEvidenceSummary) {
+    lines.push(`Summary: ${input.safeEvidenceSummary}`);
+  }
+
+  lines.push("");
+  if (input.action === "applied" && input.appealEligible) {
+    lines.push(
+      `Next steps: If you believe this decision was made in error, you may submit an appeal via the restricted appeals portal at ${appealsUrl} referencing ${input.decisionRef}.`,
+    );
+  } else if (input.action === "reversed") {
+    lines.push(
+      "Next steps: This specific enforcement action has been reversed. Any other unrelated active restrictions remain subject to their own duration and status.",
+    );
+  } else {
+    lines.push("Next steps: Please review our platform safety guidelines.");
+  }
+
+  return {
+    template: "enforcement_notice",
+    recipientEmail: input.recipientEmail,
+    subject: `${heading} [${input.decisionRef}]`,
+    textBody: lines.join("\n"),
+  };
+}
+
+/**
+ * Safe appeal decision notification email.
+ * NEVER exposes internal reviewer notes, reporter identities, or private investigation evidence.
+ */
+export function buildAppealDecisionEmailContent(input: {
+  recipientEmail: string;
+  outcome: "accepted" | "rejected";
+  decisionRef: string;
+  enforcementType: string;
+  decisionReason: string;
+  remainingActiveRestrictions: number;
+}): AuthOutboxEmailContent {
+  const outcomeLabel = input.outcome === "accepted" ? "Accepted" : "Rejected";
+  const lines = [
+    `Appeal decision: ${outcomeLabel}`,
+    `Decision reference: ${input.decisionRef}`,
+    `Reviewed enforcement: ${input.enforcementType}`,
+    `Reason: ${input.decisionReason}`,
+    "",
+  ];
+  if (input.outcome === "accepted") {
+    lines.push(
+      input.remainingActiveRestrictions > 0
+        ? `This enforcement action has been reversed. Note that ${input.remainingActiveRestrictions} other active restriction(s) remain on your account.`
+        : "This enforcement action has been reversed and eligible account capabilities have been restored.",
+    );
+  } else {
+    lines.push("The enforcement action remains in effect.");
+  }
+
+  return {
+    template: "appeal_decision",
+    recipientEmail: input.recipientEmail,
+    subject: `Appeal ${outcomeLabel.toLowerCase()} [${input.decisionRef}]`,
+    textBody: lines.join("\n"),
   };
 }

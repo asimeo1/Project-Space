@@ -11,8 +11,8 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Visual identity / design system | design-tokens, web | 0,3 | P | DESIGN_SYSTEM |
 | Global navigation | web | 3 | P | DESIGN_SYSTEM |
 | Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | P | PRD |
-| Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C merged to `main`; Phase 1D complete locally — hosted Supabase untouched) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
-| Password / session security | Identity, Security | 1 | D (Phase 1C merged; Phase 1D staff MFA, staff-tier sessions & step-up complete locally) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
+| Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C & 1D merged to `main`; Phase 1E/1F complete locally — hosted Supabase untouched) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
+| Password / session security | Identity, Security | 1 | D (Phase 1C & 1D merged to `main`; Phase 1E restricted appeals scope isolation verified locally) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
 | Database foundation | packages/db | 1B | D (`v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
 | User profiles + contact panel | Profiles, Friends | 3 | P | PRD |
 | Friends / blocks / favorites | Friends | 3 | P | API |
@@ -33,19 +33,19 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Text filtering admin | Moderation, Administration | 2,11 | P | MODERATION |
 | Image / AI moderation | Moderation, Media | 2 | B | DECISION_REGISTER |
 | Quarantine / removal | Moderation, Media | 2 | P | MODERATION |
-| Central punishments | Enforcement | 2 | B | PUNISHMENT_MATRIX |
-| IP / device / ban evasion | Security | 1–2 | P | SECURITY |
-| Reporting | Reports | 2 | P | MODERATION |
-| Appeals | Appeals | 2 | P | MODERATION |
-| Child safety | Accounts, Messaging, Profiles | 1,3,8 | B | CHILD_SAFETY |
+| Central punishments | Enforcement | 1E,2 | I (Phase 1E multi-punishment ledger, precedence, expiration & reversal complete locally; final durations pending `PUNISH-DURATIONS`) | PUNISHMENT_MATRIX, DEVELOPMENT_PROGRESS |
+| IP / device / ban evasion | Security | 1E,2 | I (Phase 1E privacy-conscious `account_abuse_signals` foundation complete; no shared-IP auto-banning or fingerprinting) | SECURITY, AUTHENTICATION_THREAT_MODEL |
+| Reporting | Reports | 1E,2 | I (Phase 1E moderation cases, reports & bounded evidence foundation complete locally) | MODERATION, DATABASE_SCHEMA |
+| Appeals | Appeals | 1E,2 | I (Phase 1E isolated `restricted_appeals` sessions, independent review & targeted reversal complete locally; content restoration deferred to Phase 3–10) | MODERATION, API_SPECIFICATION |
+| Child safety | Accounts, Messaging, Profiles | 1,3,8 | B (Phase 1E age-eligibility staff-assignment guard & case-scoped evidence boundary verified; adult↔minor policy pending owner approval) | CHILD_SAFETY |
 | XP / levels / ranks | Progression | 9 | B | DECISION_REGISTER |
 | Achievements | Achievements | 9 | B | DECISION_REGISTER |
 | Leaderboards | Leaderboards | 9–10 | P | PRD |
 | Pro Supporters | Subscriptions, Entitlements | 10 | B | DECISION_REGISTER |
-| Admin dashboard departments | Administration | 1,11 | P | ADMIN_PERMISSIONS |
-| Staff / creator RBAC | Administration, Identity | 1 | D (Phase 1D complete locally — 10 roles, 41 permissions, CLI owner bootstrap, Last-Owner, investigation boundaries; matrix pending owner approval) | ADMIN_PERMISSIONS, AUTHENTICATION_SPECIFICATION |
+| Admin dashboard departments | Administration | 1F,11 | I (Phase 1F foundational admin portal with 10 functional departments & zero fabricated metrics verified locally) | ADMIN_PERMISSIONS, API_SPECIFICATION |
+| Staff / creator RBAC | Administration, Identity | 1 | D (Phase 1D merged to `main` `9429d13`; Phase 1E/1F admin portal integration complete locally; matrix pending owner approval) | ADMIN_PERMISSIONS, AUTHENTICATION_SPECIFICATION |
 | Critical incidents | Incidents | 2,11 | P | MODERATION |
-| Central logs | AuditLogging | 1–2 | P | SECURITY |
+| Central logs | AuditLogging | 1F,2 | I (Phase 1F paginated Security Events & Audit Logs UI/API + PostgreSQL append-only role enforcement verified locally) | SECURITY, AUTHENTICATION_THREAT_MODEL |
 | Business analytics | Analytics | 11 | P | PRD |
 | SEO management | Administration | 11 | P | PRD |
 | Notifications | Notifications | 3+ | P | API |

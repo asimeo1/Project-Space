@@ -2,7 +2,12 @@ import net from "node:net";
 import type { AuthConfig, PublicConfig } from "@retro-social/config";
 
 export type AuthEmailTemplate =
-  "email_verification" | "password_recovery" | "email_change_verification" | "security_notice";
+  | "email_verification"
+  | "password_recovery"
+  | "email_change_verification"
+  | "security_notice"
+  | "enforcement_notice"
+  | "appeal_decision";
 
 export interface TransactionalEmailMessage {
   to: string;

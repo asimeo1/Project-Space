@@ -12,6 +12,9 @@ import { applyMigrations } from "./migrate.js";
  * so unrelated tables can never be affected.
  */
 export const OWNED_APP_TABLES = [
+  "account_abuse_signals",
+  "account_appeals",
+  "account_enforcements",
   "account_tokens",
   "age_assurance_records",
   "audit_logs",
@@ -19,12 +22,16 @@ export const OWNED_APP_TABLES = [
   "credentials",
   "data_deletion_requests",
   "device_sessions",
+  "evidence_access_history",
   "investigation_access_grants",
   "legal_consent_records",
   "legal_policies",
   "mfa_challenges",
   "mfa_factors",
   "mfa_recovery_codes",
+  "moderation_cases",
+  "moderation_evidence_items",
+  "moderation_reports",
   "outbox_events",
   "permissions",
   "platform_settings",

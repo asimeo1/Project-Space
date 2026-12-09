@@ -45,9 +45,23 @@ import { LoginService } from "./login.service.js";
 import { createMfaEncryptionKeyProvider } from "./mfa-key-provider.js";
 import { MfaService } from "./mfa.service.js";
 import { PasswordRecoveryService } from "./password-recovery.service.js";
+import { AdminController } from "../admin/admin.controller.js";
+import { AdminPortalService } from "../admin/admin.service.js";
 import { RbacController } from "../rbac/rbac.controller.js";
 import { RbacPermissionGuard } from "../rbac/rbac.guard.js";
 import { RbacService } from "../rbac/rbac.service.js";
+import { AbuseSignalsService } from "../safety/abuse-signals.service.js";
+import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
+import { AppealsController } from "../safety/appeals.controller.js";
+import { AppealsService } from "../safety/appeals.service.js";
+import { ModerationCaseService } from "../safety/moderation-case.service.js";
+import {
+  ADMIN_PORTAL_SERVICE,
+  SAFETY_ABUSE_SIGNALS_SERVICE,
+  SAFETY_ACCOUNT_ENFORCEMENT_SERVICE,
+  SAFETY_APPEALS_SERVICE,
+  SAFETY_MODERATION_CASE_SERVICE,
+} from "../safety/safety.tokens.js";
 import { PasswordService } from "./password.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
@@ -201,10 +215,31 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       rateLimitService,
       breachedPasswordChecker,
     );
+    const enforcementService = new AccountEnforcementService(dbHandle, config, rbacService);
+    const moderationCaseService = new ModerationCaseService(dbHandle, rbacService);
+    const appealsService = new AppealsService(
+      dbHandle,
+      config,
+      passwordService,
+      rateLimitService,
+      sessionService,
+      csrfService,
+      rbacService,
+      enforcementService,
+    );
+    const abuseSignalsService = new AbuseSignalsService(dbHandle, rbacService);
+    const adminPortalService = new AdminPortalService(
+      dbHandle,
+      redis,
+      config,
+      mfaKeyProvider,
+      rbacService,
+      enforcementService,
+    );
 
     return {
       module: AuthModule,
-      controllers: [AuthController, RbacController],
+      controllers: [AuthController, RbacController, AppealsController, AdminController],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
         { provide: AUTH_REDIS_CLIENT, useFactory: () => redis },
@@ -230,6 +265,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: AUTH_EMAIL_VERIFICATION_SERVICE, useFactory: () => emailVerificationService },
         { provide: AUTH_PASSWORD_RECOVERY_SERVICE, useFactory: () => passwordRecoveryService },
         { provide: AUTH_ACCOUNT_SECURITY_SERVICE, useFactory: () => accountSecurityService },
+        { provide: SAFETY_ACCOUNT_ENFORCEMENT_SERVICE, useFactory: () => enforcementService },
+        { provide: SAFETY_MODERATION_CASE_SERVICE, useFactory: () => moderationCaseService },
+        { provide: SAFETY_APPEALS_SERVICE, useFactory: () => appealsService },
+        { provide: SAFETY_ABUSE_SIGNALS_SERVICE, useFactory: () => abuseSignalsService },
+        { provide: ADMIN_PORTAL_SERVICE, useFactory: () => adminPortalService },
         AuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
@@ -258,6 +298,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         AUTH_EMAIL_VERIFICATION_SERVICE,
         AUTH_PASSWORD_RECOVERY_SERVICE,
         AUTH_ACCOUNT_SECURITY_SERVICE,
+        SAFETY_ACCOUNT_ENFORCEMENT_SERVICE,
+        SAFETY_MODERATION_CASE_SERVICE,
+        SAFETY_APPEALS_SERVICE,
+        SAFETY_ABUSE_SIGNALS_SERVICE,
+        ADMIN_PORTAL_SERVICE,
       ],
     };
   }
