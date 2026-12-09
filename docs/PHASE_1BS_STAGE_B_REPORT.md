@@ -92,22 +92,28 @@ Verified live via `@retro-social/db/client` (`createDb()` -> `buildPostgresPoolC
 
 ---
 
-## 8. MCP Security Status & Required Owner Hygiene Actions
+## 8. MCP Security Status & Owner-Confirmed Hygiene Actions
 
-- **Write-enabled `plugin-supabase-supabase`:** Never invoked during Stage A or Stage B; must remain disabled in Cursor Settings → Tools & MCP / Extensions.
-- **Read-only `user-supabase` (`supabase_read_only_user`):** Holds `BYPASSRLS` and `pg_read_all_data`. **Mandatory before introducing any sensitive user data (Phase 1C+):**
-  1. Remove `"supabase"` from `~/.cursor/mcp.json`.
-  2. Revoke Cursor's Supabase MCP OAuth authorization under Supabase Account Settings → Authorized Apps.
-  3. Use `retro_ops_readonly` (already provisioned and verified with `default_transaction_read_only = on`, zero PII table access, and `statement_timeout = '10s'`) for ongoing operational/schema inspection over verified TLS.
-- **Admin password hygiene:** Rotate the Supabase `postgres` admin password in Supabase Dashboard → Project Settings → Database → Reset database password (and remove `STAGE_B_BOOTSTRAP_DATABASE_URL` from `~/.config/project-space/stage-b.env`). Rotating `postgres` does not affect `retro_migrator`, `retro_api_runtime`, `retro_worker_runtime`, or `retro_ops_readonly`.
+- **Write-enabled `plugin-supabase-supabase`:** Never invoked during Stage A or Stage B; disabled by owner in Cursor Settings → Tools & MCP.
+- **Read-only `user-supabase` (`supabase_read_only_user`):** Removed `"supabase"` from `~/.cursor/mcp.json` (`[]`), and Cursor's Supabase OAuth authorization was revoked in Supabase Account Settings → Authorized Apps (owner-confirmed). Ongoing operational/schema inspection uses `retro_ops_readonly` over verified TLS.
+- **Admin password hygiene:** Supabase `postgres` administrator password rotated in Supabase Dashboard (owner-confirmed); `STAGE_B_BOOTSTRAP_DATABASE_URL` removed from local `~/.config/project-space/stage-b.env`. Post-rotation connection checks confirmed all four `retro_*` roles remain healthy and unaffected.
 
 ---
 
-## 9. Actual Infrastructure Costs & Remaining Limitations
+## 9. Actual Infrastructure Costs & Remaining Pre-Production Limitations
 
 - **Actual infrastructure costs:** **$0** in new paid add-ons (existing Micro compute; zero PITR, zero dedicated IPv4, zero branching, zero managed Redis purchased).
-- **Remaining limitations:**
-  - No PITR on current plan (mitigated by daily physical backups + verified logical `pg_dump`/`pg_restore` procedure).
-  - Public registration, authentication (Phase 1C), website deployment, and `main` branch merge remain strictly locked until owner sign-off on Stage B.
+- **Remaining pre-production limitations (tracked in `docs/DEVELOPMENT_PROGRESS.md`, not blockers for local Phase 1C authentication development):**
+  - Production-grade backup retention and recovery objectives (RPO/RTO).
+  - Restore verification including role ownership and privilege reconstruction (Stage B drill verified schema, migration rows, and constraints with `--no-owner --no-privileges`).
+  - Separate production and staging infrastructure before public launch.
+  - Hosted Redis and object storage.
+  - Email delivery provider.
+  - Age-assurance provider.
+  - MFA encryption and key management.
+  - Remaining moderate and low dependency advisories (`0` critical, `0` high).
 
-*(Final Stage B commit SHA and remote GitHub Actions CI URL are recorded in `REVIEW_MANIFEST.txt` inside `project-space-phase-1bs-stage-b-review.zip`.)*
+## 10. Foundation Closure Approval
+
+- **Stage B review archive:** `project-space-phase-1bs-stage-b-review.zip` (`191` entries, SHA-256 `e8ce222f6d35f5965806fd212ed72c46be0e7d5dc95dddfb501582ac3670d497`, commit `406c29969fba235f4e19969b33e780cfb6a62156`, CI run `48265565947` owner-verified).
+- **Status:** Approved for foundation closure and `main` branch integration (`v0.1.0-foundation`). Public registration, website deployment, and Phase 1C implementation remain locked until the dedicated Phase 1C specification is issued.
