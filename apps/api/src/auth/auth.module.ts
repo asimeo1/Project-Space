@@ -37,7 +37,12 @@ import {
 import { AccountEligibilityService } from "./account-eligibility.service.js";
 import { AccountSecurityService } from "./account-security.service.js";
 import { AuthController } from "./auth.controller.js";
-import { AuthCsrfGuard, AuthRateLimitGuard, AuthSessionGuard } from "./auth.http.js";
+import {
+  AuthCsrfGuard,
+  AuthRateLimitGuard,
+  AuthSessionGuard,
+  OptionalAuthSessionGuard,
+} from "./auth.http.js";
 import { CookieService } from "./cookie.service.js";
 import { CsrfService } from "./csrf.service.js";
 import { EmailVerificationService } from "./email-verification.service.js";
@@ -321,6 +326,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: MEDIA_QUARANTINE_SERVICE, useFactory: () => mediaQuarantineService },
         { provide: MODERATION_GATEWAY_SERVICE, useFactory: () => moderationGatewayService },
         AuthSessionGuard,
+        OptionalAuthSessionGuard,
         AuthCsrfGuard,
         AuthRateLimitGuard,
         RbacPermissionGuard,

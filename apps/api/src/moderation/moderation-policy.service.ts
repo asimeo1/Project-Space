@@ -536,6 +536,8 @@ export class ModerationPolicyService {
   /**
    * Activate a draft/archived dictionary version (archives prior active version atomically).
    * Requires `filters.activate` + recent MFA step-up + documented reason.
+   * P2-REV-05: Blocks silent weakening/removal of active `critical` safety rules unless the
+   * caller ALSO holds `incidents.manage` + recent MFA step-up + explicit `allowCriticalRuleRemoval`.
    */
   async activateDictionary(
     actorSession: ValidatedSessionContext,
@@ -543,6 +545,7 @@ export class ModerationPolicyService {
     reasonInput: string,
     ctx: RbacRequestContext,
     now: Date = new Date(),
+    options?: { allowCriticalRuleRemoval?: boolean },
   ) {
     await this.rbacService.assertAuthorized(
       actorSession,
@@ -586,6 +589,56 @@ export class ModerationPolicyService {
         });
       }
 
+      // P2-REV-05: Compare active dictionary's enabled critical rules against target dictionary
+      const [priorActive] = await tx
+        .select()
+        .from(moderationFilterDictionaries)
+        .where(
+          and(
+            eq(moderationFilterDictionaries.language, target.language),
+            eq(moderationFilterDictionaries.status, "active"),
+          ),
+        )
+        .limit(1);
+
+      let weakenedCriticalKeys: string[] = [];
+      if (priorActive && priorActive.id !== target.id) {
+        const priorRules = await tx
+          .select()
+          .from(moderationFilterRules)
+          .where(eq(moderationFilterRules.dictionaryId, priorActive.id));
+        const targetByKey = new Map(rules.map((r) => [r.ruleKey, r]));
+        weakenedCriticalKeys = priorRules
+          .filter((r) => r.enabled && r.severity === "critical")
+          .filter((r) => {
+            const next = targetByKey.get(r.ruleKey);
+            return (
+              !next ||
+              !next.enabled ||
+              next.severity !== "critical" ||
+              (r.action === "quarantine" && next.action !== "quarantine")
+            );
+          })
+          .map((r) => r.ruleKey);
+
+        if (weakenedCriticalKeys.length > 0) {
+          if (!options?.allowCriticalRuleRemoval) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.FORBIDDEN,
+              code: "CRITICAL_SAFETY_RULE_REGRESSION",
+              message:
+                "Activating this dictionary would weaken or remove active critical safety rules; explicit incidents.manage override required.",
+            });
+          }
+          await this.rbacService.assertAuthorized(
+            actorSession,
+            { permission: "incidents.manage", requireStepUp: true },
+            ctx,
+            now,
+          );
+        }
+      }
+
       // Archive previously active dictionary for the same language.
       await tx
         .update(moderationFilterDictionaries)
@@ -619,6 +672,8 @@ export class ModerationPolicyService {
           versionTag: activated!.versionTag,
           language: activated!.language,
           ruleCount: rules.length,
+          weakenedCriticalKeys,
+          allowCriticalRuleRemoval: Boolean(options?.allowCriticalRuleRemoval),
           reason,
         },
       });
@@ -629,6 +684,7 @@ export class ModerationPolicyService {
 
   /**
    * Roll back an active dictionary to a prior archived version atomically.
+   * P2-REV-05: Protects active critical safety rules from silent regression on rollback.
    */
   async rollbackDictionary(
     actorSession: ValidatedSessionContext,
@@ -637,6 +693,7 @@ export class ModerationPolicyService {
     reasonInput: string,
     ctx: RbacRequestContext,
     now: Date = new Date(),
+    options?: { allowCriticalRuleRemoval?: boolean },
   ) {
     await this.rbacService.assertAuthorized(
       actorSession,
@@ -681,6 +738,45 @@ export class ModerationPolicyService {
         });
       }
 
+      const currentRules = await tx
+        .select()
+        .from(moderationFilterRules)
+        .where(eq(moderationFilterRules.dictionaryId, current.id));
+      const targetRules = await tx
+        .select()
+        .from(moderationFilterRules)
+        .where(eq(moderationFilterRules.dictionaryId, target.id));
+      const targetByKey = new Map(targetRules.map((r) => [r.ruleKey, r]));
+      const weakenedCriticalKeys = currentRules
+        .filter((r) => r.enabled && r.severity === "critical")
+        .filter((r) => {
+          const next = targetByKey.get(r.ruleKey);
+          return (
+            !next ||
+            !next.enabled ||
+            next.severity !== "critical" ||
+            (r.action === "quarantine" && next.action !== "quarantine")
+          );
+        })
+        .map((r) => r.ruleKey);
+
+      if (weakenedCriticalKeys.length > 0) {
+        if (!options?.allowCriticalRuleRemoval) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "CRITICAL_SAFETY_RULE_REGRESSION",
+            message:
+              "Rolling back to this dictionary would weaken or remove active critical safety rules; explicit incidents.manage override required.",
+          });
+        }
+        await this.rbacService.assertAuthorized(
+          actorSession,
+          { permission: "incidents.manage", requireStepUp: true },
+          ctx,
+          now,
+        );
+      }
+
       await tx
         .update(moderationFilterDictionaries)
         .set({
@@ -712,6 +808,8 @@ export class ModerationPolicyService {
           rolledBackDictionaryId: current.id,
           restoredDictionaryId: restored!.id,
           restoredVersionTag: restored!.versionTag,
+          weakenedCriticalKeys,
+          allowCriticalRuleRemoval: Boolean(options?.allowCriticalRuleRemoval),
           reason,
         },
       });

@@ -533,4 +533,155 @@ describe("Phase 2 ModerationJobProcessor & Media RetentionPurgeWorker (real Post
       .where(eq(auditLogs.category, "retention.purge.executed"));
     expect(audits.length).toBeGreaterThanOrEqual(1);
   });
+
+  it("quarantines media on SHA-256 tamper mismatch (P2-REV-01) and prevents lagging worker from overwriting human reviewer decisions (P2-REV-02)", async () => {
+    const authorId = await seedUser("worker_rev_hardening_01");
+    const processor = new ModerationJobProcessor(workerDb, config, storage);
+
+    // 1. P2-REV-01: Quarantined object bytes tampered so SHA-256 mismatches original_sha256
+    const rawJpeg = await createSampleJpegWithExif();
+    const tamperedKey = generateQuarantineObjectKey(randomUUID());
+    await storage.putObject({
+      bucket: "quarantine",
+      objectKey: tamperedKey,
+      body: Buffer.from("tampered-bytes-not-original"),
+      contentType: "image/jpeg",
+    });
+
+    const [mediaItem] = await adminDb.db
+      .insert(moderationItems)
+      .values({
+        contentType: "image_upload",
+        externalRefId: "media-tamper-01",
+        authorUserId: authorId,
+        visibilityScope: "public",
+        lifecycleState: "pending_automated_assessment",
+        currentRevisionNumber: 1,
+      })
+      .returning();
+
+    const [mediaObj] = await adminDb.db
+      .insert(mediaObjects)
+      .values({
+        ownerUserId: authorId,
+        moderationItemId: mediaItem!.id,
+        uploadState: "uploaded_quarantine",
+        visibilityScope: "public",
+        quarantineBucket: "quarantine",
+        approvedBucket: "approved",
+        quarantineObjectKey: tamperedKey,
+        declaredMime: "image/jpeg",
+        declaredSizeBytes: rawJpeg.length,
+        originalSha256: createHash("sha256").update(rawJpeg).digest("hex"),
+        uploadExpiresAt: new Date(Date.now() + 600_000),
+      })
+      .returning();
+
+    const [mediaRev] = await adminDb.db
+      .insert(moderationItemRevisions)
+      .values({
+        itemId: mediaItem!.id,
+        revisionNumber: 1,
+        contentSha256: createHash("sha256").update(rawJpeg).digest("hex"),
+        normalizedSummary: {},
+        mediaObjectId: mediaObj!.id,
+        language: "en",
+        authorAgeBand: "adult",
+        minorInvolved: false,
+        submittedByUserId: authorId,
+      })
+      .returning();
+
+    await adminDb.db.insert(moderationJobs).values({
+      itemId: mediaItem!.id,
+      revisionId: mediaRev!.id,
+      revisionNumber: 1,
+      jobType: "media_sanitize_and_assess",
+      dedupeKey: `tamper-job:${mediaItem!.id}:r1`,
+      status: "queued",
+      priority: "normal",
+      policyVersion: "synthetic-local-baseline-v1:links-v1",
+    });
+
+    // 2. P2-REV-02: Human reviewer already removed item BEFORE lagging worker job commits
+    const [humanItem] = await adminDb.db
+      .insert(moderationItems)
+      .values({
+        contentType: "post",
+        externalRefId: "post-human-finalized",
+        authorUserId: authorId,
+        visibilityScope: "public",
+        lifecycleState: "removed", // Human reviewer already finalized!
+        currentRevisionNumber: 1,
+      })
+      .returning();
+
+    const [humanRev] = await adminDb.db
+      .insert(moderationItemRevisions)
+      .values({
+        itemId: humanItem!.id,
+        revisionNumber: 1,
+        contentSha256: createHash("sha256").update("benign looking post").digest("hex"),
+        originalText: "benign looking post",
+        normalizedSummary: {},
+        language: "en",
+        authorAgeBand: "adult",
+        minorInvolved: false,
+        submittedByUserId: authorId,
+      })
+      .returning();
+
+    const [laggingJob] = await adminDb.db
+      .insert(moderationJobs)
+      .values({
+        itemId: humanItem!.id,
+        revisionId: humanRev!.id,
+        revisionNumber: 1,
+        jobType: "text_and_link_assess",
+        dedupeKey: `human-preceded:${humanItem!.id}:r1`,
+        status: "queued",
+        priority: "normal",
+        policyVersion: "synthetic-local-baseline-v1:links-v1",
+      })
+      .returning();
+
+    const batch = await processor.processBatch();
+    expect(batch.claimed).toBe(2);
+    expect(batch.completed).toBe(1);
+    expect(batch.staleSkipped).toBe(1);
+
+    // Tampered media MUST be quarantined with zero approved derivatives & audit log recorded
+    const [tamperedItemAfter] = await adminDb.db
+      .select()
+      .from(moderationItems)
+      .where(eq(moderationItems.id, mediaItem!.id));
+    expect(tamperedItemAfter?.lifecycleState).toBe("quarantined");
+    expect(tamperedItemAfter?.priority).toBe("critical");
+
+    const tamperedDerivs = await adminDb.db
+      .select()
+      .from(mediaDerivatives)
+      .where(eq(mediaDerivatives.mediaObjectId, mediaObj!.id));
+    expect(tamperedDerivs.length).toBe(0);
+
+    const integrityAudits = await adminDb.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.category, "media.integrity_mismatch"));
+    expect(integrityAudits.length).toBeGreaterThanOrEqual(1);
+
+    // Human-finalized item MUST remain 'removed' (never overwritten to 'approved'!)
+    const [humanItemAfter] = await adminDb.db
+      .select()
+      .from(moderationItems)
+      .where(eq(moderationItems.id, humanItem!.id));
+    expect(humanItemAfter?.lifecycleState).toBe("removed");
+
+    const [laggingJobAfter] = await adminDb.db
+      .select()
+      .from(moderationJobs)
+      .where(eq(moderationJobs.id, laggingJob!.id));
+    expect(laggingJobAfter?.status).toBe("cancelled");
+    expect(laggingJobAfter?.lastErrorCode).toBe("HUMAN_DECISION_PRECEDED");
+  });
 });

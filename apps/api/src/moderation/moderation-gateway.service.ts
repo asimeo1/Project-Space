@@ -156,6 +156,26 @@ export class ModerationGatewayService {
   }
 
   /**
+   * P2-REV-03: Staff-only HTTP diagnostic submission wrapper. Ordinary users must submit UGC
+   * strictly through domain services (Profiles, Media, Posts, Blogs, Messaging) which invoke
+   * `submitContentForModeration()` internally with server-owned `externalRefId` & visibility.
+   */
+  async submitStaffDiagnosticContent(
+    actorSession: ValidatedSessionContext,
+    input: Parameters<ModerationGatewayService["submitContentForModeration"]>[1],
+    ctx: RbacRequestContext,
+    now: Date = new Date(),
+  ) {
+    await this.rbacService.assertAuthorized(
+      actorSession,
+      { permission: "incidents.manage" },
+      ctx,
+      now,
+    );
+    return this.submitContentForModeration(actorSession, input, now);
+  }
+
+  /**
    * Central UGC submission & revision reassessment contract.
    *
    * - Editing previously approved content increments `currentRevisionNumber`, cancels
@@ -610,7 +630,7 @@ export class ModerationGatewayService {
 
     const updated = await withTransaction(this.dbHandle.db, async (tx) => {
       const lockedRes = await tx.execute(
-        sql`SELECT id, author_user_id, current_revision_number, lifecycle_state, priority, highest_severity, categories, specialist_csam_escalation, linked_case_id
+        sql`SELECT id, author_user_id, current_revision_number, lifecycle_state, priority, highest_severity, categories, specialist_csam_escalation, linked_case_id, assigned_reviewer_user_id
             FROM app.moderation_items
             WHERE id = ${itemId}::uuid
             FOR UPDATE`,
@@ -626,6 +646,7 @@ export class ModerationGatewayService {
             categories: string[];
             specialist_csam_escalation: boolean;
             linked_case_id: string | null;
+            assigned_reviewer_user_id: string | null;
           }
         | undefined;
 
@@ -710,7 +731,10 @@ export class ModerationGatewayService {
         .update(moderationItems)
         .set({
           lifecycleState: targetState,
-          assignedReviewerUserId: input.assignToSelf ? actorSession.userId : actorSession.userId,
+          assignedReviewerUserId:
+            input.assignToSelf === true
+              ? actorSession.userId
+              : (locked.assigned_reviewer_user_id ?? actorSession.userId),
           priority: input.action === "escalate" ? "critical" : locked.priority,
           highestSeverity: input.overrideSeverity ?? locked.highest_severity,
           requiresHumanReview: targetState === "pending_human_review",

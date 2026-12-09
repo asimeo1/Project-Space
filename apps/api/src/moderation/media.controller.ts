@@ -20,6 +20,7 @@ import {
   AuthRateLimitGuard,
   AuthSessionGuard,
   CsrfMode,
+  OptionalAuthSessionGuard,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { MediaQuarantineService } from "./media-quarantine.service.js";
@@ -44,7 +45,7 @@ const completeUploadSchema = z
 
 @Controller("media")
 @UseFilters(AuthHttpExceptionFilter)
-@UseGuards(AuthRateLimitGuard, AuthSessionGuard)
+@UseGuards(AuthRateLimitGuard)
 export class MediaController {
   constructor(
     @Inject(MEDIA_QUARANTINE_SERVICE) private readonly mediaService: MediaQuarantineService,
@@ -52,7 +53,7 @@ export class MediaController {
 
   @Post("uploads/initiate")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
   async initiateUpload(@Req() req: AuthRequest, @Body() body: unknown) {
     const parsed = initiateUploadSchema.parse(body);
@@ -61,7 +62,7 @@ export class MediaController {
 
   @Post("uploads/:mediaId/complete")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
   async completeUpload(
     @Req() req: AuthRequest,
@@ -75,6 +76,7 @@ export class MediaController {
   }
 
   @Get(":mediaId/access")
+  @UseGuards(OptionalAuthSessionGuard)
   async accessApprovedMedia(
     @Req() req: AuthRequest,
     @Param("mediaId") mediaId: string,

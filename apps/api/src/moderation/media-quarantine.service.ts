@@ -49,7 +49,17 @@ import { ModerationPolicyService } from "./moderation-policy.service.js";
  * - `sharp` strips ALL EXIF/GPS/XMP/IPTC metadata and rejects MIME spoofing, SVG, GIF,
  *   oversized uploads, and decompression bombs before anything can be promoted to `bucketApproved`.
  */
+export type MediaAccessPolicyEvaluator = (params: {
+  mediaId: string;
+  ownerUserId: string;
+  viewerUserId: string | null;
+  visibilityScope: MediaVisibilityScope;
+  now: Date;
+}) => Promise<{ allowed: boolean; reason?: string }>;
+
 export class MediaQuarantineService {
+  private accessPolicyEvaluator: MediaAccessPolicyEvaluator | null = null;
+
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly config: ServerConfig,
@@ -58,6 +68,10 @@ export class MediaQuarantineService {
     private readonly enforcementService: AccountEnforcementService,
     private readonly rbacService: RbacService,
   ) {}
+
+  setAccessPolicyEvaluator(evaluator: MediaAccessPolicyEvaluator): void {
+    this.accessPolicyEvaluator = evaluator;
+  }
 
   async initiateUpload(
     actorSession: ValidatedSessionContext,
@@ -253,6 +267,18 @@ export class MediaQuarantineService {
         message: "No object found in quarantine storage for this upload.",
       });
     }
+    if (
+      head.contentLength !== undefined &&
+      head.contentLength !== null &&
+      head.contentLength > this.config.moderation.maxUploadBytes
+    ) {
+      await this.markUploadRejected(media.id, media.moderationItemId, now);
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "MEDIA_TOO_LARGE",
+        message: `Uploaded object exceeds maximum allowed size of ${this.config.moderation.maxUploadBytes} bytes.`,
+      });
+    }
 
     // Read & validate immediately (rejects spoofed MIME, SVG, GIF, bombs, oversized files)
     let rawBuffer: Buffer;
@@ -293,6 +319,16 @@ export class MediaQuarantineService {
       throw err;
     }
 
+    // P2-REV-01: Copy verified bytes to an immutable server-only quarantine key unreachable by
+    // the client's presigned PUT URL, preventing TOCTOU post-completion overwrite.
+    const lockedQuarantineKey = `quarantine-locked/${media.id}/${sanitized.originalSha256.slice(0, 16)}.bin`;
+    await this.storage.putObject({
+      bucket: "quarantine",
+      objectKey: lockedQuarantineKey,
+      body: rawBuffer,
+      contentType: sanitized.detectedMime,
+    });
+
     const policy = await this.policyService.getActivePolicySnapshot("en");
 
     // Fetch minimal privacy-preserving age band ONLY (never DOB)
@@ -304,77 +340,108 @@ export class MediaQuarantineService {
     const authorAgeBand =
       ageRow?.ageBand === "minor_16_17" || ageRow?.ageBand === "adult" ? ageRow.ageBand : "unknown";
 
-    const result = await withTransaction(this.dbHandle.db, async (tx) => {
-      await tx
-        .update(mediaObjects)
-        .set({
-          uploadState: "uploaded_quarantine",
-          detectedMime: sanitized.detectedMime,
-          actualSizeBytes: sanitized.originalSizeBytes,
-          originalWidth: sanitized.originalWidth,
-          originalHeight: sanitized.originalHeight,
-          originalSha256: sanitized.originalSha256,
-          metadataStripped: true,
-          updatedAt: now,
-        })
-        .where(eq(mediaObjects.id, media.id));
+    let result;
+    try {
+      result = await withTransaction(this.dbHandle.db, async (tx) => {
+        // Row-lock media_objects to serialize concurrent completeUpload calls
+        const lockRes = await tx.execute(
+          sql`SELECT id, upload_state, quarantine_object_key
+              FROM app.media_objects
+              WHERE id = ${media.id}::uuid
+              FOR UPDATE`,
+        );
+        const lockedMedia = lockRes.rows[0] as
+          { id: string; upload_state: string; quarantine_object_key: string } | undefined;
+        if (!lockedMedia || lockedMedia.upload_state !== "initiated") {
+          throw new AuthApiError({
+            statusCode: HttpStatus.CONFLICT,
+            code: "MEDIA_UPLOAD_ALREADY_PROCESSED",
+            message: "This upload identifier has already been consumed or expired.",
+          });
+        }
 
-      await tx
-        .update(moderationItems)
-        .set({
-          lifecycleState: "pending_automated_assessment",
-          updatedAt: now,
-        })
-        .where(eq(moderationItems.id, media.moderationItemId!));
-
-      const contentSha256 = createHash("sha256").update(sanitized.originalSha256).digest("hex");
-
-      const [revision] = await tx
-        .insert(moderationItemRevisions)
-        .values({
-          itemId: media.moderationItemId!,
-          revisionNumber: 1,
-          contentSha256,
-          originalText:
-            this.config.public.appEnv === "local" ? (input?.syntheticHintText ?? null) : null,
-          normalizedSummary: {
+        await tx
+          .update(mediaObjects)
+          .set({
+            uploadState: "uploaded_quarantine",
+            quarantineObjectKey: lockedQuarantineKey,
             detectedMime: sanitized.detectedMime,
-            width: sanitized.originalWidth,
-            height: sanitized.originalHeight,
-            hadExifOrMetadata: sanitized.hadExifOrMetadata,
+            actualSizeBytes: sanitized.originalSizeBytes,
+            originalWidth: sanitized.originalWidth,
+            originalHeight: sanitized.originalHeight,
+            originalSha256: sanitized.originalSha256,
             metadataStripped: true,
-          },
-          mediaObjectId: media.id,
-          language: "en",
-          authorAgeBand,
-          minorInvolved: authorAgeBand === "minor_16_17",
-          submittedByUserId: actorSession.userId,
-          createdAt: now,
-        })
-        .returning();
+            updatedAt: now,
+          })
+          .where(eq(mediaObjects.id, media.id));
 
-      const dedupeKey = `media:${media.moderationItemId}:rev:1:${policy.policyVersion}`;
-      const [job] = await tx
-        .insert(moderationJobs)
-        .values({
-          itemId: media.moderationItemId!,
-          revisionId: revision!.id,
-          revisionNumber: 1,
-          jobType: "media_sanitize_and_assess",
-          dedupeKey,
-          status: "queued",
-          priority: "normal",
-          policyVersion: policy.policyVersion,
-          providerMode: this.config.moderation.providerMode,
-          nextAttemptAt: now,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoNothing({ target: moderationJobs.dedupeKey })
-        .returning();
+        await tx
+          .update(moderationItems)
+          .set({
+            lifecycleState: "pending_automated_assessment",
+            updatedAt: now,
+          })
+          .where(eq(moderationItems.id, media.moderationItemId!));
 
-      return { revision: revision!, job: job ?? null };
-    });
+        const contentSha256 = createHash("sha256").update(sanitized.originalSha256).digest("hex");
+
+        const [revision] = await tx
+          .insert(moderationItemRevisions)
+          .values({
+            itemId: media.moderationItemId!,
+            revisionNumber: 1,
+            contentSha256,
+            originalText:
+              this.config.public.appEnv === "local" ? (input?.syntheticHintText ?? null) : null,
+            normalizedSummary: {
+              detectedMime: sanitized.detectedMime,
+              width: sanitized.originalWidth,
+              height: sanitized.originalHeight,
+              hadExifOrMetadata: sanitized.hadExifOrMetadata,
+              metadataStripped: true,
+            },
+            mediaObjectId: media.id,
+            language: "en",
+            authorAgeBand,
+            minorInvolved: authorAgeBand === "minor_16_17",
+            submittedByUserId: actorSession.userId,
+            createdAt: now,
+          })
+          .returning();
+
+        const dedupeKey = `media:${media.moderationItemId}:rev:1:${policy.policyVersion}`;
+        const [job] = await tx
+          .insert(moderationJobs)
+          .values({
+            itemId: media.moderationItemId!,
+            revisionId: revision!.id,
+            revisionNumber: 1,
+            jobType: "media_sanitize_and_assess",
+            dedupeKey,
+            status: "queued",
+            priority: "normal",
+            policyVersion: policy.policyVersion,
+            providerMode: this.config.moderation.providerMode,
+            nextAttemptAt: now,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoNothing({ target: moderationJobs.dedupeKey })
+          .returning();
+
+        return { revision: revision!, job: job ?? null };
+      });
+    } catch (err) {
+      await this.storage
+        .deleteObject({ bucket: "quarantine", objectKey: lockedQuarantineKey })
+        .catch(() => {});
+      throw err;
+    }
+
+    // Best-effort delete of the client-writable staging presigned object key
+    await this.storage
+      .deleteObject({ bucket: "quarantine", objectKey: media.quarantineObjectKey })
+      .catch(() => {});
 
     return {
       mediaId: media.id,
@@ -435,6 +502,40 @@ export class MediaQuarantineService {
         objectKey: media.quarantineObjectKey,
         maxBytes: this.config.moderation.maxUploadBytes,
       });
+      // P2-REV-01: Re-verify SHA-256 integrity before promoting derivatives
+      if (media.originalSha256) {
+        const actualSha = createHash("sha256").update(rawBuffer).digest("hex");
+        if (actualSha !== media.originalSha256) {
+          await withTransaction(this.dbHandle.db, async (tx) => {
+            await tx
+              .update(mediaObjects)
+              .set({ uploadState: "quarantined", updatedAt: now })
+              .where(eq(mediaObjects.id, media.id));
+            if (media.moderationItemId) {
+              await tx
+                .update(moderationItems)
+                .set({ lifecycleState: "quarantined", priority: "critical", updatedAt: now })
+                .where(eq(moderationItems.id, media.moderationItemId));
+            }
+            await recordAuditLog(tx, {
+              category: "media.integrity_mismatch",
+              targetUserId: media.ownerUserId,
+              outcome: "denied",
+              sourceContext: "media_quarantine_service",
+              meta: {
+                mediaId: media.id,
+                expectedSha256: media.originalSha256,
+                actualSha256: actualSha,
+              },
+            });
+          });
+          throw new AuthApiError({
+            statusCode: HttpStatus.CONFLICT,
+            code: "MEDIA_INTEGRITY_MISMATCH",
+            message: "Quarantined media object hash mismatch detected; promotion aborted.",
+          });
+        }
+      }
       sanitized = await inspectAndSanitizeImage({
         buffer: rawBuffer,
         declaredMime: media.declaredMime,
@@ -593,6 +694,24 @@ export class MediaQuarantineService {
         code: "MEDIA_NOT_ACCESSIBLE",
         message: "Media is not accessible under current moderation and visibility controls.",
       });
+    }
+
+    // P2-REV-04: Invoke domain visibility evaluator (blocks, friends-only graph, minor visibility)
+    if (this.accessPolicyEvaluator) {
+      const domainDecision = await this.accessPolicyEvaluator({
+        mediaId: media.id,
+        ownerUserId: media.ownerUserId,
+        viewerUserId: viewerSession?.userId ?? null,
+        visibilityScope: media.visibilityScope as MediaVisibilityScope,
+        now,
+      });
+      if (!domainDecision.allowed) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "MEDIA_NOT_ACCESSIBLE",
+          message: "Media is not accessible under current moderation and visibility controls.",
+        });
+      }
     }
 
     const [deriv] = await this.dbHandle.db

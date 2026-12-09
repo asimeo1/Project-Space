@@ -317,6 +317,60 @@ export class AuthSessionGuard implements CanActivate {
 }
 
 /**
+ * Optional session guard for public-read endpoints (e.g. approved public media derivatives,
+ * public user profiles, browse/search). Rejects smuggled cookies fail-closed; if a valid
+ * standard session cookie is present, attaches `req.authSession`, otherwise proceeds anonymously.
+ */
+@Injectable()
+export class OptionalAuthSessionGuard implements CanActivate {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: ServerConfig,
+    @Inject(AUTH_COOKIE_SERVICE) private readonly cookieService: CookieService,
+    @Inject(AUTH_SESSION_SERVICE) private readonly sessionService: SessionService,
+    @Inject(AUTH_DB_HANDLE) private readonly dbHandle: DbHandle,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<AuthRequest>();
+    const cookieHeader = req.headers.cookie;
+
+    if (this.cookieService.hasSuspiciousSessionCookies(cookieHeader)) {
+      const net = extractRequestNetworkContext(req, this.config);
+      await recordAuthSecurityEvent(this.dbHandle.db, {
+        category: "auth.activity.suspicious",
+        outcome: "denied",
+        requestId: req.requestId ?? null,
+        ip: net.ip,
+        countryApprox: net.countryApprox,
+        meta: {
+          signal: "cookie_smuggling_detected",
+          severity: "medium",
+        },
+      }).catch(() => {});
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Invalid or duplicated session cookies.",
+      });
+    }
+
+    const rawToken = this.cookieService.extractSessionCookie(cookieHeader);
+    if (!rawToken) {
+      req.authSession = undefined;
+      return true;
+    }
+
+    const validated = await this.sessionService.validateSession(rawToken);
+    if (validated && validated.sessionScope === "standard") {
+      req.authSession = validated;
+    } else {
+      req.authSession = undefined;
+    }
+    return true;
+  }
+}
+
+/**
  * Guard enforcing origin/Fetch-Metadata and session-bound CSRF token verification.
  */
 @Injectable()

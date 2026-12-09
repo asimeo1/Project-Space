@@ -127,12 +127,18 @@ const dryRunSchema = z
   })
   .strict();
 
-const reasonBodySchema = z.object({ reason: z.string().trim().min(5).max(500) }).strict();
+const reasonBodySchema = z
+  .object({
+    reason: z.string().trim().min(5).max(500),
+    allowCriticalRuleRemoval: z.boolean().optional(),
+  })
+  .strict();
 
 const rollbackSchema = z
   .object({
     rollbackToDictionaryId: z.string().uuid(),
     reason: z.string().trim().min(5).max(500),
+    allowCriticalRuleRemoval: z.boolean().optional(),
   })
   .strict();
 
@@ -187,23 +193,32 @@ const legalHoldSchema = z
 
 @Controller("moderation")
 @UseFilters(AuthHttpExceptionFilter)
-@UseGuards(AuthRateLimitGuard)
+@UseGuards(AuthRateLimitGuard, AuthSessionGuard, RbacPermissionGuard)
+@RequireStaffSession()
 export class ModerationGatewayController {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: ServerConfig,
     @Inject(MODERATION_GATEWAY_SERVICE) private readonly gateway: ModerationGatewayService,
   ) {}
 
   /**
-   * Centralised UGC Moderation Submission Gateway endpoint.
-   * Requires authenticated non-restricted session + CSRF protection.
+   * P2-REV-03: Direct HTTP submission to the raw universal moderation gateway is restricted to
+   * authorised staff diagnostics (`incidents.manage`). Ordinary users MUST NOT bypass domain
+   * ownership, canonical `externalRefId`, visibility, or capability checks — all UGC features
+   * (Profiles, Media, Posts, Blogs, Messaging) invoke `ModerationGatewayService` server-side.
    */
   @Post("submit")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
   async submitContent(@Req() req: RbacRequest, @Body() body: unknown) {
+    const net = extractRequestNetworkContext(req, this.config);
     const parsed = submitContentSchema.parse(body);
-    return this.gateway.submitContentForModeration(req.authSession!, parsed);
+    return this.gateway.submitStaffDiagnosticContent(req.authSession!, parsed, {
+      ip: net.ip,
+      countryApprox: net.countryApprox,
+      requestId: req.requestId ?? "unknown",
+    });
   }
 }
 
@@ -379,7 +394,14 @@ export class ModerationAdminController {
   ) {
     const id = uuidParamSchema.parse(dictionaryId);
     const parsed = reasonBodySchema.parse(body);
-    return this.policy.activateDictionary(req.authSession!, id, parsed.reason, this.ctx(req));
+    return this.policy.activateDictionary(
+      req.authSession!,
+      id,
+      parsed.reason,
+      this.ctx(req),
+      new Date(),
+      { allowCriticalRuleRemoval: Boolean(parsed.allowCriticalRuleRemoval) },
+    );
   }
 
   @Post("dictionaries/:dictionaryId/rollback")
@@ -399,6 +421,8 @@ export class ModerationAdminController {
       parsed.rollbackToDictionaryId,
       parsed.reason,
       this.ctx(req),
+      new Date(),
+      { allowCriticalRuleRemoval: Boolean(parsed.allowCriticalRuleRemoval) },
     );
   }
 

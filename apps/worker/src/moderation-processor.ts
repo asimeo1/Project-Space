@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ServerConfig } from "@retro-social/config";
 import type { DbHandle } from "@retro-social/db/client";
 import {
@@ -385,10 +385,12 @@ export class ModerationJobProcessor {
     if (rev.media_object_id) {
       const mediaRes = await this.dbHandle.pool.query<{
         id: string;
+        owner_user_id: string;
         quarantine_object_key: string;
         declared_mime: string;
+        original_sha256: string | null;
       }>(
-        `SELECT id, quarantine_object_key, declared_mime
+        `SELECT id, owner_user_id, quarantine_object_key, declared_mime, original_sha256
          FROM app.media_objects
          WHERE id = $1::uuid`,
         [rev.media_object_id],
@@ -402,6 +404,91 @@ export class ModerationJobProcessor {
         objectKey: mediaRow.quarantine_object_key,
         maxBytes: this.config.moderation.maxUploadBytes,
       });
+
+      // P2-REV-01: Verify SHA-256 matches the immutable hash recorded at completeUpload().
+      // Blocks TOCTOU replacement of quarantined objects after upload completion.
+      if (mediaRow.original_sha256) {
+        const actualSha = createHash("sha256").update(rawBuf).digest("hex");
+        if (actualSha !== mediaRow.original_sha256) {
+          const mismatchClient = await this.dbHandle.pool.connect();
+          try {
+            await mismatchClient.query("BEGIN");
+            await mismatchClient.query(
+              `UPDATE app.media_objects
+               SET upload_state = 'quarantined', updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [mediaRow.id, now.toISOString()],
+            );
+            await mismatchClient.query(
+              `UPDATE app.moderation_items
+               SET lifecycle_state = 'quarantined', priority = 'critical',
+                   highest_severity = 'critical', requires_human_review = true,
+                   updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [item.id, now.toISOString()],
+            );
+            await mismatchClient.query(
+              `INSERT INTO app.moderation_decisions (
+                 item_id, revision_id, revision_number, dedupe_key, decision_source,
+                 previous_state, resulting_state, verdict, severity, priority,
+                 categories, confidence_pct, reason_codes, dictionary_version, policy_version,
+                 provider_summary, is_infrastructure_failure, is_simulated, created_at
+               ) VALUES (
+                 $1::uuid, $2::uuid, $3, $4, 'system_fail_closed',
+                 $5, 'quarantined', 'quarantine', 'critical', 'critical',
+                 '["other_policy"]'::jsonb, 100, '["media_integrity_mismatch"]'::jsonb,
+                 $6, $7, $8::jsonb, false, false, $9::timestamptz
+               ) ON CONFLICT (dedupe_key) DO NOTHING`,
+              [
+                item.id,
+                rev.id,
+                job.revision_number,
+                `worker-integrity-mismatch:${item.id}:rev:${job.revision_number}`,
+                item.lifecycle_state,
+                policy.dictionaryVersion,
+                policy.policyVersion,
+                JSON.stringify({
+                  expectedSha256: mediaRow.original_sha256,
+                  actualSha256: actualSha,
+                }),
+                now.toISOString(),
+              ],
+            );
+            await mismatchClient.query(
+              `INSERT INTO app.audit_logs (
+                 category, target_user_id, outcome, source_context, meta
+               ) VALUES (
+                 'media.integrity_mismatch', $1::uuid, 'denied', 'worker_moderation_processor', $2::jsonb
+               )`,
+              [
+                mediaRow.owner_user_id,
+                JSON.stringify({
+                  mediaId: mediaRow.id,
+                  itemId: item.id,
+                  expectedSha256: mediaRow.original_sha256,
+                  actualSha256: actualSha,
+                }),
+              ],
+            );
+            await mismatchClient.query(
+              `UPDATE app.moderation_jobs
+               SET status = 'completed', leased_by = NULL, lease_expires_at = NULL,
+                   last_error_code = 'MEDIA_INTEGRITY_MISMATCH',
+                   completed_at = $2::timestamptz, updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [job.id, now.toISOString()],
+            );
+            await mismatchClient.query("COMMIT");
+          } catch (err) {
+            await mismatchClient.query("ROLLBACK").catch(() => {});
+            throw err;
+          } finally {
+            mismatchClient.release();
+          }
+          return "completed";
+        }
+      }
+
       sanitizedResult = await inspectAndSanitizeImage({
         buffer: rawBuf,
         declaredMime: mediaRow.declared_mime,
@@ -501,10 +588,38 @@ export class ModerationJobProcessor {
       ];
     }
 
-    // Atomically lock item, re-verify revision hasn't advanced, record idempotent decision + state + derivatives
+    // Atomically verify lease ownership, revision currency, and human-decision precedence before committing
     const commitClient = await this.dbHandle.pool.connect();
     try {
       await commitClient.query("BEGIN");
+
+      // P2-REV-02: Re-verify this worker still holds the exact active lease attempt before mutating state
+      const jobLockRes = await commitClient.query<{
+        status: string;
+        leased_by: string | null;
+        attempt_count: number;
+      }>(
+        `SELECT status, leased_by, attempt_count
+         FROM app.moderation_jobs
+         WHERE id = $1::uuid
+         FOR UPDATE`,
+        [job.id],
+      );
+      const lockedJob = jobLockRes.rows[0];
+      if (
+        !lockedJob ||
+        lockedJob.status !== "processing" ||
+        lockedJob.leased_by !== this.workerId ||
+        lockedJob.attempt_count !== job.attempt_count
+      ) {
+        await commitClient.query("ROLLBACK");
+        if (publishedDerivatives) {
+          for (const d of publishedDerivatives) {
+            await this.storage.deleteObject({ bucket: "approved", objectKey: d.key });
+          }
+        }
+        return "stale_skipped";
+      }
 
       const lockRes = await commitClient.query<{
         current_revision_number: number;
@@ -518,16 +633,26 @@ export class ModerationJobProcessor {
         [item.id],
       );
       const locked = lockRes.rows[0];
-      if (!locked || locked.current_revision_number !== job.revision_number) {
+      const revisionIsStale = !locked || locked.current_revision_number !== job.revision_number;
+      const humanDecisionAlreadyFinalized =
+        locked !== undefined &&
+        locked.lifecycle_state !== "received" &&
+        locked.lifecycle_state !== "pending_automated_assessment";
+
+      if (revisionIsStale || humanDecisionAlreadyFinalized) {
         await commitClient.query(
           `UPDATE app.moderation_jobs
            SET status = 'cancelled', leased_by = NULL, lease_expires_at = NULL,
-               last_error_code = 'STALE_REVISION_SKIPPED', updated_at = $2::timestamptz
+               last_error_code = $2, updated_at = $3::timestamptz
            WHERE id = $1::uuid`,
-          [job.id, now.toISOString()],
+          [
+            job.id,
+            revisionIsStale ? "STALE_REVISION_SKIPPED" : "HUMAN_DECISION_PRECEDED",
+            now.toISOString(),
+          ],
         );
         await commitClient.query("COMMIT");
-        // Clean up any speculatively uploaded approved derivatives if revision became stale!
+        // Clean up any speculatively uploaded approved derivatives if revision became stale or human-finalized!
         if (publishedDerivatives) {
           for (const d of publishedDerivatives) {
             await this.storage.deleteObject({ bucket: "approved", objectKey: d.key });
