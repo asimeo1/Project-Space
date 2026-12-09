@@ -802,6 +802,16 @@ export class ModerationJobProcessor {
         }
       }
 
+      // Phase 3: Atomically promote approved profile revisions & pending avatar/banner media
+      // (while leaving previously approved profile content intact if rejected/quarantined/held).
+      await this.applyPhase3ProfilePromotion(
+        commitClient,
+        item.id,
+        rev.media_object_id,
+        outcome.targetState,
+        now,
+      );
+
       await commitClient.query(
         `UPDATE app.moderation_jobs
          SET status = 'completed',
@@ -820,6 +830,269 @@ export class ModerationJobProcessor {
       throw err;
     } finally {
       commitClient.release();
+    }
+  }
+
+  /**
+   * Least-privilege Phase 3 worker promotion inside the job commit transaction:
+   * - On `approved`: promotes linked `profile_revisions` snapshot to `app.profiles`,
+   *   `app.profile_sections`, `app.profile_social_handles`, and `app.users.display_name`;
+   *   promotes `pending_avatar_media_id` -> `avatar_media_id` / `pending_banner_media_id` -> `banner_media_id`;
+   *   recomputes `profile_completed_at`.
+   * - On `rejected`/`quarantined`/`removed`: marks revision status or clears `pending_*_media_id`
+   *   WITHOUT overwriting previously approved public profile fields!
+   */
+  private async applyPhase3ProfilePromotion(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    mediaObjectId: string | null,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+
+    // 1. Check linked profile revision
+    const revRes = await client.query<{
+      id: string;
+      user_id: string;
+      revision_number: number;
+      payload_snapshot: {
+        displayName?: string;
+        headline?: string;
+        mood?: string;
+        personalQuote?: string;
+        aboutMe?: string;
+        whoIdLikeToMeet?: string;
+        sections?: Array<{
+          sectionKey: string;
+          title?: string;
+          bodyText: string;
+          displayOrder?: number;
+        }>;
+        socialHandles?: Array<{
+          platform: string;
+          handleValue: string;
+          canonicalUrl: string | null;
+        }>;
+      };
+    }>(
+      `SELECT id, user_id, revision_number, payload_snapshot
+       FROM app.profile_revisions
+       WHERE moderation_item_id = $1::uuid
+       ORDER BY revision_number DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [moderationItemId],
+    );
+    const rev = revRes.rows[0];
+
+    if (rev) {
+      if (targetState === "approved") {
+        const snap = rev.payload_snapshot ?? {};
+        if (snap.displayName && snap.displayName.trim().length > 0) {
+          await client.query(
+            `UPDATE app.users
+             SET display_name = $2, updated_at = $3::timestamptz
+             WHERE id = $1::uuid`,
+            [rev.user_id, snap.displayName.trim(), nowIso],
+          );
+        }
+
+        await client.query(`DELETE FROM app.profile_sections WHERE user_id = $1::uuid`, [
+          rev.user_id,
+        ]);
+        const sections = snap.sections ?? [];
+        for (let i = 0; i < sections.length; i += 1) {
+          const sec = sections[i]!;
+          await client.query(
+            `INSERT INTO app.profile_sections (
+               user_id, section_key, section_kind, title, body_text, display_order,
+               is_protected, moderation_item_id, created_at, updated_at
+             ) VALUES (
+               $1::uuid, $2, 'standard', $3, $4, $5, false, $6::uuid, $7::timestamptz, $7::timestamptz
+             )`,
+            [
+              rev.user_id,
+              sec.sectionKey,
+              sec.title || sec.sectionKey,
+              sec.bodyText,
+              sec.displayOrder ?? i,
+              moderationItemId,
+              nowIso,
+            ],
+          );
+        }
+
+        await client.query(`DELETE FROM app.profile_social_handles WHERE user_id = $1::uuid`, [
+          rev.user_id,
+        ]);
+        for (const h of snap.socialHandles ?? []) {
+          await client.query(
+            `INSERT INTO app.profile_social_handles (
+               user_id, platform, handle_value, canonical_url, created_at, updated_at
+             ) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $5::timestamptz)`,
+            [rev.user_id, h.platform, h.handleValue, h.canonicalUrl, nowIso],
+          );
+        }
+
+        const profRes = await client.query<{
+          avatar_media_id: string | null;
+          profile_completed_at: string | null;
+        }>(
+          `SELECT avatar_media_id, profile_completed_at
+           FROM app.profiles
+           WHERE user_id = $1::uuid
+           FOR UPDATE`,
+          [rev.user_id],
+        );
+        const curProf = profRes.rows[0];
+        const aboutMe = snap.aboutMe ?? "";
+        const completed =
+          Boolean(curProf?.avatar_media_id) && aboutMe.trim().length >= 10 && sections.length >= 1;
+
+        await client.query(
+          `UPDATE app.profiles
+           SET headline = $2,
+               mood = $3,
+               personal_quote = $4,
+               about_me = $5,
+               who_id_like_to_meet = $6,
+               published_revision_number = $7,
+               latest_revision_number = GREATEST(latest_revision_number, $7),
+               profile_completed_at = CASE WHEN $8 THEN COALESCE(profile_completed_at, $9::timestamptz) ELSE NULL END,
+               updated_at = $9::timestamptz
+           WHERE user_id = $1::uuid`,
+          [
+            rev.user_id,
+            snap.headline ?? "",
+            snap.mood ?? "",
+            snap.personalQuote ?? "",
+            aboutMe,
+            snap.whoIdLikeToMeet ?? "",
+            rev.revision_number,
+            completed,
+            nowIso,
+          ],
+        );
+
+        await client.query(
+          `UPDATE app.profile_revisions
+           SET status = 'approved_published', published_at = $2::timestamptz, updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.profile_revisions
+           SET status = 'superseded', updated_at = $3::timestamptz
+           WHERE user_id = $1::uuid AND id <> $2::uuid AND status = 'pending_moderation'`,
+          [rev.user_id, rev.id, nowIso],
+        );
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        const nextStatus = targetState === "quarantined" ? "quarantined" : "rejected";
+        await client.query(
+          `UPDATE app.profile_revisions
+           SET status = $2, updated_at = $3::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nextStatus, nowIso],
+        );
+      }
+    }
+
+    // 2. Check pending avatar / banner media promotion
+    if (mediaObjectId) {
+      const profRows = await client.query<{
+        user_id: string;
+        avatar_media_id: string | null;
+        pending_avatar_media_id: string | null;
+        banner_media_id: string | null;
+        pending_banner_media_id: string | null;
+        about_me: string;
+        profile_completed_at: string | null;
+      }>(
+        `SELECT user_id, avatar_media_id, pending_avatar_media_id, banner_media_id,
+                pending_banner_media_id, about_me, profile_completed_at
+         FROM app.profiles
+         WHERE pending_avatar_media_id = $1::uuid
+            OR pending_banner_media_id = $1::uuid
+            OR avatar_media_id = $1::uuid
+            OR banner_media_id = $1::uuid
+         FOR UPDATE`,
+        [mediaObjectId],
+      );
+
+      for (const row of profRows.rows) {
+        if (targetState === "approved") {
+          const nextAvatar =
+            row.pending_avatar_media_id === mediaObjectId ? mediaObjectId : row.avatar_media_id;
+          const nextPendingAvatar =
+            row.pending_avatar_media_id === mediaObjectId ? null : row.pending_avatar_media_id;
+          const nextBanner =
+            row.pending_banner_media_id === mediaObjectId ? mediaObjectId : row.banner_media_id;
+          const nextPendingBanner =
+            row.pending_banner_media_id === mediaObjectId ? null : row.pending_banner_media_id;
+
+          const secRes = await client.query<{ cnt: number }>(
+            `SELECT count(*)::int AS cnt FROM app.profile_sections WHERE user_id = $1::uuid`,
+            [row.user_id],
+          );
+          const completed =
+            Boolean(nextAvatar) &&
+            row.about_me.trim().length >= 10 &&
+            Number(secRes.rows[0]?.cnt ?? 0) >= 1;
+
+          await client.query(
+            `UPDATE app.profiles
+             SET avatar_media_id = $2::uuid,
+                 pending_avatar_media_id = $3::uuid,
+                 banner_media_id = $4::uuid,
+                 pending_banner_media_id = $5::uuid,
+                 profile_completed_at = CASE WHEN $6 THEN COALESCE(profile_completed_at, $7::timestamptz) ELSE NULL END,
+                 updated_at = $7::timestamptz
+             WHERE user_id = $1::uuid`,
+            [
+              row.user_id,
+              nextAvatar,
+              nextPendingAvatar,
+              nextBanner,
+              nextPendingBanner,
+              completed,
+              nowIso,
+            ],
+          );
+        } else if (
+          targetState === "rejected" ||
+          targetState === "quarantined" ||
+          targetState === "removed"
+        ) {
+          const nextAvatar = row.avatar_media_id === mediaObjectId ? null : row.avatar_media_id;
+          const nextPendingAvatar =
+            row.pending_avatar_media_id === mediaObjectId ? null : row.pending_avatar_media_id;
+          const nextBanner = row.banner_media_id === mediaObjectId ? null : row.banner_media_id;
+          const nextPendingBanner =
+            row.pending_banner_media_id === mediaObjectId ? null : row.pending_banner_media_id;
+
+          await client.query(
+            `UPDATE app.profiles
+             SET avatar_media_id = $2::uuid,
+                 pending_avatar_media_id = $3::uuid,
+                 banner_media_id = $4::uuid,
+                 pending_banner_media_id = $5::uuid,
+                 profile_completed_at = CASE WHEN $2::uuid IS NULL THEN NULL ELSE profile_completed_at END,
+                 updated_at = $6::timestamptz
+             WHERE user_id = $1::uuid`,
+            [row.user_id, nextAvatar, nextPendingAvatar, nextBanner, nextPendingBanner, nowIso],
+          );
+        }
+      }
     }
   }
 }

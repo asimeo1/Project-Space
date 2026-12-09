@@ -8,14 +8,14 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Spec area | Modules | Phase | Status | Doc |
 |---|---|---|---|---|
 | Product objective / principles | Branding, all | 0–13 | P | MASTER, PRD |
-| Visual identity / design system | design-tokens, web | 0,3 | P | DESIGN_SYSTEM |
-| Global navigation | web | 3 | P | DESIGN_SYSTEM |
-| Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | P | PRD |
+| Visual identity / design system | design-tokens, web | 0,3 | I (Phase 3 classic ~2005 retro chrome, metallic gold/silver/bronze podium tokens & 20 original inline SVG `RetroIcon` icons implemented; final product brand/logo pending `BRAND-*`) | DESIGN_SYSTEM |
+| Global navigation | web | 3 | D (Phase 3 14-item classic horizontal nav + responsive mobile drawer + quick search verified in Chromium E2E; Phase 4 sandbox CSS isolation pending) | DESIGN_SYSTEM |
+| Landing page + showcases | web, Leaderboards, Subscriptions | 3,10 | I (Phase 3 exact 6-section order, Top Pro Supporters 5-slot `phase10Pending: true` with zero fake members + `View More` -> `/leaderboards/supporters`, and New Members 3-slot with NO `View More` button verified in Chromium E2E; live Pro Supporters ranking in Phase 10) | PRD |
 | Auth & accounts | Identity, Accounts, Security, worker, web | 1 | D (Phase 1C–1G verified incl. Playwright E2E; hosted Supabase untouched; `PUBLIC_REGISTRATION_ENABLED=false`) | AUTHENTICATION_SPECIFICATION, DEVELOPMENT_PROGRESS |
 | Password / session security | Identity, Security | 1 | D (Phase 1C–1G verified incl. restricted appeals isolation & browser E2E) | AUTHENTICATION_SPECIFICATION, AUTHENTICATION_THREAT_MODEL |
-| Database foundation | packages/db | 1B–2 | D (10 migrations `0000`–`0009`, 44 `app` tables, 0 `public` tables, append-only `moderation_decisions`, PG 16/17 + hosted `0000`–`0003` upgrade path verified; hosted Supabase remains at `v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
-| User profiles + contact panel | Profiles, Friends | 3 | P | PRD |
-| Friends / blocks / favorites | Friends | 3 | P | API |
+| Database foundation | packages/db | 1B–3 | D (11 migrations `0000`–`0010`, 53 `app` tables, 0 `public` tables, append-only `moderation_decisions`, least-privilege worker promotion grants, PG 16/17 + hosted `0000`–`0003` upgrade path verified; hosted Supabase remains at `v0.1.0-foundation`) | DATABASE_SCHEMA, DATABASE_OPERATIONS |
+| User profiles + contact panel | Profiles, Friends | 3 | D (Phase 3 `/u/[username]`, `/profile/edit`, moderated `profile_revisions`, S3 quarantine avatar/banner promotion, plain-text HTML rejection, social handles, protected 8-action `ContactPanel` with honest Phase 8 disabled notices verified in PG/API/worker/E2E) | PRD, API_SPECIFICATION |
+| Friends / blocks / favorites | Friends | 3 | D (Phase 3 advisory-locked friend requests, symmetric friendships, Top Friends 1..8, favorites, atomic bidirectional block severance & adult→minor guard verified in PG/API/E2E) | API_SPECIFICATION |
 | Profile Studio | ProfileEditor, ProfileRendering | 4 | P | PROFILE_CUSTOMISATION |
 | HTML/CSS security + sandbox | ProfileRendering, Moderation | 2,4 | P | SECURITY, PROFILE |
 | Creative asset library | Assets | 5 | P | PRD |
@@ -35,9 +35,9 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Quarantine / removal | Moderation, Media | 2 | D (Phase 2 dual-bucket S3 quarantine isolation, sharp EXIF strip/re-encode, derivative revocation, no-thumbnail admin queue & legal-hold-preserving S3/DB retention purge verified locally/CI; feed/search/realtime propagation wires in Phases 6–8) | MODERATION_POLICY, MODERATION_THREAT_MODEL |
 | Central punishments | Enforcement | 1E,2 | I (Phase 1E/1G multi-punishment ledger, precedence, expiration & reversal verified incl. browser E2E; final durations pending `PUNISH-DURATIONS`) | PUNISHMENT_MATRIX, DEVELOPMENT_PROGRESS |
 | IP / device / ban evasion | Security | 1E,2 | I (Phase 1E/1G privacy-conscious `account_abuse_signals` + bounded legal-hold retention purge verified; no shared-IP auto-banning or fingerprinting) | SECURITY, AUTHENTICATION_THREAT_MODEL |
-| Reporting | Reports | 1E,2 | I (Phase 1E/1G moderation cases, reports & bounded legal-hold evidence foundation verified; future UGC surfaces integrate in Phase 2+) | MODERATION, DATABASE_SCHEMA |
+| Reporting | Reports | 1E,2,3 | I (Phase 1E/2 moderation cases + Phase 3 confidential `POST /v1/reports` user/profile reporting verified in API & Chromium E2E; future content/layout report surfaces integrate in Phases 5–8) | MODERATION, DATABASE_SCHEMA, API_SPECIFICATION |
 | Appeals | Appeals | 1E,2 | I (Phase 1E/1G isolated `restricted_appeals` sessions, independent review & targeted reversal verified incl. browser E2E; content restoration deferred to Phase 3–10) | MODERATION, API_SPECIFICATION |
-| Child safety | Accounts, Messaging, Profiles | 1,3,8 | B (Phase 1E/1G age-eligibility staff-assignment guard & case-scoped evidence boundary verified; adult↔minor policy & assurance vendor pending owner approval) | CHILD_SAFETY |
+| Child safety | Accounts, Messaging, Profiles | 1,3,8 | I (Phase 1 age gate/staff guard + Phase 3 server-enforced minor visibility caps, browse/search/showcase exclusion & adult→minor friend-request guard verified; adult↔minor messaging policy & assurance vendor pending owner approval) | CHILD_SAFETY, DECISION_REGISTER |
 | XP / levels / ranks | Progression | 9 | B | DECISION_REGISTER |
 | Achievements | Achievements | 9 | B | DECISION_REGISTER |
 | Leaderboards | Leaderboards | 9–10 | P | PRD |
@@ -59,7 +59,7 @@ Map master-spec themes → modules → phases. Update status as work lands. `P` 
 | Phase 0 docs + scaffold | docs, .cursor/rules, monorepo | 0 | D | DEVELOPMENT_PROGRESS |
 | Realtime systems | Messaging, Notifications | 8 | P | ARCHITECTURE |
 | Performance / scale | all | 12 | P | ARCHITECTURE |
-| Accessibility | web, ProfileRendering | 3–4 | P | DESIGN_SYSTEM |
+| Accessibility | web, ProfileRendering | 3–4 | I (Phase 3 landmarks, skip links, focus rings, keyboard modal/drawer & reduced-motion verified in Chromium E2E; Phase 4 sandbox default-layout toggle pending) | DESIGN_SYSTEM |
 | Testing requirements | CI | 1–13 | P | TESTING_STRATEGY |
 | Observability / ops | Infrastructure | 1,12 | P | ARCHITECTURE |
 | Launch requirements | all | 13 | P | ROADMAP |

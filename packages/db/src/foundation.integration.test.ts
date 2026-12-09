@@ -109,7 +109,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(44);
+    expect(tables.rows[0]?.n).toBe(53);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
@@ -1045,5 +1045,75 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
 
     const reserved = await handle.db.select().from(reservedUsernames);
     expect(reserved.length).toBeGreaterThan(0);
+  });
+
+  it("enforces Phase 3 profile, social handle, friend-request reverse-pair uniqueness, canonical friendship ordering, and self-block prevention constraints (0010)", async () => {
+    const [uA] = await handle.db
+      .insert(users)
+      .values({
+        username: "p3_db_alpha",
+        usernameNormalized: "p3_db_alpha",
+        displayName: "Alpha",
+        accountStatus: "active",
+      })
+      .returning();
+    const [uB] = await handle.db
+      .insert(users)
+      .values({
+        username: "p3_db_beta",
+        usernameNormalized: "p3_db_beta",
+        displayName: "Beta",
+        accountStatus: "active",
+      })
+      .returning();
+
+    // 1. Self friend request rejected
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.friend_requests (requester_user_id, recipient_user_id) VALUES ($1, $1)`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/friend_requests_no_self_chk/);
+
+    // 2. Simultaneous reverse pending friend requests prevented by partial unique pair index!
+    await handle.pool.query(
+      `INSERT INTO app.friend_requests (requester_user_id, recipient_user_id, status) VALUES ($1, $2, 'pending')`,
+      [uA!.id, uB!.id],
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.friend_requests (requester_user_id, recipient_user_id, status) VALUES ($1, $2, 'pending')`,
+        [uB!.id, uA!.id],
+      ),
+    ).rejects.toThrow(/friend_requests_active_pair_uidx/);
+
+    // 3. Canonical ordered friendship pair enforced (`user_low_id < user_high_id`)
+    const [low, high] = uA!.id < uB!.id ? [uA!.id, uB!.id] : [uB!.id, uA!.id];
+    await expect(
+      handle.pool.query(`INSERT INTO app.friendships (user_low_id, user_high_id) VALUES ($1, $2)`, [
+        high,
+        low,
+      ]),
+    ).rejects.toThrow(/friendships_ordered_pair_chk/);
+    await handle.pool.query(
+      `INSERT INTO app.friendships (user_low_id, user_high_id) VALUES ($1, $2)`,
+      [low, high],
+    );
+
+    // 4. Self block rejected & Discord URL rejected on profile_social_handles
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.user_blocks (blocker_user_id, blocked_user_id) VALUES ($1, $1)`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/user_blocks_no_self_chk/);
+
+    await handle.pool.query(`INSERT INTO app.profiles (user_id) VALUES ($1)`, [uA!.id]);
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.profile_social_handles (user_id, platform, handle_value, canonical_url) VALUES ($1, 'discord', 'alpha', 'https://discord.gg/abc')`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/profile_social_handles_url_chk/);
   });
 });

@@ -129,7 +129,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const appTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
       );
-      expect(appTables.rows[0]?.n).toBe(44);
+      expect(appTables.rows[0]?.n).toBe(53);
 
       const pubTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`,
@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(10);
+      expect(migs.rows[0]?.n).toBe(11);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -326,12 +326,12 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const appTables = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
         );
-        expect(appTables.rows[0]?.n).toBe(45);
+        expect(appTables.rows[0]?.n).toBe(54);
 
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(11);
+        expect(migCount.rows[0]?.n).toBe(12);
       } finally {
         await verifyPool.end();
       }
@@ -525,9 +525,9 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const finalMigs = await checkPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(finalTables.rows[0]?.n).toBe(44);
+      expect(finalTables.rows[0]?.n).toBe(53);
       expect(finalPubTables.rows[0]?.n).toBe(0);
-      expect(finalMigs.rows[0]?.n).toBe(10);
+      expect(finalMigs.rows[0]?.n).toBe(11);
     } finally {
       await checkPool.end();
     }

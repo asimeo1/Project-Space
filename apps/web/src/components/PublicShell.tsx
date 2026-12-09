@@ -1,0 +1,248 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { brandingConfig, getDisplayTitle } from "@retro-social/branding";
+import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
+import { RetroIcon } from "./RetroIcon";
+
+export type PublicNavKey =
+  | "home"
+  | "browse"
+  | "search"
+  | "messages"
+  | "blog"
+  | "bulletins"
+  | "forum"
+  | "groups"
+  | "layouts"
+  | "leaderboards"
+  | "invite"
+  | "supporters"
+  | "favorites"
+  | "about"
+  | "profile"
+  | "friends"
+  | "login"
+  | "register"
+  | "verify"
+  | "security";
+
+/**
+ * Exact 14-item classic horizontal navigation per Phase 3 wireframe & design system.
+ */
+export const CLASSIC_PRIMARY_NAV: ReadonlyArray<{
+  id: PublicNavKey;
+  href: string;
+  label: string;
+}> = [
+  { id: "home", href: "/", label: "Home" },
+  { id: "browse", href: "/browse", label: "Browse" },
+  { id: "search", href: "/search", label: "Search" },
+  { id: "messages", href: "/messages", label: "Messages" },
+  { id: "blog", href: "/blog", label: "Blog" },
+  { id: "bulletins", href: "/bulletins", label: "Bulletins" },
+  { id: "forum", href: "/forum", label: "Forum" },
+  { id: "groups", href: "/groups", label: "Groups" },
+  { id: "layouts", href: "/layouts", label: "Layouts" },
+  { id: "leaderboards", href: "/leaderboards", label: "Leaderboards" },
+  { id: "invite", href: "/invite", label: "Invite" },
+  { id: "supporters", href: "/supporters", label: "Supporters" },
+  { id: "favorites", href: "/favorites", label: "Favorites" },
+  { id: "about", href: "/about", label: "About" },
+];
+
+interface PublicShellProps {
+  activeNav: PublicNavKey;
+  sessionOverride?: AuthSessionResponse | null;
+  onSessionChange?: (session: AuthSessionResponse | null) => void;
+  children: React.ReactNode;
+}
+
+export function PublicShell({
+  activeNav,
+  sessionOverride,
+  onSessionChange,
+  children,
+}: PublicShellProps) {
+  const router = useRouter();
+  const title = getDisplayTitle();
+  const slogan = brandingConfig.slogan || "Your corner of the classic web";
+  const [internalSession, setInternalSession] = useState<AuthSessionResponse | null>(
+    sessionOverride ?? null,
+  );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [quickSearch, setQuickSearch] = useState("");
+  const [signingOut, setSigningOut] = useState(false);
+
+  const session = sessionOverride !== undefined ? sessionOverride : internalSession;
+
+  useEffect(() => {
+    if (sessionOverride !== undefined) return;
+    let active = true;
+    void authApiRequest<AuthSessionResponse>("/session").then((res) => {
+      if (!active) return;
+      if (res.ok) {
+        setInternalSession(res.data);
+        onSessionChange?.(res.data);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionOverride, onSessionChange]);
+
+  function handleQuickSearch(e: React.FormEvent) {
+    e.preventDefault();
+    const q = quickSearch.trim();
+    router.push(q ? `/search?q=${encodeURIComponent(q)}` : "/search");
+  }
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    await authApiRequest("/logout", {
+      method: "POST",
+      csrfToken: session?.csrfToken ?? null,
+    });
+    setInternalSession(null);
+    onSessionChange?.(null);
+    setSigningOut(false);
+    window.location.reload();
+  }
+
+  return (
+    <>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
+      <div className="retro-topbar-account">
+        <div className="retro-topbar-account-inner">
+          {session?.authenticated && session.account ? (
+            <>
+              <span>
+                Signed in as{" "}
+                <Link href={`/u/${encodeURIComponent(session.account.username)}`}>
+                  {session.account.displayName} (@{session.account.username})
+                </Link>
+              </span>
+              <div className="retro-topbar-links">
+                <Link href={`/u/${encodeURIComponent(session.account.username)}`}>My Profile</Link>
+                <Link href="/profile/edit">Edit Profile</Link>
+                <Link href="/friends">Friends</Link>
+                <Link href="/favorites">Favorites</Link>
+                <Link href="/account/security">Security</Link>
+                {session.isStaff && <Link href="/admin">Admin</Link>}
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  disabled={signingOut}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    color: "#ffd966",
+                    cursor: "pointer",
+                    font: "inherit",
+                    fontWeight: 700,
+                    padding: 0,
+                  }}
+                >
+                  {signingOut ? "Signing out..." : "Sign Out"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span>Welcome to {title} — Classic Social Community</span>
+              <div className="retro-topbar-links">
+                <Link href="/login">Sign In</Link>
+                <Link href="/register">Register</Link>
+                <Link href="/about">Safety &amp; About</Link>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <header className="retro-header">
+        <div className="retro-header-inner">
+          <div>
+            <h1 className="retro-brand-title">
+              <Link href="/">{title}</Link>
+            </h1>
+            <p className="retro-brand-slogan">{slogan}</p>
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <form
+              className="retro-topbar-search"
+              role="search"
+              aria-label="Search members"
+              onSubmit={handleQuickSearch}
+            >
+              <label htmlFor="topbar-member-search" className="skip-link">
+                Search members
+              </label>
+              <input
+                id="topbar-member-search"
+                type="search"
+                value={quickSearch}
+                onChange={(e) => setQuickSearch(e.target.value)}
+                placeholder="Search members..."
+                maxLength={64}
+              />
+              <button type="submit" className="retro-btn" style={{ padding: "3px 8px" }}>
+                <RetroIcon name="search" size={13} /> Go
+              </button>
+            </form>
+
+            <button
+              type="button"
+              className="retro-mobile-menu-btn"
+              aria-expanded={menuOpen}
+              aria-controls="classic-primary-nav-list"
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              {menuOpen ? "Close Menu" : "Menu"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <nav className="retro-nav-classic" aria-label="Primary">
+        <ul
+          id="classic-primary-nav-list"
+          className={`retro-nav-classic-list${menuOpen ? " is-open" : ""}`}
+        >
+          {CLASSIC_PRIMARY_NAV.map((item) => (
+            <li key={item.id}>
+              <Link
+                href={item.href}
+                className="retro-nav-classic-link"
+                aria-current={activeNav === item.id ? "page" : undefined}
+                onClick={() => setMenuOpen(false)}
+              >
+                {item.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+
+      <main id="main-content" className="retro-container">
+        {children}
+      </main>
+
+      <footer className="retro-footer">
+        <div>
+          <strong>{title}</strong> — Classic Social Community &middot;{" "}
+          <Link href="/about">About &amp; Safety</Link> &middot;{" "}
+          <Link href="/browse">Browse Members</Link> &middot;{" "}
+          <Link href="/account/security">Account Security</Link>
+        </div>
+        <div>Moderation-first UGC · Server-managed HttpOnly sessions · Zero ad tracking</div>
+      </footer>
+    </>
+  );
+}

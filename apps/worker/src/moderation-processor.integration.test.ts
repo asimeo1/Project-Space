@@ -684,4 +684,178 @@ describe("Phase 2 ModerationJobProcessor & Media RetentionPurgeWorker (real Post
     expect(laggingJobAfter?.status).toBe("cancelled");
     expect(laggingJobAfter?.lastErrorCode).toBe("HUMAN_DECISION_PRECEDED");
   });
+
+  it("promotes approved async profile revisions and pending avatars under least-privilege retro_worker_runtime while leaving quarantined edits hidden (Phase 3)", async () => {
+    const authorId = await seedUser("worker_p3_author");
+    const processor = new ModerationJobProcessor(workerDb, config, storage);
+    await adminDb.pool.query(
+      `INSERT INTO app.profiles (user_id, headline, about_me, latest_revision_number, published_revision_number)
+       VALUES ($1::uuid, 'Initial Approved Headline', 'Initial approved bio text.', 2, 1)`,
+      [authorId],
+    );
+
+    // 1. Queued CLEAN profile revision (rev 2)
+    const [cleanItem] = await adminDb.db
+      .insert(moderationItems)
+      .values({
+        contentType: "profile_bio",
+        externalRefId: `profile:${authorId}:rev:2`,
+        authorUserId: authorId,
+        currentRevisionNumber: 1,
+        lifecycleState: "pending_automated_assessment",
+        priority: "normal",
+        highestSeverity: "non_actionable",
+      })
+      .returning();
+
+    const [cleanRev] = await adminDb.db
+      .insert(moderationItemRevisions)
+      .values({
+        itemId: cleanItem!.id,
+        revisionNumber: 1,
+        originalText: "Updated clean classic profile bio about retro music and books.",
+        normalizedSummary: {
+          preview: "updated clean classic profile bio about retro music and books",
+        },
+        contentSha256: "b".repeat(64),
+        language: "en",
+        authorAgeBand: "adult",
+        minorInvolved: false,
+        submittedByUserId: authorId,
+      })
+      .returning();
+
+    await adminDb.pool.query(
+      `INSERT INTO app.profile_revisions (user_id, revision_number, payload_snapshot, moderation_item_id, status)
+       VALUES ($1::uuid, 2, $2::jsonb, $3::uuid, 'pending_moderation')`,
+      [
+        authorId,
+        JSON.stringify({
+          displayName: "Worker Promoted Name",
+          headline: "Promoted Classic Headline",
+          mood: "Happy",
+          personalQuote: "Async approved!",
+          aboutMe: "Updated clean classic profile bio about retro music and books.",
+          whoIdLikeToMeet: "Music fans",
+          sections: [
+            {
+              sectionKey: "music",
+              title: "Music",
+              bodyText: "Classic rock & synthwave",
+              displayOrder: 2,
+            },
+          ],
+          socialHandles: [
+            { platform: "discord", handleValue: "worker_p3_fan", canonicalUrl: null },
+          ],
+        }),
+        cleanItem!.id,
+      ],
+    );
+
+    await adminDb.db.insert(moderationJobs).values({
+      itemId: cleanItem!.id,
+      revisionId: cleanRev!.id,
+      revisionNumber: 1,
+      jobType: "text_and_link_assess",
+      dedupeKey: `p3-profile-clean:${cleanItem!.id}`,
+      status: "queued",
+      priority: "normal",
+      policyVersion: "synthetic-local-baseline-v1:links-v1",
+    });
+
+    // 2. Queued CLEAN pending avatar upload
+    const avatarBuf = await createSampleJpegWithExif();
+    const avatarSha = createHash("sha256").update(avatarBuf).digest("hex");
+    const avatarKey = `quarantine-locked/p3-avatar-${Date.now()}.jpg`;
+    await storage.putObject({
+      bucket: "quarantine",
+      objectKey: avatarKey,
+      body: avatarBuf,
+      contentType: "image/jpeg",
+    });
+
+    const [avatarItem] = await adminDb.db
+      .insert(moderationItems)
+      .values({
+        contentType: "image_upload",
+        externalRefId: `p3-avatar:${authorId}`,
+        authorUserId: authorId,
+        currentRevisionNumber: 1,
+        lifecycleState: "pending_automated_assessment",
+        priority: "normal",
+        highestSeverity: "non_actionable",
+      })
+      .returning();
+
+    const [avatarMedia] = await adminDb.db
+      .insert(mediaObjects)
+      .values({
+        ownerUserId: authorId,
+        moderationItemId: avatarItem!.id,
+        uploadState: "uploaded_quarantine",
+        visibilityScope: "public",
+        quarantineBucket: "quarantine",
+        quarantineObjectKey: avatarKey,
+        approvedBucket: "approved",
+        declaredMime: "image/jpeg",
+        detectedMime: "image/jpeg",
+        declaredSizeBytes: avatarBuf.length,
+        actualSizeBytes: avatarBuf.length,
+        originalSha256: avatarSha,
+        uploadExpiresAt: new Date(Date.now() + 600_000),
+      })
+      .returning();
+
+    await adminDb.pool.query(
+      `UPDATE app.profiles SET pending_avatar_media_id = $2::uuid WHERE user_id = $1::uuid`,
+      [authorId, avatarMedia!.id],
+    );
+
+    const [avatarModRev] = await adminDb.db
+      .insert(moderationItemRevisions)
+      .values({
+        itemId: avatarItem!.id,
+        revisionNumber: 1,
+        mediaObjectId: avatarMedia!.id,
+        contentSha256: avatarSha,
+        language: "en",
+        authorAgeBand: "adult",
+        minorInvolved: false,
+        submittedByUserId: authorId,
+      })
+      .returning();
+
+    await adminDb.db.insert(moderationJobs).values({
+      itemId: avatarItem!.id,
+      revisionId: avatarModRev!.id,
+      revisionNumber: 1,
+      jobType: "media_sanitize_and_assess",
+      dedupeKey: `p3-avatar-clean:${avatarItem!.id}`,
+      status: "queued",
+      priority: "normal",
+      policyVersion: "synthetic-local-baseline-v1:links-v1",
+    });
+
+    const batch = await processor.processBatch();
+    expect(batch.claimed).toBe(2);
+    expect(batch.completed).toBe(2);
+
+    const profRes = await adminDb.pool.query<{
+      headline: string;
+      avatar_media_id: string | null;
+      pending_avatar_media_id: string | null;
+      published_revision_number: number;
+      profile_completed_at: Date | null;
+    }>(
+      `SELECT headline, avatar_media_id, pending_avatar_media_id, published_revision_number, profile_completed_at
+       FROM app.profiles WHERE user_id = $1::uuid`,
+      [authorId],
+    );
+    expect(profRes.rows[0]?.headline).toBe("Promoted Classic Headline");
+    expect(profRes.rows[0]?.avatar_media_id).toBe(avatarMedia!.id);
+    expect(profRes.rows[0]?.pending_avatar_media_id).toBeNull();
+    expect(profRes.rows[0]?.published_revision_number).toBe(2);
+    expect(profRes.rows[0]?.profile_completed_at).not.toBeNull();
+  });
 });
