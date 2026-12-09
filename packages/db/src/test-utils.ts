@@ -105,7 +105,7 @@ export async function truncateAllAppTables(
       { allowSuperuser: false },
     );
 
-    const quoted = OWNED_APP_TABLES.map((t) => `"public"."${t}"`).join(", ");
+    const quoted = OWNED_APP_TABLES.map((t) => `"app"."${t}"`).join(", ");
     await client.query(`TRUNCATE TABLE ${quoted} RESTART IDENTITY`);
   } finally {
     client.release();

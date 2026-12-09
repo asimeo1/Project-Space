@@ -234,4 +234,87 @@ describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
       ).database,
     ).toBe("retrosocial_test");
   });
+
+  it("unconditionally blocks all Supabase direct, Supavisor pooler, domain, project-ref, IP literal, and TEST_DB_ALLOWED_HOST bypass attempts (Phase 1B-S)", () => {
+    const blockedCases: Array<{ url: string; env?: NodeJS.ProcessEnv; label: string }> = [
+      {
+        label: "direct Supabase host",
+        url: "postgres://retrosocial_test:pw@db.tiwkuxgetostpherkpsp.supabase.co:5432/retrosocial_test",
+      },
+      {
+        label: "Supavisor session/transaction pooler host (supabase.com)",
+        url: "postgres://retrosocial_test:pw@aws-0-eu-central-1.pooler.supabase.com:5432/retrosocial_test",
+      },
+      {
+        label: "Supavisor pooler with tenant-qualified username",
+        url: "postgres://retrosocial_test.tiwkuxgetostpherkpsp:pw@aws-0-eu-central-1.pooler.supabase.com:6543/retrosocial_test",
+      },
+      {
+        label: "other Supabase domains (.net / .in)",
+        url: "postgres://retrosocial_test:pw@db.region.supabase.net:5432/retrosocial_test",
+      },
+      {
+        label: "other Supabase domain (.in)",
+        url: "postgres://retrosocial_test:pw@db.region.supabase.in:5432/retrosocial_test",
+      },
+      {
+        label: "hosted project ref in username even over loopback tunnel",
+        url: "postgres://retrosocial_test.tiwkuxgetostpherkpsp:pw@127.0.0.1:5433/retrosocial_test",
+      },
+      {
+        label: "hosted project ref in application_name query param",
+        url: "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?application_name=tiwkuxgetostpherkpsp",
+      },
+      {
+        label: "hosted project ref in database name",
+        url: "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test_tiwkuxgetostpherkpsp",
+      },
+      {
+        label: "TEST_DB_ALLOWED_HOST override attempting to allow Supabase pooler",
+        url: "postgres://retrosocial_test:pw@aws-0-eu-central-1.pooler.supabase.com:5432/retrosocial_test",
+        env: {
+          ...TEST_ENV,
+          TEST_DB_ALLOWED_HOST: "aws-0-eu-central-1.pooler.supabase.com",
+        },
+      },
+      {
+        label: "TEST_DB_ALLOWED_HOST override attempting to allow custom hosted FQDN alias",
+        url: "postgres://retrosocial_test:pw@db-alias.company.example.com:5432/retrosocial_test",
+        env: {
+          ...TEST_ENV,
+          TEST_DB_ALLOWED_HOST: "db-alias.company.example.com",
+        },
+      },
+      {
+        label: "non-loopback IPv4 literal even with TEST_DB_ALLOWED_HOST",
+        url: "postgres://retrosocial_test:pw@54.1.2.3:5432/retrosocial_test",
+        env: { ...TEST_ENV, TEST_DB_ALLOWED_HOST: "54.1.2.3" },
+      },
+      {
+        label: "non-loopback IPv6 literal even with TEST_DB_ALLOWED_HOST",
+        url: "postgres://retrosocial_test:pw@[2600:1f18::1]:5432/retrosocial_test",
+        env: { ...TEST_ENV, TEST_DB_ALLOWED_HOST: "[2600:1f18::1]" },
+      },
+      {
+        label: "IPv4-mapped IPv6 address",
+        url: "postgres://retrosocial_test:pw@[::ffff:10.0.0.5]:5432/retrosocial_test",
+        env: { ...TEST_ENV, TEST_DB_ALLOWED_HOST: "[::ffff:10.0.0.5]" },
+      },
+    ];
+
+    for (const c of blockedCases) {
+      expect(
+        () => assertDisposableTestDatabaseUrl(c.url, c.env ?? TEST_ENV),
+        `Expected guard to reject: ${c.label}`,
+      ).toThrow();
+    }
+
+    // Legitimate single-label disposable Docker/CI container alias is permitted when explicitly allowlisted
+    expect(
+      assertDisposableTestDatabaseUrl(
+        "postgres://retrosocial_test:pw@postgres:5432/retrosocial_test",
+        { ...TEST_ENV, TEST_DB_ALLOWED_HOST: "postgres" },
+      ).host,
+    ).toBe("postgres");
+  });
 });

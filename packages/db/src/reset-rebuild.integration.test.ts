@@ -42,17 +42,22 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       const usersAfter = await afterHandle.db.select().from(users);
       expect(usersAfter).toHaveLength(0);
 
-      // All 26 application tables recreated
+      // All 26 application tables recreated in dedicated `app` schema (0 in `public`)
       const tablesRes = await afterHandle.pool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
       expect(tablesRes.rows[0]?.n).toBe(26);
 
-      // Drizzle migration metadata is consistent (0000, 0001, and 0002 applied)
+      const publicTablesRes = await afterHandle.pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+      );
+      expect(publicTablesRes.rows[0]?.n).toBe(0);
+
+      // Drizzle migration metadata is consistent (0000, 0001, 0002, and 0003 applied)
       const migRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migRes.rows[0]?.n).toBe(3);
+      expect(migRes.rows[0]?.n).toBe(4);
 
       // Key constraints and indexes remain present (including Revision 2 REV1-01/REV1-05 checks)
       const chkRes = await afterHandle.pool.query<{ n: number }>(
@@ -69,15 +74,24 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       expect(chkRes.rows[0]?.n).toBe(7);
 
       const idxRes = await afterHandle.pool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'user_emails_one_primary_per_user_uidx'`,
+        `SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname = 'app' AND indexname = 'user_emails_one_primary_per_user_uidx'`,
       );
       expect(idxRes.rows[0]?.n).toBe(1);
 
-      // PUBLIC no longer has CREATE privilege on schema public
-      const publicPriv = await afterHandle.pool.query<{ can_create: boolean }>(
-        `SELECT has_schema_privilege('public', 'public', 'CREATE') AS can_create`,
+      // PUBLIC no longer has CREATE privilege on schema public or schema app
+      const publicPriv = await afterHandle.pool.query<{
+        pub_create: boolean;
+        app_create: boolean;
+        app_usage: boolean;
+      }>(
+        `SELECT
+           has_schema_privilege('public', 'public', 'CREATE') AS pub_create,
+           has_schema_privilege('public', 'app', 'CREATE') AS app_create,
+           has_schema_privilege('public', 'app', 'USAGE') AS app_usage`,
       );
-      expect(publicPriv.rows[0]?.can_create).toBe(false);
+      expect(publicPriv.rows[0]?.pub_create).toBe(false);
+      expect(publicPriv.rows[0]?.app_create).toBe(false);
+      expect(publicPriv.rows[0]?.app_usage).toBe(false);
 
       // Truncation guard refuses non-test environment independently
       await expect(
@@ -114,6 +128,7 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       const setupPool = new Pool({ connectionString: testUrl, max: 1 });
       try {
         await setupPool.query(`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+        await setupPool.query(`DROP SCHEMA IF EXISTS app CASCADE`);
         await setupPool.query(`DROP SCHEMA IF EXISTS public CASCADE`);
         await setupPool.query(`CREATE SCHEMA public`);
         await setupPool.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
@@ -146,23 +161,28 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
         await legacyPool.end();
       }
 
-      // Now upgrade forward to 0001_phase1b_rev1_hardening.sql
+      // Now upgrade forward through 0001 -> 0002 -> 0003 (`app` schema)
       await applyMigrations(testUrl);
 
       const verifyPool = new Pool({ connectionString: testUrl, max: 1 });
       try {
         const ageRes = await verifyPool.query<{ age_restrictions: Record<string, boolean> }>(
-          `SELECT age_restrictions FROM user_age_state WHERE user_id = $1`,
+          `SELECT age_restrictions FROM app.user_age_state WHERE user_id = $1`,
           [uid],
         );
         expect(ageRes.rows[0]?.age_restrictions.allowAdultCapabilities).toBe(false);
 
         const credRes = await verifyPool.query<{ password_algo: string; password_hash: string }>(
-          `SELECT password_algo, password_hash FROM credentials WHERE user_id = $1`,
+          `SELECT password_algo, password_hash FROM app.credentials WHERE user_id = $1`,
           [uid],
         );
         expect(credRes.rows[0]?.password_algo).toBe("synthetic_disabled");
         expect(credRes.rows[0]?.password_hash).toMatch(/^!disabled:/);
+
+        const publicLeft = await verifyPool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+        );
+        expect(publicLeft.rows[0]?.n).toBe(0);
       } finally {
         await verifyPool.end();
       }

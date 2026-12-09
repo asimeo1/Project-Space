@@ -6,13 +6,13 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
@@ -40,7 +40,7 @@ export type AgeRestrictionsRecord = {
  * Effective verified status on `user_age_state` MUST reference an existing `'verified'` record
  * belonging to the exact same `user_id` via composite foreign key `user_age_state_verified_assurance_fk`.
  */
-export const ageAssuranceRecords = pgTable(
+export const ageAssuranceRecords = appSchema.table(
   "age_assurance_records",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -77,7 +77,7 @@ export const ageAssuranceRecords = pgTable(
  * `age_band` is a cached projection reconciled against DOB + assurance status using an explicit evaluation date.
  * Effective permission calculations MUST use `computeEffectiveAgePermissions` rather than blindly trusting stored flags.
  */
-export const userAgeState = pgTable(
+export const userAgeState = appSchema.table(
   "user_age_state",
   {
     userId: uuid("user_id")

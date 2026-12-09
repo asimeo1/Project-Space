@@ -1,14 +1,6 @@
-import {
-  boolean,
-  check,
-  index,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
@@ -16,7 +8,7 @@ import { users } from "./users.js";
  * Do not enable MFA auth until Phase 1C/1D with real KMS-backed encryption.
  * Do not store readable recovery codes — canonical SHA-256 hex hashes only.
  */
-export const mfaFactors = pgTable(
+export const mfaFactors = appSchema.table(
   "mfa_factors",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -47,7 +39,7 @@ export const mfaFactors = pgTable(
   ],
 );
 
-export const mfaRecoveryCodes = pgTable(
+export const mfaRecoveryCodes = appSchema.table(
   "mfa_recovery_codes",
   {
     id: uuid("id").defaultRandom().primaryKey(),

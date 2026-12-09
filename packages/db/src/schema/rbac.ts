@@ -1,14 +1,15 @@
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
-export const permissions = pgTable("permissions", {
+export const permissions = appSchema.table("permissions", {
   key: text("key").primaryKey(),
   description: text("description").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const roles = pgTable(
+export const roles = appSchema.table(
   "roles",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -21,7 +22,7 @@ export const roles = pgTable(
   (t) => [uniqueIndex("roles_key_uidx").on(t.key)],
 );
 
-export const rolePermissions = pgTable(
+export const rolePermissions = appSchema.table(
   "role_permissions",
   {
     roleId: uuid("role_id")
@@ -38,7 +39,7 @@ export const rolePermissions = pgTable(
   ],
 );
 
-export const userRoles = pgTable(
+export const userRoles = appSchema.table(
   "user_roles",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -66,7 +67,7 @@ export const userRoles = pgTable(
   ],
 );
 
-export const roleAssignmentHistory = pgTable(
+export const roleAssignmentHistory = appSchema.table(
   "role_assignment_history",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -87,7 +88,7 @@ export const roleAssignmentHistory = pgTable(
   ],
 );
 
-export const staffInvites = pgTable(
+export const staffInvites = appSchema.table(
   "staff_invites",
   {
     id: uuid("id").defaultRandom().primaryKey(),

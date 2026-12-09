@@ -68,8 +68,10 @@ export async function resetTestDatabase(
 
     await client.query("BEGIN");
     try {
-      // Reset both Drizzle's migration metadata schema and application `public` schema.
+      // Reset Drizzle's migration metadata schema, dedicated application `app` schema,
+      // and legacy `public` schema (needed for clean replay of committed migrations 0000 -> 0003).
       await client.query(`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+      await client.query(`DROP SCHEMA IF EXISTS app CASCADE`);
       await client.query(`DROP SCHEMA IF EXISTS public CASCADE`);
       await client.query(`CREATE SCHEMA public AUTHORIZATION ${safeRoleIdent}`);
       // Explicitly revoke default PUBLIC privileges — never GRANT ALL TO PUBLIC.

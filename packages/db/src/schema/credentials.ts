@@ -1,5 +1,6 @@
-import { check, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, integer, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
@@ -8,7 +9,7 @@ import { users } from "./users.js";
  * `synthetic_disabled` is exclusively for non-authenticable local development seed fixtures.
  * Note: DB format constraints enforce structural shape only, NOT cryptographic strength.
  */
-export const credentials = pgTable(
+export const credentials = appSchema.table(
   "credentials",
   {
     userId: uuid("user_id")

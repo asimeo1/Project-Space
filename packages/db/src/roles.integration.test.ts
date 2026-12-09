@@ -119,11 +119,20 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
     }
   });
 
-  it("revokes CREATE privilege on schema public from PUBLIC", async () => {
-    const res = await adminHandle.pool.query<{ can_create: boolean }>(
-      `SELECT has_schema_privilege('public', 'public', 'CREATE') AS can_create`,
+  it("revokes CREATE and USAGE privileges on schemas public and app from PUBLIC", async () => {
+    const res = await adminHandle.pool.query<{
+      pub_create: boolean;
+      app_create: boolean;
+      app_usage: boolean;
+    }>(
+      `SELECT
+         has_schema_privilege('public', 'public', 'CREATE') AS pub_create,
+         has_schema_privilege('public', 'app', 'CREATE') AS app_create,
+         has_schema_privilege('public', 'app', 'USAGE') AS app_usage`,
     );
-    expect(res.rows[0]?.can_create).toBe(false);
+    expect(res.rows[0]?.pub_create).toBe(false);
+    expect(res.rows[0]?.app_create).toBe(false);
+    expect(res.rows[0]?.app_usage).toBe(false);
   });
 
   it("blocks retro_api_runtime from DDL and from modifying or deleting audit_logs", async () => {
@@ -145,29 +154,27 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       meta: { roleKey: "moderator" },
     });
 
-    const readRes = await apiPool.query(`SELECT id FROM public.audit_logs WHERE id = $1`, [
-      logRow.id,
-    ]);
+    const readRes = await apiPool.query(`SELECT id FROM app.audit_logs WHERE id = $1`, [logRow.id]);
     expect(readRes.rowCount).toBe(1);
 
     await apiPool.query(
-      `INSERT INTO public.audit_logs (category, outcome, meta) VALUES ('staff.audit.read', 'success', '{}'::jsonb)`,
+      `INSERT INTO app.audit_logs (category, outcome, meta) VALUES ('staff.audit.read', 'success', '{}'::jsonb)`,
     );
 
     await expectInsufficientPrivilege(
-      apiPool.query(`CREATE TABLE public.unauthorized_ddl_test (id int)`),
+      apiPool.query(`CREATE TABLE app.unauthorized_ddl_test (id int)`),
       "api CREATE TABLE",
     );
     await expectInsufficientPrivilege(
-      apiPool.query(`ALTER TABLE public.users ADD COLUMN unauthorized_col text`),
+      apiPool.query(`ALTER TABLE app.users ADD COLUMN unauthorized_col text`),
       "api ALTER TABLE",
     );
     await expectInsufficientPrivilege(
-      apiPool.query(`UPDATE public.audit_logs SET outcome = 'failure' WHERE id = $1`, [logRow.id]),
+      apiPool.query(`UPDATE app.audit_logs SET outcome = 'failure' WHERE id = $1`, [logRow.id]),
       "api UPDATE audit_logs",
     );
     await expectInsufficientPrivilege(
-      apiPool.query(`DELETE FROM public.audit_logs WHERE id = $1`, [logRow.id]),
+      apiPool.query(`DELETE FROM app.audit_logs WHERE id = $1`, [logRow.id]),
       "api DELETE audit_logs",
     );
   });
@@ -224,75 +231,71 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
 
     // Allowed: worker can query non-sensitive columns on sessions/users/outbox and insert security_events
     expect(
-      (await workerPool.query(`SELECT id, idle_expires_at, revoked_at FROM public.sessions`))
-        .rowCount,
+      (await workerPool.query(`SELECT id, idle_expires_at, revoked_at FROM app.sessions`)).rowCount,
     ).toBe(1);
-    expect((await workerPool.query(`SELECT id, account_status FROM public.users`)).rowCount).toBe(
-      1,
+    expect((await workerPool.query(`SELECT id, account_status FROM app.users`)).rowCount).toBe(1);
+    await workerPool.query(
+      `INSERT INTO app.security_events (category, outcome, meta) VALUES ('worker.job.checked', 'success', '{}'::jsonb)`,
     );
     await workerPool.query(
-      `INSERT INTO public.security_events (category, outcome, meta) VALUES ('worker.job.checked', 'success', '{}'::jsonb)`,
-    );
-    await workerPool.query(
-      `UPDATE public.user_age_state SET reconciled_at = NOW() WHERE user_id = $1`,
+      `UPDATE app.user_age_state SET reconciled_at = NOW() WHERE user_id = $1`,
       [u!.id],
     );
 
     // Prohibited (REV1-03): worker CANNOT read session token digests, IPs, user PII, emails, credentials, MFA, or audit logs
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT token_hash FROM public.sessions`),
+      workerPool.query(`SELECT token_hash FROM app.sessions`),
       "worker SELECT sessions.token_hash",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT ip FROM public.sessions`),
+      workerPool.query(`SELECT ip FROM app.sessions`),
       "worker SELECT sessions.ip",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT username, display_name FROM public.users`),
+      workerPool.query(`SELECT username, display_name FROM app.users`),
       "worker SELECT users PII",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.user_emails`),
+      workerPool.query(`SELECT * FROM app.user_emails`),
       "worker SELECT user_emails",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.credentials`),
+      workerPool.query(`SELECT * FROM app.credentials`),
       "worker SELECT credentials",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.mfa_factors`),
+      workerPool.query(`SELECT * FROM app.mfa_factors`),
       "worker SELECT mfa_factors",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.mfa_recovery_codes`),
+      workerPool.query(`SELECT * FROM app.mfa_recovery_codes`),
       "worker SELECT mfa_recovery_codes",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.audit_logs`),
+      workerPool.query(`SELECT * FROM app.audit_logs`),
       "worker SELECT audit_logs",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`SELECT * FROM public.security_events`),
+      workerPool.query(`SELECT * FROM app.security_events`),
       "worker SELECT security_events",
     );
 
     // Prohibited (REV1-03): worker CANNOT mutate date_of_birth or manual_age_lock or run DDL
     await expectInsufficientPrivilege(
       workerPool.query(
-        `UPDATE public.user_age_state SET date_of_birth = '1990-01-01' WHERE user_id = $1`,
+        `UPDATE app.user_age_state SET date_of_birth = '1990-01-01' WHERE user_id = $1`,
         [u!.id],
       ),
       "worker UPDATE user_age_state.date_of_birth",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(
-        `UPDATE public.user_age_state SET manual_age_lock = false WHERE user_id = $1`,
-        [u!.id],
-      ),
+      workerPool.query(`UPDATE app.user_age_state SET manual_age_lock = false WHERE user_id = $1`, [
+        u!.id,
+      ]),
       "worker UPDATE user_age_state.manual_age_lock",
     );
     await expectInsufficientPrivilege(
-      workerPool.query(`CREATE TABLE public.worker_ddl_forbidden (id int)`),
+      workerPool.query(`CREATE TABLE app.worker_ddl_forbidden (id int)`),
       "worker CREATE TABLE",
     );
   });
@@ -322,42 +325,39 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
 
     // Allowed: ops can read non-PII metadata and non-payload outbox status columns
     const outboxStatus = await opsPool.query(
-      `SELECT id, event_type, status, attempt_count FROM public.outbox_events`,
+      `SELECT id, event_type, status, attempt_count FROM app.outbox_events`,
     );
     expect(outboxStatus.rowCount).toBe(1);
-    expect((await opsPool.query(`SELECT id, key FROM public.roles`)).rowCount).toBe(0);
+    expect((await opsPool.query(`SELECT id, key FROM app.roles`)).rowCount).toBe(0);
 
     // Prohibited (REV1-03): ops CANNOT read audit_logs, security_events, users, credentials, sessions, DOB, or outbox payloads
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.audit_logs`),
+      opsPool.query(`SELECT * FROM app.audit_logs`),
       "ops SELECT audit_logs",
     );
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.security_events`),
+      opsPool.query(`SELECT * FROM app.security_events`),
       "ops SELECT security_events",
     );
+    await expectInsufficientPrivilege(opsPool.query(`SELECT * FROM app.users`), "ops SELECT users");
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.users`),
-      "ops SELECT users",
-    );
-    await expectInsufficientPrivilege(
-      opsPool.query(`SELECT payload FROM public.outbox_events`),
+      opsPool.query(`SELECT payload FROM app.outbox_events`),
       "ops SELECT outbox_events.payload",
     );
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.credentials`),
+      opsPool.query(`SELECT * FROM app.credentials`),
       "ops SELECT credentials",
     );
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.sessions`),
+      opsPool.query(`SELECT * FROM app.sessions`),
       "ops SELECT sessions",
     );
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT * FROM public.user_age_state`),
+      opsPool.query(`SELECT * FROM app.user_age_state`),
       "ops SELECT user_age_state",
     );
     await expectInsufficientPrivilege(
-      opsPool.query(`INSERT INTO public.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
+      opsPool.query(`INSERT INTO app.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
       "ops INSERT platform_settings",
     );
   });
@@ -365,9 +365,9 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
   it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {
     // Grant an extraneous stale privilege to retro_ops_readonly and verify re-provisioning revokes it
     await adminHandle.pool.query(
-      `GRANT SELECT ON public.audit_logs TO "${DATABASE_ROLES.opsReadonly}"`,
+      `GRANT SELECT ON app.audit_logs TO "${DATABASE_ROLES.opsReadonly}"`,
     );
-    expect((await opsPool.query(`SELECT id FROM public.audit_logs`)).rowCount).toBe(0);
+    expect((await opsPool.query(`SELECT id FROM app.audit_logs`)).rowCount).toBe(0);
 
     await provisionDatabaseRoles(testUrl, {
       rolePasswords: DISTINCT_TEST_PASSWORDS,
@@ -376,7 +376,7 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
     });
 
     await expectInsufficientPrivilege(
-      opsPool.query(`SELECT id FROM public.audit_logs`),
+      opsPool.query(`SELECT id FROM app.audit_logs`),
       "ops SELECT audit_logs after stale grant cleanup",
     );
 

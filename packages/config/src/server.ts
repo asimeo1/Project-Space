@@ -107,11 +107,18 @@ function assertSafeProduction(cfg: ServerConfig): void {
   } catch {
     failures.push("PUBLIC_ORIGIN or SANDBOX_ORIGIN is not a valid URL");
   }
-  if (cfg.databaseUrl.startsWith("postgres://") && !cfg.databaseUrl.includes("sslmode=")) {
-    // soft note — require TLS-ish production URLs when using postgres protocol without ssl
-    if (!cfg.databaseUrl.includes("amazonaws.com") && !process.env.ALLOW_INSECURE_DB_URL) {
-      failures.push("DATABASE_URL must use secure transport settings in production");
+  try {
+    const dbUrl = new URL(cfg.databaseUrl);
+    if (dbUrl.protocol !== "postgres:" && dbUrl.protocol !== "postgresql:") {
+      failures.push("DATABASE_URL must use postgres:// or postgresql:// protocol in production");
+    } else {
+      const sslMode = dbUrl.searchParams.get("sslmode")?.trim().toLowerCase();
+      if (sslMode !== "verify-full") {
+        failures.push("DATABASE_URL must enforce verified TLS (sslmode=verify-full) in production");
+      }
     }
+  } catch {
+    failures.push("DATABASE_URL is not a valid URL");
   }
   if (cfg.publicRegistrationEnabled) {
     failures.push(

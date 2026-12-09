@@ -1,5 +1,6 @@
-import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, index, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 import { sessions } from "./sessions.js";
 
@@ -7,7 +8,7 @@ import { sessions } from "./sessions.js";
  * Security events — distinct from privileged audit_logs.
  * Never store passwords, raw tokens, or MFA secrets in meta; write through `recordSecurityEvent`.
  */
-export const securityEvents = pgTable(
+export const securityEvents = appSchema.table(
   "security_events",
   {
     id: uuid("id").defaultRandom().primaryKey(),

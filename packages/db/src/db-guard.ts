@@ -44,12 +44,30 @@ export interface Queryable {
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
 
 /**
+ * Known hosted Supabase project references that MUST NEVER be targeted by
+ * destructive test, reset, truncate, or local development seed scripts.
+ */
+export const KNOWN_HOSTED_PROJECT_REFS = ["tiwkuxgetostpherkpsp"] as const;
+
+const SUPABASE_HOST_RE = /(?:^|\.)supabase\.(?:co|com|net|in)$/i;
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const IPV6_LITERAL_RE = /^\[?[0-9a-f:]+\]?$/i;
+const SAFE_DISPOSABLE_SERVICE_ALIAS_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+
+/**
  * Strict allowlist of connection URL query parameters permitted in validated PostgreSQL URLs.
  * Rejects libpq/node-postgres override options such as `host`, `hostaddr`, `port`, `dbname`,
  * `database`, `user`, `password`, `options`, `service`, `passfile`, `sslkey`, etc.
  */
 const ALLOWED_URL_QUERY_PARAMS = new Set(["sslmode", "application_name", "connect_timeout"]);
-const ALLOWED_SSLMODES = new Set(["disable", "prefer", "require", "verify-ca", "verify-full"]);
+const ALLOWED_SSLMODES = new Set([
+  "disable",
+  "allow",
+  "prefer",
+  "require",
+  "verify-ca",
+  "verify-full",
+]);
 const SAFE_APPLICATION_NAME_RE = /^[A-Za-z0-9._:-]{1,63}$/;
 
 const FORBIDDEN_DB_NAMES = new Set([
@@ -67,7 +85,22 @@ const FORBIDDEN_DB_NAMES = new Set([
 
 const PRODUCTION_LIKE_NAME_RE = /(?:^|[_-])(prod|production|staging|live|main)(?:$|[_-])/i;
 const PRODUCTION_LIKE_HOST_RE =
-  /(?:^|[.-])(prod|production|rds\.amazonaws\.com|neon\.tech|supabase\.co|cloudsql)(?:$|[.-])/i;
+  /(?:^|[.-])(prod|production|staging|live|rds\.amazonaws\.com|neon\.tech|supabase\.(?:co|com|net|in)|cloudsql|googleapis\.com|azure\.com|render\.com|railway\.app|fly\.dev)(?:$|[.-])/i;
+
+export function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOSTS.has(host.trim().toLowerCase());
+}
+
+export function isIpLiteralHost(host: string): boolean {
+  const normalized = host.trim().toLowerCase();
+  if (IPV4_LITERAL_RE.test(normalized)) return true;
+  if (normalized.includes(":") && IPV6_LITERAL_RE.test(normalized)) return true;
+  return false;
+}
+
+export function isHostedSupabaseHost(host: string): boolean {
+  return SUPABASE_HOST_RE.test(host.trim().toLowerCase());
+}
 
 /** Exact disposable test database naming rule. */
 export const DISPOSABLE_TEST_DB_NAME_RE = /^retrosocial_test(?:_[a-z0-9_]{1,40})?$/;
@@ -181,32 +214,86 @@ export function parsePostgresUrl(rawUrl: string | undefined): ParsedPostgresTarg
   };
 }
 
+function assertNoHostedProjectMarkers(
+  target: ParsedPostgresTarget,
+  rawUrl: string,
+  env: NodeJS.ProcessEnv,
+  context: string,
+): void {
+  const refs = new Set<string>(KNOWN_HOSTED_PROJECT_REFS.map((r) => r.toLowerCase()));
+  const envRef = env.SUPABASE_PROJECT_REF?.trim().toLowerCase();
+  if (envRef && envRef.length >= 8) {
+    refs.add(envRef);
+  }
+
+  let queryString = "";
+  try {
+    queryString = new URL(rawUrl).search.toLowerCase();
+  } catch {
+    // Already validated by parsePostgresUrl
+  }
+
+  const hostLower = target.host.toLowerCase();
+  const userLower = target.username.toLowerCase();
+  const dbLower = target.database.toLowerCase();
+
+  for (const ref of refs) {
+    if (
+      hostLower.includes(ref) ||
+      userLower.includes(ref) ||
+      dbLower.includes(ref) ||
+      queryString.includes(ref)
+    ) {
+      throw new Error(
+        `Refusing ${context}: target references hosted Supabase project ref "${ref}" (target: ${target.redacted})`,
+      );
+    }
+  }
+
+  // Supavisor pooler usernames are tenant-qualified as `<role>.<project_ref>`.
+  if (target.username.includes(".")) {
+    throw new Error(
+      `Refusing ${context}: dot-qualified pooler username "${target.username}" is forbidden for local/test operations`,
+    );
+  }
+}
+
 function assertAllowedHost(
   target: ParsedPostgresTarget,
   env: NodeJS.ProcessEnv,
   context: string,
 ): void {
-  if (PRODUCTION_LIKE_HOST_RE.test(target.host)) {
+  if (isHostedSupabaseHost(target.host) || PRODUCTION_LIKE_HOST_RE.test(target.host)) {
     throw new Error(
-      `Refusing ${context}: host "${target.host}" matches a forbidden production/managed host pattern`,
+      `Refusing ${context}: host "${target.host}" matches a forbidden hosted/production pattern (cannot be overridden)`,
     );
   }
 
-  if (LOOPBACK_HOSTS.has(target.host)) {
+  if (isLoopbackHost(target.host)) {
     return;
   }
 
+  // Never permit non-loopback IPv4/IPv6 literals even if TEST_DB_ALLOWED_HOST is set.
+  if (isIpLiteralHost(target.host)) {
+    throw new Error(
+      `Refusing ${context}: non-loopback IP literal "${target.host}" is forbidden for disposable test operations`,
+    );
+  }
+
+  // Allow only a single-label internal Docker/CI service alias (no dots/FQDNs, no hosted/prod patterns).
   const explicitAllowedHost = env.TEST_DB_ALLOWED_HOST?.trim().toLowerCase();
   if (
     explicitAllowedHost &&
     target.host === explicitAllowedHost &&
-    !PRODUCTION_LIKE_HOST_RE.test(explicitAllowedHost)
+    SAFE_DISPOSABLE_SERVICE_ALIAS_RE.test(explicitAllowedHost) &&
+    !PRODUCTION_LIKE_HOST_RE.test(explicitAllowedHost) &&
+    !isHostedSupabaseHost(explicitAllowedHost)
   ) {
     return;
   }
 
   throw new Error(
-    `Refusing ${context}: host "${target.host}" is not an approved loopback or allowlisted disposable test host`,
+    `Refusing ${context}: host "${target.host}" is not an approved loopback or single-label disposable service host`,
   );
 }
 
@@ -241,6 +328,7 @@ export function assertDisposableTestDatabaseUrl(
 
   const target = parsePostgresUrl(rawUrl);
 
+  assertNoHostedProjectMarkers(target, rawUrl, env, "destructive test DB operation");
   assertAllowedHost(target, env, "destructive test DB operation");
 
   if (
@@ -296,7 +384,8 @@ export function assertSeedTargetDatabaseUrl(
 
   // APP_ENV === "local"
   const target = parsePostgresUrl(rawUrl);
-  if (!LOOPBACK_HOSTS.has(target.host)) {
+  assertNoHostedProjectMarkers(target, rawUrl!, env, "local development seed");
+  if (!isLoopbackHost(target.host)) {
     throw new Error(
       `Refusing local development seed: host "${target.host}" must be loopback (127.0.0.1 / localhost)`,
     );

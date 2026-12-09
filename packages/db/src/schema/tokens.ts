@@ -1,5 +1,6 @@
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { userEmails, users } from "./users.js";
 
 /**
@@ -9,7 +10,7 @@ import { userEmails, users } from "./users.js";
  *   so a token issued for one address can never verify a replacement email address.
  * - Consume atomically: UPDATE ... WHERE consumed_at IS NULL AND revoked_at IS NULL RETURNING *.
  */
-export const accountTokens = pgTable(
+export const accountTokens = appSchema.table(
   "account_tokens",
   {
     id: uuid("id").defaultRandom().primaryKey(),

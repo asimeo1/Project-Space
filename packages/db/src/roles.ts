@@ -104,7 +104,7 @@ function quoteLiteral(value: string): string {
 }
 
 function tableList(names: readonly string[]): string {
-  return names.map((t) => `"public".${quoteIdent(t)}`).join(", ");
+  return names.map((t) => `"app".${quoteIdent(t)}`).join(", ");
 }
 
 function columnList(cols: readonly string[]): string {
@@ -334,7 +334,7 @@ export async function provisionDatabaseRoles(
       `);
     }
 
-    // 4. Revoke all broad PUBLIC privileges on database, schema, tables, sequences, and routines.
+    // 4. Revoke all broad PUBLIC privileges on database, public, and app schemas.
     await client.query(`REVOKE ALL ON DATABASE ${dbIdent} FROM PUBLIC`);
     await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
     await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC`);
@@ -349,8 +349,17 @@ export async function provisionDatabaseRoles(
     await client.query(
       `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM PUBLIC`,
     );
+    await client.query(`REVOKE ALL ON SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON TABLES FROM PUBLIC`);
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON SEQUENCES FROM PUBLIC`,
+    );
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON ROUTINES FROM PUBLIC`);
 
-    // 5. Remove ALL stale grants from managed roles across database, public, and drizzle schemas.
+    // 5. Remove ALL stale grants from managed roles across database, public, app, and drizzle schemas.
     for (const roleName of rolesToManage) {
       const roleIdent = quoteIdent(roleName);
       await client.query(`REVOKE ALL ON DATABASE ${dbIdent} FROM ${roleIdent}`);
@@ -358,6 +367,10 @@ export async function provisionDatabaseRoles(
       await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roleIdent}`);
       await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdent}`);
       await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA app FROM ${roleIdent}`);
       await client.query(`
         DO $$
         BEGIN
@@ -370,15 +383,15 @@ export async function provisionDatabaseRoles(
         END $$;
       `);
       await client.query(`GRANT CONNECT ON DATABASE ${dbIdent} TO ${roleIdent}`);
+      // Pin secure search_path to dedicated app schema + pg_catalog (never public).
+      await client.query(`ALTER ROLE ${roleIdent} SET search_path = app, pg_catalog`);
     }
 
-    // 6. Migrator role — permitted schema/DDL operations on public & drizzle schemas.
+    // 6. Migrator role — permitted schema/DDL operations on app & drizzle schemas.
     const migratorIdent = quoteIdent(DATABASE_ROLES.migrator);
-    await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${migratorIdent}`);
-    await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${migratorIdent}`);
-    await client.query(
-      `GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${migratorIdent}`,
-    );
+    await client.query(`GRANT USAGE, CREATE ON SCHEMA app TO ${migratorIdent}`);
+    await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA app TO ${migratorIdent}`);
+    await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA app TO ${migratorIdent}`);
     await client.query(`
       DO $$
       BEGIN
@@ -390,23 +403,23 @@ export async function provisionDatabaseRoles(
       END $$;
     `);
 
-    // 7. API runtime role — USAGE only (NO CREATE/DDL), explicit DML, append-only audit/security logs.
+    // 7. API runtime role — USAGE only on app (NO CREATE/DDL, zero public grants), explicit DML, append-only audit/security logs.
     const apiIdent = quoteIdent(DATABASE_ROLES.apiRuntime);
-    await client.query(`GRANT USAGE ON SCHEMA public TO ${apiIdent}`);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${apiIdent}`);
     await client.query(
       `GRANT SELECT, INSERT, UPDATE, DELETE ON ${tableList(API_MUTABLE_TABLES)} TO ${apiIdent}`,
     );
     await client.query(
       `GRANT SELECT, INSERT ON ${tableList(APPEND_ONLY_AUDIT_TABLES)} TO ${apiIdent}`,
     );
-    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${apiIdent}`);
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${apiIdent}`);
 
-    // 8. Worker runtime role — strict table & COLUMN-level grants ONLY:
+    // 8. Worker runtime role — strict table & COLUMN-level grants ONLY on schema app:
     //    - ZERO access to credentials, MFA secrets, account_tokens, user_emails, device_sessions, audit_logs.
     //    - ZERO access to sessions.token_hash / ip / user_agent or users username / display_name PII.
     //    - Cannot mutate user_age_state.date_of_birth, manual_age_lock, or assurance records.
     const workerIdent = quoteIdent(DATABASE_ROLES.workerRuntime);
-    await client.query(`GRANT USAGE ON SCHEMA public TO ${workerIdent}`);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${workerIdent}`);
     await client.query(
       `GRANT SELECT (${columnList([
         "id",
@@ -427,7 +440,7 @@ export async function provisionDatabaseRoles(
         "next_attempt_at",
         "last_error",
         "published_at",
-      ])}) ON "public"."outbox_events" TO ${workerIdent}`,
+      ])}) ON "app"."outbox_events" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList([
@@ -447,7 +460,7 @@ export async function provisionDatabaseRoles(
         "age_restrictions",
         "reconciled_at",
         "updated_at",
-      ])}) ON "public"."user_age_state" TO ${workerIdent}`,
+      ])}) ON "app"."user_age_state" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList([
@@ -455,7 +468,7 @@ export async function provisionDatabaseRoles(
         "idle_expires_at",
         "absolute_expires_at",
         "revoked_at",
-      ])}) ON "public"."sessions" TO ${workerIdent}`,
+      ])}) ON "app"."sessions" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList([
@@ -463,7 +476,7 @@ export async function provisionDatabaseRoles(
         "account_status",
         "deleted_at",
         "scheduled_purge_at",
-      ])}) ON "public"."users" TO ${workerIdent}`,
+      ])}) ON "app"."users" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList([
@@ -473,7 +486,7 @@ export async function provisionDatabaseRoles(
         "legal_hold",
         "requested_at",
         "completed_at",
-      ])}), UPDATE (${columnList(["status", "completed_at"])}) ON "public"."data_deletion_requests" TO ${workerIdent}`,
+      ])}), UPDATE (${columnList(["status", "completed_at"])}) ON "app"."data_deletion_requests" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT INSERT (${columnList([
@@ -482,14 +495,14 @@ export async function provisionDatabaseRoles(
         "request_id",
         "outcome",
         "meta",
-      ])}) ON "public"."security_events" TO ${workerIdent}`,
+      ])}) ON "app"."security_events" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
-    //    operational job status columns ONLY; ZERO access to audit_logs, security_events,
-    //    users, credentials, sessions, DOB, or outbox payloads.
+    //    operational job status columns ONLY on schema app; ZERO access to audit_logs,
+    //    security_events, users, credentials, sessions, DOB, or outbox payloads.
     const opsIdent = quoteIdent(DATABASE_ROLES.opsReadonly);
-    await client.query(`GRANT USAGE ON SCHEMA public TO ${opsIdent}`);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${opsIdent}`);
     await client.query(`GRANT SELECT ON ${tableList(OPS_READONLY_METADATA_TABLES)} TO ${opsIdent}`);
     await client.query(
       `GRANT SELECT (${columnList([
@@ -502,7 +515,7 @@ export async function provisionDatabaseRoles(
         "next_attempt_at",
         "created_at",
         "published_at",
-      ])}) ON "public"."outbox_events" TO ${opsIdent}`,
+      ])}) ON "app"."outbox_events" TO ${opsIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList([
@@ -511,15 +524,15 @@ export async function provisionDatabaseRoles(
         "legal_hold",
         "requested_at",
         "completed_at",
-      ])}) ON "public"."data_deletion_requests" TO ${opsIdent}`,
+      ])}) ON "app"."data_deletion_requests" TO ${opsIdent}`,
     );
 
     // 10. Disposable test runner role (test DB only).
     if (rolesToManage.includes(DATABASE_ROLES.testRunner)) {
       const testIdent = quoteIdent(DATABASE_ROLES.testRunner);
-      await client.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${testIdent}`);
-      await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ${testIdent}`);
-      await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ${testIdent}`);
+      await client.query(`GRANT USAGE, CREATE ON SCHEMA app TO ${testIdent}`);
+      await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA app TO ${testIdent}`);
+      await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA app TO ${testIdent}`);
     }
 
     // 11. Mandatory post-verification: prove all managed roles have least-privilege attributes

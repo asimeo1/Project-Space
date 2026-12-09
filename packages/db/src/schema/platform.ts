@@ -1,14 +1,15 @@
-import { boolean, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
-export const brandingConfig = pgTable("branding_config", {
+export const brandingConfig = appSchema.table("branding_config", {
   id: uuid("id").defaultRandom().primaryKey(),
   key: text("key").notNull().unique(),
   value: jsonb("value").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const platformSettings = pgTable("platform_settings", {
+export const platformSettings = appSchema.table("platform_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
   key: text("key").notNull().unique(),
   value: jsonb("value").notNull(),
@@ -18,7 +19,7 @@ export const platformSettings = pgTable("platform_settings", {
 /**
  * Account deletion lifecycle stub — soft delete ≠ lawful erasure.
  */
-export const dataDeletionRequests = pgTable("data_deletion_requests", {
+export const dataDeletionRequests = appSchema.table("data_deletion_requests", {
   id: uuid("id").defaultRandom().primaryKey(),
   userId: uuid("user_id")
     .notNull()

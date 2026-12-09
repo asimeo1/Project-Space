@@ -1,12 +1,13 @@
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
  * Opaque server-managed sessions.
  * Canonical token digest: 64-character lowercase hex SHA-256 (`^[0-9a-f]{64}$`).
  */
-export const sessions = pgTable(
+export const sessions = appSchema.table(
   "sessions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -43,7 +44,7 @@ export const sessions = pgTable(
   ],
 );
 
-export const deviceSessions = pgTable(
+export const deviceSessions = appSchema.table(
   "device_sessions",
   {
     id: uuid("id").defaultRandom().primaryKey(),

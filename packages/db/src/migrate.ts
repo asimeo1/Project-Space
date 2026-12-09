@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { verifyConnectedDatabaseIdentity, type VerifyIdentityOptions } from "./db-guard.js";
 import * as schema from "./schema/index.js";
+import { resolvePostgresTlsConfig, type PostgresTlsOptions } from "./tls.js";
 
 const { Pool } = pg;
 
@@ -42,6 +43,8 @@ export interface ApplyMigrationsOptions {
   migrationsFolder?: string;
   /** Optional live PostgreSQL identity verification executed on the pinned client BEFORE DDL. */
   verifyIdentity?: MigrationIdentityExpectation;
+  /** Optional verified TLS configuration (e.g. custom Root CA PEM for hosted Supabase). */
+  tls?: PostgresTlsOptions;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -116,6 +119,7 @@ export async function applyMigrations(
   options: ApplyMigrationsOptions = {},
 ): Promise<void> {
   const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
+  const ssl = resolvePostgresTlsConfig(connectionString, options.tls);
 
   const pool = new Pool({
     connectionString,
@@ -123,6 +127,7 @@ export async function applyMigrations(
     application_name: "retro-social-migrate",
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
+    ...(ssl ? { ssl } : {}),
   });
 
   let client: pg.PoolClient | undefined;

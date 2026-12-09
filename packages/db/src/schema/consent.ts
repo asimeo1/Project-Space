@@ -1,12 +1,12 @@
-import { index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { check } from "drizzle-orm/pg-core";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
  * Policy catalogue + acceptance records. A DB row is not legal authorisation by itself.
  */
-export const legalPolicies = pgTable(
+export const legalPolicies = appSchema.table(
   "legal_policies",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -25,7 +25,7 @@ export const legalPolicies = pgTable(
   ],
 );
 
-export const legalConsentRecords = pgTable(
+export const legalConsentRecords = appSchema.table(
   "legal_consent_records",
   {
     id: uuid("id").defaultRandom().primaryKey(),

@@ -1,20 +1,12 @@
-import {
-  boolean,
-  check,
-  index,
-  pgTable,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { boolean, check, index, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 
 /**
  * Core identity — no credentials, DOB, or MFA secrets.
  * Public API models must not expose email or age fields from related tables.
  */
-export const users = pgTable(
+export const users = appSchema.table(
   "users",
   {
     id: uuid("id").defaultRandom().primaryKey(),
@@ -52,7 +44,7 @@ export const users = pgTable(
   ],
 );
 
-export const reservedUsernames = pgTable(
+export const reservedUsernames = appSchema.table(
   "reserved_usernames",
   {
     usernameNormalized: text("username_normalized").primaryKey(),
@@ -67,7 +59,7 @@ export const reservedUsernames = pgTable(
   ],
 );
 
-export const userEmails = pgTable(
+export const userEmails = appSchema.table(
   "user_emails",
   {
     id: uuid("id").defaultRandom().primaryKey(),

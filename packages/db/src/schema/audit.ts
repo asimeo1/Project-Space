@@ -1,5 +1,6 @@
-import { check, index, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, index, jsonb, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
@@ -7,7 +8,7 @@ import { users } from "./users.js";
  * Ordinary DB rows are NOT claimed tamper-proof; future WORM/hash-chain design is documented in SECURITY_ARCHITECTURE.
  * Restricted DB role access + validated write contracts (`recordAuditLog`) prevent raw secret logging and unauthorized modification.
  */
-export const auditLogs = pgTable(
+export const auditLogs = appSchema.table(
   "audit_logs",
   {
     id: uuid("id").defaultRandom().primaryKey(),

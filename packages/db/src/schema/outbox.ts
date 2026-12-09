@@ -3,20 +3,20 @@ import {
   index,
   integer,
   jsonb,
-  pgTable,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { appSchema } from "./app-schema.js";
 
 /**
  * Transactional outbox — durable event creation only.
  * Delivery processors belong to later phases. Commit outbox rows in the same DB transaction as state changes.
  * Write through `enqueueOutboxEvent` to enforce versioned contracts, payload size limits, and secret rejection.
  */
-export const outboxEvents = pgTable(
+export const outboxEvents = appSchema.table(
   "outbox_events",
   {
     id: uuid("id").defaultRandom().primaryKey(),

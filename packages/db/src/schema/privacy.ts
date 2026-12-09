@@ -1,11 +1,12 @@
-import { boolean, jsonb, pgTable, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, jsonb, timestamp, uuid } from "drizzle-orm/pg-core";
+import { appSchema } from "./app-schema.js";
 import { users } from "./users.js";
 
 /**
  * Privacy settings stub — expand in Phase 3.
  * Minor protective defaults should be set on account create (Phase 1E).
  */
-export const privacySettings = pgTable("privacy_settings", {
+export const privacySettings = appSchema.table("privacy_settings", {
   userId: uuid("user_id")
     .primaryKey()
     .references(() => users.id, { onDelete: "restrict" }),

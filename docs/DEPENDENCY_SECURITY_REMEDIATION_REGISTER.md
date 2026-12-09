@@ -17,7 +17,7 @@ Related: `PHASE_1A_SECURITY_REVIEW.md`, `PHASE_1B_EXTERNAL_AUDIT_RESPONSE.md` (`
 
 | Gate | Status (Phase 1B Rev 1) | Deadline |
 |---|---|---|
-| Zod production high (`GHSA-mrhx-c7xc-m3w5`) | **Open — tracked expiring exception (`2027-01-31`)** | Mandatory review/remediation before **Phase 1C** authentication approval |
+| Zod production high (`GHSA-mrhx-c7xc-m3w5`) | **Remediated (`zod@4.6.7`, 0 active exceptions)** | Closed in Phase 1B-S Stage A |
 | PostCSS / Next.js production highs & moderates | **Remediated** (`postcss >=8.5.23` override; 0 PostCSS advisories) | Closed in Phase 1B Rev 1 |
 | Vitest UI / Tinypool dev criticals & Vite dev high | **Remediated** (`vitest ^4.1.12`, `vite ^6.4.4`, `tinypool >=2.1.2`; 0 critical advisories) | Closed in Phase 1B Rev 1 |
 | NestJS SSE moderate (`GHSA-36xv-jgw5-4q75`) | **Open (moderate, unreachable — no SSE usage)** | Before enabling **SSE** functionality |
@@ -27,22 +27,7 @@ Do **not** suppress advisories broadly. Re-run `pnpm security:audit` after any d
 
 ---
 
-## Remaining Advisories (4 total: 0 critical, 1 high, 2 moderate, 1 low)
-
-### REG-DEP-001 — Zod memory exhaustion (High — Production)
-
-| Field | Value |
-|---|---|
-| Advisory | `GHSA-mrhx-c7xc-m3w5` (CVE-2023-54404) |
-| Package / version | `zod@3.25.76` (patched in `>=4.6.6`) |
-| Chain | `packages/config` → apps (`api`/`web`/`worker`) |
-| Severity | **High** |
-| Classification | Production (tracked in `security/dependency-audit-baseline.json`, expires `2027-01-31`) |
-| Exploit prerequisites | Attacker submits oversized constrained collections to an unbounded Zod array/record schema |
-| Reachability (now) | Limited — validates server environment variables only; no public HTTP request DTOs or authentication endpoints exist in Phase 1B |
-| Current mitigation | No public Zod request validation; mandatory major-upgrade/review gate prior to Phase 1C authentication approval |
-| Remediation deadline | Before Phase 1C authentication approval (`expiresAt: 2027-01-31`) |
-| Verification | `pnpm security:audit`; Zod 4 migration or proven bounded-schema review before Phase 1C sign-off |
+## Remaining Advisories (3 total: 0 critical, 0 high, 2 moderate, 1 low — 0 active exceptions)
 
 ### REG-DEP-006 — NestJS SSE injection (Moderate — Production)
 
@@ -69,6 +54,9 @@ Do **not** suppress advisories broadly. Re-run `pnpm security:audit` after any d
 
 ## Remediated Advisories
 
+### Remediated in Phase 1B-S Stage A (1 production high advisory eliminated — 0 active exceptions)
+- **REG-DEP-001 (Zod production high `GHSA-mrhx-c7xc-m3w5`):** Upgraded `@retro-social/config` from `zod@^3.24.1` to verified published `zod@^4.6.7`, adapted `public.ts` (`z.url()`), regenerated `pnpm-lock.yaml` (confirmed zero `<4.6.6` `zod` entries remain), and cleared `security/dependency-audit-baseline.json` (`exceptions: []`). Verified `pnpm security:audit` passes with **0 critical, 0 high, 0 active exceptions**.
+
 ### Remediated in Phase 1B Revision 1 (18 advisories eliminated)
 - **REG-DEP-002 / 003 / 004 / 005 (PostCSS ×4: 2 high, 2 moderate):** Eliminated via `pnpm.overrides.postcss = ">=8.5.23"`.
 - **REG-DEP-007 (Vitest UI critical `GHSA-5xrq-8626-4rwp` + `@vitest/mocker` moderates):** Eliminated by upgrading workspace `vitest` to `^4.1.12`.
@@ -87,3 +75,4 @@ Do **not** suppress advisories broadly. Re-run `pnpm security:audit` after any d
 | 2026-12-09 | Register created at Phase 1B start; owner remediation gates recorded |
 | 2026-12-09 | Phase 1B Revision 1 (`P1B-10`): remediated all 3 dev criticals (Vitest/Tinypool), Vite high, and all 4 PostCSS advisories (22 → 4 total advisories; 0 critical, 1 tracked expiring high for Zod); enforced fail-closed CI gate `scripts/check-dependency-audit.mjs` |
 | 2026-12-09 | Phase 1B Final Targeted Hardening (`REV1-02`): hardened `scripts/check-dependency-audit.mjs` with strict plain-object/advisory schema validation, real calendar expiration validation, duplicate exception detection, exact severity enforcement (`high -> critical` fails closed), dual `--prod` + full audit scope enforcement, and strict process exit/signal validation |
+| 2026-12-09 | Phase 1B-S Stage A: remediated `REG-DEP-001` (`GHSA-mrhx-c7xc-m3w5`) by upgrading `@retro-social/config` to `zod@4.6.7` and clearing `security/dependency-audit-baseline.json` (`exceptions: []`; 0 critical / 0 high / 0 active exceptions) |

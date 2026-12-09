@@ -22,6 +22,7 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
     const setupPool = new Pool({ connectionString: testUrl, max: 1 });
     try {
       await setupPool.query(`DROP SCHEMA IF EXISTS drizzle CASCADE`);
+      await setupPool.query(`DROP SCHEMA IF EXISTS app CASCADE`);
       await setupPool.query(`DROP SCHEMA IF EXISTS public CASCADE`);
       await setupPool.query(`CREATE SCHEMA public`);
       await setupPool.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
@@ -37,14 +38,14 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
     const verifyPool = new Pool({ connectionString: testUrl, max: 1 });
     try {
       const tables = await verifyPool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
       expect(tables.rows[0]?.n).toBe(26);
 
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(3);
+      expect(migs.rows[0]?.n).toBe(4);
     } finally {
       await verifyPool.end();
     }
@@ -127,14 +128,14 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
     const verifyPool = new Pool({ connectionString: testUrl, max: 1 });
     try {
       const tables = await verifyPool.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
       expect(tables.rows[0]?.n).toBe(26);
 
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(3);
+      expect(migs.rows[0]?.n).toBe(4);
     } finally {
       await verifyPool.end();
     }

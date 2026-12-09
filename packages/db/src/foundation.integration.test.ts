@@ -107,7 +107,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     await applyMigrations(url);
 
     const tables = await handle.pool.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+      `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
     expect(tables.rows[0]?.n).toBe(26);
   });
@@ -690,7 +690,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Non-boolean values inside age_restrictions JSONB rejected directly by PostgreSQL
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
          VALUES ($1, '2000-01-01', 'eligible_16_plus', 'adult', 'self_declared',
            '{"allowPublicShowcase":"false","allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":false}'::jsonb)`,
@@ -703,7 +703,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Extra unapproved keys inside age_restrictions rejected directly by PostgreSQL
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
          VALUES ($1, '2000-01-01', 'eligible_16_plus', 'adult', 'self_declared',
            '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":false,"bypassSafety":true}'::jsonb)`,
@@ -716,7 +716,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Direct DB write CANNOT create permissive minor_16_17 restriction state
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
          VALUES ($1, '2010-01-01', 'eligible_16_plus', 'minor_16_17', 'self_declared',
            '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
@@ -729,7 +729,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Direct DB write CANNOT create permissive unverified adult restriction state
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'self_declared',
            '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
@@ -742,7 +742,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Failed or manual_review assurance CANNOT be marked eligible_16_plus
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'failed')`,
         [u2!.id],
@@ -754,7 +754,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     // REV1-01: Verified status WITHOUT verified_assurance_record_id rejected by DB CHECK
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', NULL)`,
         [u2!.id],
@@ -770,7 +770,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       .returning();
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2)`,
         [u2!.id, pendingRec!.id],
@@ -785,7 +785,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       .returning();
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2)`,
         [u2!.id, otherUserVerifiedRec!.id],
@@ -801,7 +801,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       .returning();
     await expectPgError(
       handle.pool.query(
-        `INSERT INTO public.user_age_state
+        `INSERT INTO app.user_age_state
            (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id, manual_age_lock, age_restrictions)
          VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2, true,
            '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
