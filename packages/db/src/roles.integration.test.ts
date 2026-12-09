@@ -1,0 +1,397 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import {
+  createMigratedTestDb,
+  requireDisposableTestDatabaseUrl,
+  truncateAllAppTables,
+} from "./test-utils.js";
+import type { DbHandle } from "./client.js";
+import {
+  buildRoleConnectionString,
+  DATABASE_ROLES,
+  inspectRoleAttributes,
+  provisionDatabaseRoles,
+} from "./roles.js";
+import { users, userEmails } from "./schema/users.js";
+import { credentials } from "./schema/credentials.js";
+import { sessions } from "./schema/sessions.js";
+import { mfaFactors } from "./schema/mfa.js";
+import { userAgeState } from "./schema/age.js";
+import { hashTokenSha256 } from "./crypto-format.js";
+import { enqueueOutboxEvent, recordAuditLog, recordSecurityEvent } from "./events.js";
+
+const { Pool } = pg;
+
+const DISTINCT_TEST_PASSWORDS = {
+  migrator: "local_test_migrator_pw_only_1234",
+  apiRuntime: "local_test_api_runtime_pw_only_1234",
+  workerRuntime: "local_test_worker_pw_only_1234",
+  opsReadonly: "local_test_ops_readonly_pw_1234",
+  testRunner: "local_test_runner_pw_only_1234",
+} as const;
+
+function getPgErrorCode(err: unknown): string | undefined {
+  if (typeof err === "object" && err !== null) {
+    const rec = err as { code?: unknown; cause?: { code?: unknown } };
+    if (typeof rec.code === "string") return rec.code;
+    if (typeof rec.cause?.code === "string") return rec.cause.code;
+  }
+  return undefined;
+}
+
+async function expectInsufficientPrivilege(promise: Promise<unknown>, desc: string): Promise<void> {
+  try {
+    await promise;
+    expect.unreachable(`Expected PostgreSQL 42501 insufficient_privilege for: ${desc}`);
+  } catch (err) {
+    expect(getPgErrorCode(err), `Expected SQLSTATE 42501 for: ${desc}`).toBe("42501");
+  }
+}
+
+describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level least privilege", () => {
+  let adminHandle: DbHandle;
+  let testUrl: string;
+  let apiPool: pg.Pool;
+  let workerPool: pg.Pool;
+  let opsPool: pg.Pool;
+
+  beforeAll(async () => {
+    testUrl = requireDisposableTestDatabaseUrl();
+    adminHandle = await createMigratedTestDb(testUrl);
+
+    await provisionDatabaseRoles(testUrl, {
+      rolePasswords: DISTINCT_TEST_PASSWORDS,
+      allowSharedTestPassword: false,
+      includeTestRunner: true,
+    });
+
+    apiPool = new Pool({
+      connectionString: buildRoleConnectionString(
+        testUrl,
+        DATABASE_ROLES.apiRuntime,
+        DISTINCT_TEST_PASSWORDS.apiRuntime,
+      ),
+      max: 2,
+      application_name: "retro-social-test-api-role",
+    });
+
+    workerPool = new Pool({
+      connectionString: buildRoleConnectionString(
+        testUrl,
+        DATABASE_ROLES.workerRuntime,
+        DISTINCT_TEST_PASSWORDS.workerRuntime,
+      ),
+      max: 2,
+      application_name: "retro-social-test-worker-role",
+    });
+
+    opsPool = new Pool({
+      connectionString: buildRoleConnectionString(
+        testUrl,
+        DATABASE_ROLES.opsReadonly,
+        DISTINCT_TEST_PASSWORDS.opsReadonly,
+      ),
+      max: 2,
+      application_name: "retro-social-test-ops-role",
+    });
+  });
+
+  afterAll(async () => {
+    await Promise.all([apiPool?.end(), workerPool?.end(), opsPool?.end()]);
+    await adminHandle?.close();
+  });
+
+  beforeEach(async () => {
+    await truncateAllAppTables(adminHandle);
+  });
+
+  it("enforces NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, NOINHERIT and zero inherited memberships on all managed roles", async () => {
+    const attrs = await inspectRoleAttributes(testUrl);
+    expect(attrs.length).toBeGreaterThanOrEqual(4);
+    for (const role of attrs) {
+      expect(role.rolsuper).toBe(false);
+      expect(role.rolcreatedb).toBe(false);
+      expect(role.rolcreaterole).toBe(false);
+      expect(role.rolreplication).toBe(false);
+      expect(role.rolbypassrls).toBe(false);
+      expect(role.rolinherit).toBe(false);
+      expect(role.inheritedRoles).toEqual([]);
+    }
+  });
+
+  it("revokes CREATE and USAGE privileges on schemas public and app from PUBLIC", async () => {
+    const res = await adminHandle.pool.query<{
+      pub_create: boolean;
+      app_create: boolean;
+      app_usage: boolean;
+    }>(
+      `SELECT
+         has_schema_privilege('public', 'public', 'CREATE') AS pub_create,
+         has_schema_privilege('public', 'app', 'CREATE') AS app_create,
+         has_schema_privilege('public', 'app', 'USAGE') AS app_usage`,
+    );
+    expect(res.rows[0]?.pub_create).toBe(false);
+    expect(res.rows[0]?.app_create).toBe(false);
+    expect(res.rows[0]?.app_usage).toBe(false);
+  });
+
+  it("blocks retro_api_runtime from DDL and from modifying or deleting audit_logs", async () => {
+    const [u] = await adminHandle.db
+      .insert(users)
+      .values({
+        username: "role_test_user",
+        usernameNormalized: "role_test_user",
+        displayName: "Role Test",
+        accountStatus: "active",
+      })
+      .returning();
+
+    const logRow = await recordAuditLog(adminHandle.db, {
+      category: "staff.role.assign",
+      actorUserId: u!.id,
+      targetUserId: u!.id,
+      outcome: "success",
+      meta: { roleKey: "moderator" },
+    });
+
+    const readRes = await apiPool.query(`SELECT id FROM app.audit_logs WHERE id = $1`, [logRow.id]);
+    expect(readRes.rowCount).toBe(1);
+
+    await apiPool.query(
+      `INSERT INTO app.audit_logs (category, outcome, meta) VALUES ('staff.audit.read', 'success', '{}'::jsonb)`,
+    );
+
+    await expectInsufficientPrivilege(
+      apiPool.query(`CREATE TABLE app.unauthorized_ddl_test (id int)`),
+      "api CREATE TABLE",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`ALTER TABLE app.users ADD COLUMN unauthorized_col text`),
+      "api ALTER TABLE",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.audit_logs SET outcome = 'failure' WHERE id = $1`, [logRow.id]),
+      "api UPDATE audit_logs",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.audit_logs WHERE id = $1`, [logRow.id]),
+      "api DELETE audit_logs",
+    );
+  });
+
+  it("enforces strict table and column-level limits on retro_worker_runtime (no session token digests, identity PII, DOB mutation, or secrets)", async () => {
+    const [u] = await adminHandle.db
+      .insert(users)
+      .values({
+        username: "worker_scope_user",
+        usernameNormalized: "worker_scope_user",
+        displayName: "Worker Scope",
+        accountStatus: "active",
+      })
+      .returning();
+
+    await adminHandle.db.insert(userEmails).values({
+      userId: u!.id,
+      email: "worker.test@example.test",
+      emailNormalized: "worker.test@example.test",
+      isPrimary: true,
+    });
+
+    await adminHandle.db.insert(credentials).values({
+      userId: u!.id,
+      passwordHash: "!disabled:synthetic_dev_fixture_not_for_auth",
+      passwordAlgo: "synthetic_disabled",
+    });
+
+    await adminHandle.db.insert(mfaFactors).values({
+      userId: u!.id,
+      method: "totp",
+      secretEncrypted: "ciphertext_placeholder",
+      keyVersion: "v1",
+    });
+
+    const now = new Date();
+    await adminHandle.db.insert(sessions).values({
+      userId: u!.id,
+      tokenHash: hashTokenSha256("worker-cannot-read-this-token"),
+      createdAt: now,
+      lastSeenAt: now,
+      idleExpiresAt: new Date(now.getTime() + 3600_000),
+      absoluteExpiresAt: new Date(now.getTime() + 86400_000),
+      ip: "203.0.113.10",
+    });
+
+    await adminHandle.db.insert(userAgeState).values({
+      userId: u!.id,
+      dateOfBirth: "2000-01-01",
+      ageEligibility: "eligible_16_plus",
+      ageBand: "adult",
+      ageAssuranceStatus: "self_declared",
+    });
+
+    // Allowed: worker can query non-sensitive columns on sessions/users/outbox and insert security_events
+    expect(
+      (await workerPool.query(`SELECT id, idle_expires_at, revoked_at FROM app.sessions`)).rowCount,
+    ).toBe(1);
+    expect((await workerPool.query(`SELECT id, account_status FROM app.users`)).rowCount).toBe(1);
+    await workerPool.query(
+      `INSERT INTO app.security_events (category, outcome, meta) VALUES ('worker.job.checked', 'success', '{}'::jsonb)`,
+    );
+    await workerPool.query(
+      `UPDATE app.user_age_state SET reconciled_at = NOW() WHERE user_id = $1`,
+      [u!.id],
+    );
+
+    // Prohibited (REV1-03): worker CANNOT read session token digests, IPs, user PII, emails, credentials, MFA, or audit logs
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT token_hash FROM app.sessions`),
+      "worker SELECT sessions.token_hash",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT ip FROM app.sessions`),
+      "worker SELECT sessions.ip",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT username, display_name FROM app.users`),
+      "worker SELECT users PII",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.user_emails`),
+      "worker SELECT user_emails",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.credentials`),
+      "worker SELECT credentials",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.mfa_factors`),
+      "worker SELECT mfa_factors",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.mfa_recovery_codes`),
+      "worker SELECT mfa_recovery_codes",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.audit_logs`),
+      "worker SELECT audit_logs",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.security_events`),
+      "worker SELECT security_events",
+    );
+
+    // Prohibited (REV1-03): worker CANNOT mutate date_of_birth or manual_age_lock or run DDL
+    await expectInsufficientPrivilege(
+      workerPool.query(
+        `UPDATE app.user_age_state SET date_of_birth = '1990-01-01' WHERE user_id = $1`,
+        [u!.id],
+      ),
+      "worker UPDATE user_age_state.date_of_birth",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`UPDATE app.user_age_state SET manual_age_lock = false WHERE user_id = $1`, [
+        u!.id,
+      ]),
+      "worker UPDATE user_age_state.manual_age_lock",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`CREATE TABLE app.worker_ddl_forbidden (id int)`),
+      "worker CREATE TABLE",
+    );
+  });
+
+  it("restricts retro_ops_readonly to non-PII operational metadata and blocks audit/security/user/payload reads and all writes", async () => {
+    const [u] = await adminHandle.db
+      .insert(users)
+      .values({
+        username: "ops_hidden_user",
+        usernameNormalized: "ops_hidden_user",
+        displayName: "Ops Hidden",
+        accountStatus: "active",
+      })
+      .returning();
+
+    await recordSecurityEvent(adminHandle.db, {
+      category: "auth.login.failed",
+      userId: u!.id,
+      outcome: "failure",
+      ip: "203.0.113.55",
+      meta: {},
+    });
+    await enqueueOutboxEvent(adminHandle.db, {
+      eventType: "user.registered",
+      payload: { userId: u!.id },
+    });
+
+    // Allowed: ops can read non-PII metadata and non-payload outbox status columns
+    const outboxStatus = await opsPool.query(
+      `SELECT id, event_type, status, attempt_count FROM app.outbox_events`,
+    );
+    expect(outboxStatus.rowCount).toBe(1);
+    expect((await opsPool.query(`SELECT id, key FROM app.roles`)).rowCount).toBe(0);
+
+    // Prohibited (REV1-03): ops CANNOT read audit_logs, security_events, users, credentials, sessions, DOB, or outbox payloads
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.audit_logs`),
+      "ops SELECT audit_logs",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.security_events`),
+      "ops SELECT security_events",
+    );
+    await expectInsufficientPrivilege(opsPool.query(`SELECT * FROM app.users`), "ops SELECT users");
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT payload FROM app.outbox_events`),
+      "ops SELECT outbox_events.payload",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.credentials`),
+      "ops SELECT credentials",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.sessions`),
+      "ops SELECT sessions",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.user_age_state`),
+      "ops SELECT user_age_state",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`INSERT INTO app.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
+      "ops INSERT platform_settings",
+    );
+  });
+
+  it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {
+    // Grant an extraneous stale privilege to retro_ops_readonly and verify re-provisioning revokes it
+    await adminHandle.pool.query(
+      `GRANT SELECT ON app.audit_logs TO "${DATABASE_ROLES.opsReadonly}"`,
+    );
+    expect((await opsPool.query(`SELECT id FROM app.audit_logs`)).rowCount).toBe(0);
+
+    await provisionDatabaseRoles(testUrl, {
+      rolePasswords: DISTINCT_TEST_PASSWORDS,
+      allowSharedTestPassword: false,
+      includeTestRunner: true,
+    });
+
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT id FROM app.audit_logs`),
+      "ops SELECT audit_logs after stale grant cleanup",
+    );
+
+    // Temporarily elevate a managed role with CREATEROLE; provisionDatabaseRoles MUST fail closed
+    await adminHandle.pool.query(`ALTER ROLE "${DATABASE_ROLES.opsReadonly}" CREATEROLE`);
+    try {
+      await expect(
+        provisionDatabaseRoles(testUrl, {
+          rolePasswords: DISTINCT_TEST_PASSWORDS,
+          allowSharedTestPassword: false,
+          includeTestRunner: true,
+        }),
+      ).rejects.toThrow(/unexpected elevated privileges/i);
+    } finally {
+      await adminHandle.pool.query(`ALTER ROLE "${DATABASE_ROLES.opsReadonly}" NOCREATEROLE`);
+    }
+  });
+});

@@ -11,7 +11,9 @@ Modular monolith on **TypeScript + Node.js**, split into deployable processes th
 | Worker | `apps/worker` | BullMQ jobs (moderation, media, email, XP) |
 | Sandbox | `apps/sandbox-renderer` | Untrusted profile/layout HTML host |
 
-Shared packages: `packages/shared` (types), `packages/db` (Drizzle schema), `packages/moderation` (parsers/filters), `packages/design-tokens`, `packages/branding`, `packages/config`.
+Shared packages: `packages/shared` (types), `packages/db` (Drizzle schema + migrations + server client), `packages/moderation` (parsers/filters), `packages/design-tokens`, `packages/branding`, `packages/config`, `packages/logger`.
+
+Phase **1B** delivers the identity/security schema foundation in `packages/db` (users, credentials, sessions, tokens, MFA, age, consent, RBAC, audit, outbox). Auth **endpoints** remain Phase 1C. Social/blog/forum tables are **not** created early.
 
 ## High-level diagram
 
@@ -37,7 +39,25 @@ flowchart TB
 
 ## Domain modules
 
-Identity · Accounts · Profiles · ProfileRendering · ProfileEditor · Friends · Feed · Posts · Comments · Messaging · Forums · Communities · Layouts · Assets · Search · Progression · Achievements · Leaderboards · Subscriptions · Moderation · Enforcement · Reports · Appeals · Incidents · Administration · Analytics · Notifications · AuditLogging · Security · Branding · Media · LinkPolicy · RateLimit
+Identity · Accounts · Profiles · ProfileRendering · ProfileEditor · Friends · Feed · Posts · Blogs · BlogQualityEngine · BlogRanking · Comments · Messaging · Forums · Communities · Layouts · Assets · Search · Progression · Achievements · Leaderboards · Subscriptions · Moderation · Enforcement · Reports · Appeals · Incidents · Administration · Analytics · Notifications · AuditLogging · Security · Branding · Media · LinkPolicy · RateLimit
+
+### Blogs Quality & Ranking Architecture (Phase 6+ — planned, not implemented in Phase 1B)
+
+The **Blog Quality Engine** and **Blog Ranking Engine** operate as worker/API components **strictly downstream of Universal Safety Moderation** (see [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md)):
+
+```mermaid
+flowchart LR
+  blogSubmit[Blog_Or_Revision] --> safetyMod[Universal_Safety_Moderation_Fail_Closed]
+  safetyMod -->|quarantine_or_reject| safetyBlock[Blocked_Or_Quarantined]
+  safetyMod -->|approved| detChecks[Deterministic_Spam_Duplicate_Checks]
+  detChecks --> aiQuality[AI_Quality_Assessment_Structured_Advisory]
+  aiQuality -->|outage_fallback| unrankedApproved[Approved_No_Quality_Ranked_Discovery]
+  aiQuality -->|scored| rankingEngine[Organic_And_Personalised_Ranking]
+```
+
+- Mandatory safety moderation is **fail-closed**; a Blog Quality Engine outage never bypasses safety and instead excludes unassessed entries from quality-ranked discovery (`Top Entries`, `For You`, `Rising Blogs`).
+- Deterministic checks (hashing, near-duplicate shingles, repetition/entropy, burst rules) run before AI calls; AI outputs are structured advisory JSON only and never trigger privileged account actions.
+- All discovery and recommendation queries enforce visibility, minor protections, blocks, moderation states, and account restrictions.
 
 ### Dependency rules
 

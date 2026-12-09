@@ -1,0 +1,570 @@
+import pg from "pg";
+import {
+  assertDisposableTestDatabaseUrl,
+  assertSeedTargetDatabaseUrl,
+  DISPOSABLE_TEST_ROLE_RE,
+  parsePostgresUrl,
+  verifyConnectedDatabaseIdentity,
+} from "./db-guard.js";
+import { buildPostgresPoolConfig } from "./tls.js";
+
+const { Pool } = pg;
+
+export const DATABASE_ROLES = {
+  migrator: "retro_migrator",
+  apiRuntime: "retro_api_runtime",
+  workerRuntime: "retro_worker_runtime",
+  opsReadonly: "retro_ops_readonly",
+  testRunner: "retro_test_runner",
+} as const;
+
+export type DatabaseRoleKey = keyof typeof DATABASE_ROLES;
+export type DatabaseRoleName = (typeof DATABASE_ROLES)[DatabaseRoleKey];
+
+export interface ProvisionRolesOptions {
+  /**
+   * Distinct per-role passwords (recommended; mandatory for any non-disposable provisioning).
+   * In production, PostgreSQL roles MUST be provisioned via IaC/DBA tooling with distinct
+   * secrets-manager-managed credentials per role — NEVER via this local/test script.
+   */
+  rolePasswords?: Partial<Record<DatabaseRoleKey, string>>;
+  /**
+   * Convenience shared password strictly restricted to isolated disposable local/test DBs.
+   * Ignored unless `allowSharedTestPassword` is true (default true ONLY when `rolePasswords` is omitted in APP_ENV=test/local).
+   */
+  rolePassword?: string;
+  /** Explicitly acknowledge shared-password mode for isolated disposable test/local environments only. */
+  allowSharedTestPassword?: boolean;
+  /** Whether to include the disposable test runner role (true for test DBs). */
+  includeTestRunner?: boolean;
+}
+
+export interface RoleAttributeInspection {
+  rolname: string;
+  rolsuper: boolean;
+  rolcreatedb: boolean;
+  rolcreaterole: boolean;
+  rolreplication: boolean;
+  rolbypassrls: boolean;
+  rolinherit: boolean;
+  inheritedRoles: string[];
+}
+
+const API_MUTABLE_TABLES = [
+  "users",
+  "reserved_usernames",
+  "user_emails",
+  "credentials",
+  "sessions",
+  "device_sessions",
+  "account_tokens",
+  "mfa_factors",
+  "mfa_recovery_codes",
+  "user_age_state",
+  "age_assurance_records",
+  "legal_policies",
+  "legal_consent_records",
+  "permissions",
+  "roles",
+  "role_permissions",
+  "user_roles",
+  "staff_invites",
+  "outbox_events",
+  "branding_config",
+  "platform_settings",
+  "data_deletion_requests",
+  "privacy_settings",
+] as const;
+
+/** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
+const APPEND_ONLY_AUDIT_TABLES = [
+  "audit_logs",
+  "security_events",
+  "role_assignment_history",
+] as const;
+
+/** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
+const OPS_READONLY_METADATA_TABLES = [
+  "platform_settings",
+  "branding_config",
+  "legal_policies",
+  "roles",
+  "permissions",
+  "role_permissions",
+] as const;
+
+function quoteIdent(name: string): string {
+  if (!/^[a-z_][a-z0-9_]*$/.test(name)) {
+    throw new Error(`Invalid SQL identifier: "${name}"`);
+  }
+  return `"${name}"`;
+}
+
+function quoteLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+function tableList(names: readonly string[]): string {
+  return names.map((t) => `"app".${quoteIdent(t)}`).join(", ");
+}
+
+function columnList(cols: readonly string[]): string {
+  return cols.map((c) => quoteIdent(c)).join(", ");
+}
+
+function resolveRolePassword(
+  roleKey: DatabaseRoleKey,
+  options: ProvisionRolesOptions,
+  appEnv: string | undefined,
+): string {
+  const specific = options.rolePasswords?.[roleKey];
+  if (specific !== undefined) {
+    if (specific.length < 12) {
+      throw new Error(
+        `Password for role "${DATABASE_ROLES[roleKey]}" must be at least 12 characters`,
+      );
+    }
+    return specific;
+  }
+
+  // Shared password is strictly restricted to isolated disposable test/local provisioning.
+  if (appEnv !== "test" && appEnv !== "local") {
+    throw new Error("Shared role passwords are forbidden outside local/test environments");
+  }
+  if (options.allowSharedTestPassword === false) {
+    throw new Error(
+      `Missing distinct password for role "${DATABASE_ROLES[roleKey]}" while allowSharedTestPassword=false`,
+    );
+  }
+  if (!options.rolePassword || options.rolePassword.length < 12) {
+    throw new Error(
+      `Provide distinct rolePasswords or a local/test rolePassword (>= 12 chars) for "${DATABASE_ROLES[roleKey]}"`,
+    );
+  }
+  return options.rolePassword;
+}
+
+/**
+ * Construct a PostgreSQL connection URL for a specific provisioned role against the same target DB.
+ */
+export function buildRoleConnectionString(
+  baseConnectionString: string,
+  roleName: DatabaseRoleName,
+  rolePassword: string,
+): string {
+  const parsed = new URL(baseConnectionString);
+  parsed.username = roleName;
+  parsed.password = rolePassword;
+  return parsed.toString();
+}
+
+async function queryManagedRoleAttributes(
+  client: pg.PoolClient | pg.Pool,
+  roleNames: readonly string[],
+): Promise<RoleAttributeInspection[]> {
+  const res = await client.query<{
+    rolname: string;
+    rolsuper: boolean;
+    rolcreatedb: boolean;
+    rolcreaterole: boolean;
+    rolreplication: boolean;
+    rolbypassrls: boolean;
+    rolinherit: boolean;
+    inherited_roles: string[];
+  }>(
+    `SELECT
+       r.rolname,
+       r.rolsuper,
+       r.rolcreatedb,
+       r.rolcreaterole,
+       r.rolreplication,
+       r.rolbypassrls,
+       r.rolinherit,
+       COALESCE(
+         ARRAY_AGG(parent.rolname::text ORDER BY parent.rolname::text) FILTER (WHERE parent.rolname IS NOT NULL),
+         ARRAY[]::text[]
+       ) AS inherited_roles
+     FROM pg_roles AS r
+     LEFT JOIN pg_auth_members AS m ON m.member = r.oid
+     LEFT JOIN pg_roles AS parent ON parent.oid = m.roleid
+     WHERE r.rolname = ANY($1::text[])
+     GROUP BY r.rolname, r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolreplication, r.rolbypassrls, r.rolinherit
+     ORDER BY r.rolname ASC`,
+    [roleNames],
+  );
+
+  return res.rows.map((r) => ({
+    rolname: r.rolname,
+    rolsuper: r.rolsuper,
+    rolcreatedb: r.rolcreatedb,
+    rolcreaterole: r.rolcreaterole,
+    rolreplication: r.rolreplication,
+    rolbypassrls: r.rolbypassrls,
+    rolinherit: r.rolinherit,
+    inheritedRoles: r.inherited_roles ?? [],
+  }));
+}
+
+function assertNoUnexpectedElevatedPrivileges(
+  inspections: readonly RoleAttributeInspection[],
+  phase: "pre-check" | "post-check",
+): void {
+  for (const role of inspections) {
+    const violations: string[] = [];
+    if (role.rolsuper) violations.push("SUPERUSER");
+    if (role.rolcreatedb) violations.push("CREATEDB");
+    if (role.rolcreaterole) violations.push("CREATEROLE");
+    if (role.rolreplication) violations.push("REPLICATION");
+    if (role.rolbypassrls) violations.push("BYPASSRLS");
+    if (role.inheritedRoles.length > 0) {
+      violations.push(`MEMBERSHIPS(${role.inheritedRoles.join(",")})`);
+    }
+    if (violations.length > 0) {
+      throw new Error(
+        `Role provisioning ${phase} failed: managed role "${role.rolname}" possesses unexpected elevated privileges: ${violations.join(", ")}`,
+      );
+    }
+  }
+}
+
+/**
+ * Provision least-privilege PostgreSQL roles and explicit table/column grants on a verified
+ * local development or disposable test database (P1B-07, REV1-03).
+ *
+ * Safeguards:
+ * - Verifies URL target, environment (`local` or `test`), AND live connected PostgreSQL identity
+ *   BEFORE issuing any role DDL or grant/revoke statements.
+ * - Inspects existing managed roles and memberships in `pg_roles` / `pg_auth_members` and fails
+ *   closed if an existing managed role has unexpected elevated privileges or memberships.
+ * - Never touches unrelated database roles.
+ * - Explicitly enforces NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, NOINHERIT
+ *   and post-verifies all attributes against `pg_roles`.
+ * - Revokes stale database, schema (`public` & `drizzle`), table, sequence, and routine grants
+ *   before applying minimal grants.
+ * - Restricts `retro_worker_runtime` using column-level grants (zero access to `sessions.token_hash`
+ *   or sensitive `users` PII; cannot mutate `user_age_state.date_of_birth` or `manual_age_lock`).
+ * - Restricts `retro_ops_readonly` to non-PII operational metadata (zero access to `audit_logs`,
+ *   `security_events`, `users`, credentials, sessions, or DOB).
+ *
+ * Production provisioning distinction:
+ * - Production databases MUST provision roles out-of-band via IaC/DBA automation with distinct
+ *   per-role secrets stored in a secrets manager — NEVER via this local/test script.
+ */
+export async function provisionDatabaseRoles(
+  adminConnectionString: string | undefined,
+  options: ProvisionRolesOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const appEnv = env.APP_ENV?.trim();
+  const validated =
+    appEnv === "test"
+      ? {
+          target: assertDisposableTestDatabaseUrl(adminConnectionString, env),
+          allowedRolePattern: DISPOSABLE_TEST_ROLE_RE,
+        }
+      : assertSeedTargetDatabaseUrl(adminConnectionString, env);
+
+  const dbIdent = quoteIdent(validated.target.database);
+
+  const roleKeysToManage: DatabaseRoleKey[] = [
+    "migrator",
+    "apiRuntime",
+    "workerRuntime",
+    "opsReadonly",
+  ];
+  if (options.includeTestRunner ?? appEnv === "test") {
+    roleKeysToManage.push("testRunner");
+  }
+
+  // Resolve and validate all role passwords up front before connecting.
+  const passwordsByRole = new Map<DatabaseRoleName, string>();
+  for (const key of roleKeysToManage) {
+    passwordsByRole.set(DATABASE_ROLES[key], resolveRolePassword(key, options, appEnv));
+  }
+  const rolesToManage = roleKeysToManage.map((k) => DATABASE_ROLES[k]);
+
+  const pool = new Pool(
+    buildPostgresPoolConfig(adminConnectionString!, {
+      max: 1,
+      applicationName: "retro-social-provision-roles",
+      connectionTimeoutMillis: 10_000,
+    }),
+  );
+
+  let client: pg.PoolClient | undefined;
+  try {
+    client = await pool.connect();
+
+    // 1. Live connected database identity verification BEFORE any role DDL or grants.
+    const identity = await verifyConnectedDatabaseIdentity(
+      client,
+      validated.target.database,
+      validated.allowedRolePattern,
+      { allowSuperuser: appEnv === "local" },
+    );
+
+    // 2. Inspect existing managed roles & memberships; fail closed on unexpected elevation.
+    const preCheck = await queryManagedRoleAttributes(client, rolesToManage);
+    assertNoUnexpectedElevatedPrivileges(preCheck, "pre-check");
+
+    // 3. Create or update managed non-superuser login roles with explicit least-privilege attributes.
+    // Note: PostgreSQL 16 allows superusers to set all five flags explicitly; non-superuser CREATEROLE
+    // roles without CREATEDB can set LOGIN NOINHERIT NOCREATEROLE (PG 16 rejects specifying NOCREATEDB
+    // on ALTER ROLE when the caller itself lacks CREATEDB, while guaranteeing NOSUPERUSER/NOCREATEDB/
+    // NOREPLICATION/NOBYPASSRLS on creation), and our pre-check + mandatory post-check against pg_roles
+    // proves all five attributes are FALSE.
+    const privilegeClauses = identity.isSuperuser
+      ? "LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+      : "LOGIN NOINHERIT NOCREATEROLE";
+
+    for (const roleName of rolesToManage) {
+      const roleIdent = quoteIdent(roleName);
+      const pwLit = quoteLiteral(passwordsByRole.get(roleName)!);
+      await client.query(`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = ${quoteLiteral(roleName)}) THEN
+            CREATE ROLE ${roleIdent}
+              ${privilegeClauses}
+              PASSWORD ${pwLit};
+          ELSE
+            ALTER ROLE ${roleIdent}
+              ${privilegeClauses}
+              PASSWORD ${pwLit};
+          END IF;
+        END $$;
+      `);
+    }
+
+    // 4. Revoke all broad PUBLIC privileges on database, public, and app schemas.
+    await client.query(`REVOKE ALL ON DATABASE ${dbIdent} FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM PUBLIC`);
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC`,
+    );
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC`,
+    );
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ROUTINES FROM PUBLIC`,
+    );
+    await client.query(`REVOKE ALL ON SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA app FROM PUBLIC`);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON TABLES FROM PUBLIC`);
+    await client.query(
+      `ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON SEQUENCES FROM PUBLIC`,
+    );
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA app REVOKE ALL ON ROUTINES FROM PUBLIC`);
+
+    // 5. Remove ALL stale grants from managed roles across database, public, app, and drizzle schemas.
+    for (const roleName of rolesToManage) {
+      const roleIdent = quoteIdent(roleName);
+      await client.query(`REVOKE ALL ON DATABASE ${dbIdent} FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON SCHEMA public FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA public FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL TABLES IN SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA app FROM ${roleIdent}`);
+      await client.query(`REVOKE ALL ON ALL ROUTINES IN SCHEMA app FROM ${roleIdent}`);
+      await client.query(`
+        DO $$
+        BEGIN
+          IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'drizzle') THEN
+            EXECUTE 'REVOKE ALL ON ALL TABLES IN SCHEMA drizzle FROM ${roleName}';
+            EXECUTE 'REVOKE ALL ON ALL SEQUENCES IN SCHEMA drizzle FROM ${roleName}';
+            EXECUTE 'REVOKE ALL ON ALL ROUTINES IN SCHEMA drizzle FROM ${roleName}';
+            EXECUTE 'REVOKE ALL ON SCHEMA drizzle FROM ${roleName}';
+          END IF;
+        END $$;
+      `);
+      await client.query(`GRANT CONNECT ON DATABASE ${dbIdent} TO ${roleIdent}`);
+      // Pin secure search_path to dedicated app schema + pg_catalog (never public).
+      await client.query(`ALTER ROLE ${roleIdent} SET search_path = app, pg_catalog`);
+    }
+
+    // 6. Migrator role — permitted schema/DDL operations on app & drizzle schemas.
+    const migratorIdent = quoteIdent(DATABASE_ROLES.migrator);
+    await client.query(`GRANT USAGE, CREATE ON SCHEMA app TO ${migratorIdent}`);
+    await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA app TO ${migratorIdent}`);
+    await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA app TO ${migratorIdent}`);
+    await client.query(`
+      DO $$
+      BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'drizzle') THEN
+          EXECUTE 'GRANT USAGE, CREATE ON SCHEMA drizzle TO ${DATABASE_ROLES.migrator}';
+          EXECUTE 'GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA drizzle TO ${DATABASE_ROLES.migrator}';
+          EXECUTE 'GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA drizzle TO ${DATABASE_ROLES.migrator}';
+        END IF;
+      END $$;
+    `);
+
+    // 7. API runtime role — USAGE only on app (NO CREATE/DDL, zero public grants), explicit DML, append-only audit/security logs.
+    const apiIdent = quoteIdent(DATABASE_ROLES.apiRuntime);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${apiIdent}`);
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ${tableList(API_MUTABLE_TABLES)} TO ${apiIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT ON ${tableList(APPEND_ONLY_AUDIT_TABLES)} TO ${apiIdent}`,
+    );
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${apiIdent}`);
+
+    // 8. Worker runtime role — strict table & COLUMN-level grants ONLY on schema app:
+    //    - ZERO access to credentials, MFA secrets, account_tokens, user_emails, device_sessions, audit_logs.
+    //    - ZERO access to sessions.token_hash / ip / user_agent or users username / display_name PII.
+    //    - Cannot mutate user_age_state.date_of_birth, manual_age_lock, or assurance records.
+    const workerIdent = quoteIdent(DATABASE_ROLES.workerRuntime);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${workerIdent}`);
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "event_id",
+        "event_type",
+        "payload_version",
+        "payload",
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "last_error",
+        "idempotency_key",
+        "created_at",
+        "published_at",
+      ])}), UPDATE (${columnList([
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "last_error",
+        "published_at",
+      ])}) ON "app"."outbox_events" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "user_id",
+        "date_of_birth",
+        "age_eligibility",
+        "age_band",
+        "age_assurance_status",
+        "age_assurance_confidence",
+        "verified_assurance_record_id",
+        "age_restrictions",
+        "manual_age_lock",
+        "reconciled_at",
+      ])}), UPDATE (${columnList([
+        "age_eligibility",
+        "age_band",
+        "age_restrictions",
+        "reconciled_at",
+        "updated_at",
+      ])}) ON "app"."user_age_state" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "idle_expires_at",
+        "absolute_expires_at",
+        "revoked_at",
+      ])}) ON "app"."sessions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "account_status",
+        "deleted_at",
+        "scheduled_purge_at",
+      ])}) ON "app"."users" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "user_id",
+        "status",
+        "legal_hold",
+        "requested_at",
+        "completed_at",
+      ])}), UPDATE (${columnList(["status", "completed_at"])}) ON "app"."data_deletion_requests" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT INSERT (${columnList([
+        "category",
+        "user_id",
+        "request_id",
+        "outcome",
+        "meta",
+      ])}) ON "app"."security_events" TO ${workerIdent}`,
+    );
+
+    // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
+    //    operational job status columns ONLY on schema app; ZERO access to audit_logs,
+    //    security_events, users, credentials, sessions, DOB, or outbox payloads.
+    const opsIdent = quoteIdent(DATABASE_ROLES.opsReadonly);
+    await client.query(`GRANT USAGE ON SCHEMA app TO ${opsIdent}`);
+    await client.query(`GRANT SELECT ON ${tableList(OPS_READONLY_METADATA_TABLES)} TO ${opsIdent}`);
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "event_id",
+        "event_type",
+        "payload_version",
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "created_at",
+        "published_at",
+      ])}) ON "app"."outbox_events" TO ${opsIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "status",
+        "legal_hold",
+        "requested_at",
+        "completed_at",
+      ])}) ON "app"."data_deletion_requests" TO ${opsIdent}`,
+    );
+
+    // 10. Disposable test runner role (test DB only).
+    if (rolesToManage.includes(DATABASE_ROLES.testRunner)) {
+      const testIdent = quoteIdent(DATABASE_ROLES.testRunner);
+      await client.query(`GRANT USAGE, CREATE ON SCHEMA app TO ${testIdent}`);
+      await client.query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA app TO ${testIdent}`);
+      await client.query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA app TO ${testIdent}`);
+    }
+
+    // 11. Mandatory post-verification: prove all managed roles have least-privilege attributes
+    //     and zero unexpected role memberships.
+    const postCheck = await queryManagedRoleAttributes(client, rolesToManage);
+    assertNoUnexpectedElevatedPrivileges(postCheck, "post-check");
+  } finally {
+    if (client) {
+      client.release();
+    }
+    await pool.end();
+  }
+}
+
+/**
+ * Inspect `pg_roles` and `pg_auth_members` for all managed roles.
+ */
+export async function inspectRoleAttributes(
+  connectionString: string,
+): Promise<RoleAttributeInspection[]> {
+  parsePostgresUrl(connectionString);
+  const pool = new Pool(
+    buildPostgresPoolConfig(connectionString, {
+      max: 1,
+      applicationName: "retro-social-inspect-roles",
+    }),
+  );
+  try {
+    return await queryManagedRoleAttributes(pool, Object.values(DATABASE_ROLES));
+  } finally {
+    await pool.end();
+  }
+}

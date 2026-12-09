@@ -1,138 +1,145 @@
 # Database Schema
 
-PostgreSQL 16 + Drizzle ORM. UUIDv7 (or UUID) PKs unless noted. `timestamptz`. Migrations in `packages/db`.
+PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`). `timestamptz`. Migrations in `packages/db/migrations`.
 
 ## Conventions
 
 - Money: integer minor units — never float  
-- Passwords: Argon2id in `credentials` only  
-- Tokens at rest: **hashes only**  
-- Messages/evidence: app-layer encryption + KMS  
-- Profile docs: versioned JSONB + `schemaVersion`  
-- `date_of_birth` and `age_band` reconciled by server jobs — check constraints + app invariants  
+- Passwords: Argon2id PHC strings in `credentials` only (`synthetic_disabled` permitted exclusively for non-authenticable local dev seed fixtures; structural DB format checks do **not** replace cryptographic verification)  
+- Tokens at rest: **canonical 64-character lowercase hex SHA-256 digests (`^[0-9a-f]{64}$`) only** across `sessions`, `device_sessions`, `account_tokens`, `mfa_recovery_codes`, and `staff_invites`  
+- Messages/evidence: app-layer encryption + KMS (future)  
+- Profile docs: versioned JSONB + `schemaVersion` (future phases)  
+- `date_of_birth` and `age_band` reconciled deterministically using an explicit evaluation date (`packages/db/src/age.ts`) + cross-field DB CHECK constraints (`user_age_state_consistency_chk`) — never relying on time-dependent SQL CHECK constraints or `{}` defaults  
 - Every module implementation must declare FKs, uniques, checks, indexes, deletion behaviour, transactions  
+- Username uniqueness via `username_normalized` (NFKC + lower, DB CHECK enforced)  
+- Email uniqueness via `email_normalized` (trim + lower only; **no** provider-specific merging; at most one primary email per user via partial unique index)
 
 ## Phase tagging
 
 | Tag | Meaning |
 |---|---|
-| **P1** | Implement in Phase 1 |
-| **P2+** | Designed now; implement with safety/social phases |
+| **P1B ✓** | Implemented in Phase 1B migrations (`0000` + forward corrective `0001` & `0002`) |
+| **P1** | Phase 1 (schema ready; behaviour later milestones) |
+| **P2+** | Designed; implement with safety/social phases |
 
 ---
 
-## Identity & security (**P1**)
+## Implemented in Phase 1B (**P1B ✓**)
 
-### users
-`id`, `username` (unique citext), `display_name`, `date_of_birth`, `age_eligibility`, `age_band`, `status`, `email_verified_at`, `created_at`, `updated_at`, `deleted_at`  
-**Invariant:** `age_band` must match server calculation from DOB unless `manual_age_lock` review flag set.
+### Migrations
 
-### age_assurance_records (**P1**)
-`id`, `user_id`, `status`, `confidence`, `provider`, `evidence_meta`, `created_at`, `updated_at`
+| Migration | Purpose |
+|---|---|
+| `0000_famous_mongoose.sql` | Initial Phase 1B 26-table foundation (preserved unmodified) |
+| `0001_phase1b_rev1_hardening.sql` | Phase 1B Revision 1 forward corrective hardening: age-state consistency & fail-closed defaults, canonical SHA-256 token digests, primary-email uniqueness, email-verification target binding, credential/session/token/MFA/staff-invite lifecycle CHECKs, audit/security/outbox structural & size CHECKs, and safe upgrade of legacy `0000` rows |
+| `0002_phase1b_rev2_hardening.sql` | Phase 1B Revision 2 final targeted hardening (`REV1-01`, `REV1-05`): null-safe boolean & exact-key `age_restrictions` CHECK, policy CHECK rejecting permissive flags for minors/underage/unresolved/unverified-adult/manual-locked accounts, `failed`/`manual_review` eligibility CHECK, `verified_assurance_record_id` composite FK to `age_assurance_records(id,user_id,status)`, and bounded format CHECKs on `request_id`, `source_context`, `ip`, `country_approx`, and `idempotency_key` |
 
-### user_emails (**P1**)
-`id`, `user_id`, `email` (unique citext), `is_primary`, `verified_at`
+### Identity & Foundation Tables (26)
 
-### credentials (**P1**)
-`user_id` PK, `password_hash`, `password_changed_at`, `failed_login_count`, `locked_until`
+| Table | Purpose |
+|---|---|
+| `users` | Internal id, `public_account_id`, username, normalized username (CHECK), display name, account lifecycle timestamps (CHECK) |
+| `reserved_usernames` | Platform-reserved normalized username blocks (CHECK) |
+| `user_emails` | Email identities (normalized unique, single primary per user partial unique index, verification timestamp CHECK) |
+| `credentials` | Argon2id password hashes only (separate from profile; non-negative `failed_login_count`, `password_algo` allowlist, structural format CHECK) |
+| `sessions` | Opaque sessions; SHA-256 `token_hash` (CHECK); `idle_expires_at <= absolute_expires_at` ordering & revocation CHECKs |
+| `device_sessions` | Device SHA-256 token hashes + timestamp CHECKs |
+| `account_tokens` | Unified email verify / password recovery / account recovery (SHA-256 hashed, single-use atomic consumption, immutable `target_email_id` + `target_email_normalized` binding for `email_verification`, lifecycle CHECKs) |
+| `mfa_factors` | MFA enrollment foundation (`secret_encrypted` + `key_version` pairing CHECK, timestamp CHECKs) |
+| `mfa_recovery_codes` | Canonical SHA-256 hashed recovery codes only + `used_at` CHECK |
+| `user_age_state` | DOB (`>= 1900-01-01`) + eligibility (`eligible_16_plus`, `rejected_underage`, `unresolved`) + band (`underage`, `minor_16_17`, `adult`, `unknown`) + cross-field & assurance consistency CHECKs + `verified_assurance_record_id` composite FK to `age_assurance_records(id,user_id,status)` + confidence (`0..100`) + null-safe boolean exact-key & fail-closed policy CHECKs on `age_restrictions` |
+| `age_assurance_records` | Assurance attempt history (`status` CHECK, `confidence` `0..100` CHECK, bounded object `evidence_meta`) |
+| `legal_policies` | Policy type/version catalogue |
+| `legal_consent_records` | Acceptances / withdrawal / supersession |
+| `permissions` / `roles` / `role_permissions` / `user_roles` / `role_assignment_history` | Deny-by-default RBAC foundation |
+| `staff_invites` | Staff invite SHA-256 token hashes + `revoked_at`/`revoked_by_user_id` + lifecycle CHECKs |
+| `security_events` | Security event stream (non-privileged; namespaced category, outcome allowlist, bounded 16 KB JSON object `meta` CHECK + validated writer) |
+| `audit_logs` | Privileged admin audit foundation (namespaced category, outcome allowlist, bounded 16 KB JSON object `meta` CHECK + append-only runtime DB role grants + validated writer) |
+| `outbox_events` | Transactional outbox (namespaced `event_type`, `payload_version >= 1`, `attempt_count >= 0`, bounded 64 KB JSON object `payload`, lifecycle & `last_error` length CHECKs + validated writer) |
+| `branding_config` / `platform_settings` | Config key/value |
+| `privacy_settings` | Protective defaults (`false`) privacy flags (expand Phase 3) |
+| `data_deletion_requests` | Deletion lifecycle stub |
 
-### sessions (**P1**) — opaque server sessions (no browser refresh tokens)
-`id`, `user_id`, `token_hash`, `created_at`, `expires_at`, `absolute_expires_at`, `last_seen_at`, `revoked_at`, `revoked_reason`, `ip`, `user_agent`
+### Entity relationship (Phase 1B)
 
-### device_sessions (**P1**)
-`id`, `user_id`, `device_token_hash`, `label`, `last_seen_at`, `revoked_at`
+```mermaid
+erDiagram
+  users ||--o{ user_emails : has
+  users ||--o| credentials : has
+  users ||--o{ sessions : has
+  users ||--o{ device_sessions : has
+  users ||--o{ account_tokens : has
+  user_emails ||--o{ account_tokens : verifies
+  users ||--o{ mfa_factors : has
+  users ||--o{ mfa_recovery_codes : has
+  users ||--o| user_age_state : has
+  users ||--o{ age_assurance_records : has
+  users ||--o{ legal_consent_records : accepts
+  legal_policies ||--o{ legal_consent_records : versioned
+  users ||--o{ user_roles : assigned
+  roles ||--o{ user_roles : grants
+  roles ||--o{ role_permissions : includes
+  permissions ||--o{ role_permissions : key
+  users ||--o{ security_events : about
+  users ||--o{ audit_logs : actor_or_target
+  users ||--o| privacy_settings : has
+  users ||--o{ data_deletion_requests : requests
+```
 
-### email_verification_tokens (**P1**)
-`id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`
+### Deviations from earlier draft notes
 
-### password_reset_tokens (**P1**)
-`id`, `user_id`, `token_hash`, `expires_at`, `used_at`, `created_at`
+| Draft | Phase 1B decision |
+|---|---|
+| Separate `email_verification_tokens` / `password_reset_tokens` | Unified `account_tokens.purpose` with immutable `target_email_id`/`target_email_normalized` binding for `email_verification` |
+| DOB on `users` | Moved to `user_age_state` for access-boundary clarity |
+| `citext` columns | `text` + normalized uniqueness columns with DB CHECK constraints |
+| UUIDv7 | UUID v4 via `gen_random_uuid()` for now; revisit if ordering needed |
 
-### mfa_factors (**P1**)
-`id`, `user_id`, `type`, `secret_encrypted`, `verified_at`, `required`
+### Constraints & indexes (highlights)
 
-### mfa_recovery_codes (**P1**)
-`id`, `user_id`, `code_hash`, `used_at`, `created_at`
-
-### legal_consent_records (**P1**)
-`id`, `user_id`, `policy_type`, `policy_version`, `accepted_at`, `ip`, `session_id`
-
-### security_events (**P1**)
-`id`, `user_id`, `session_id`, `type`, `ip`, `country_approx`, `request_id`, `outcome`, `meta`, `created_at`
-
-### roles / permissions / role_permissions / user_roles (**P1**)
-Permission-key based RBAC.
-
-### role_assignment_history (**P1**)
-`id`, `actor_id`, `subject_id`, `role`, `action` (grant/revoke), `reason`, `created_at`
-
-### staff_invites (**P1**)
-`email`, `role`, `token_hash`, `expires_at`, `accepted_at`, `invited_by`
-
-### branding_config / platform_settings / audit_logs (**P1**)
-
-### privacy_settings (**P1** stub; expand P3)
-Includes minor protective defaults: indexing, showcase, social handle visibility, messaging gates flags.
-
----
-
-## Profiles & social (**P3+**)
-
-`profiles`, `profile_documents`, `profile_versions`, **`profile_publications`** (pointer: `user_id` → `approved_version_id` currently public), `friend_requests`, `friendships`, `blocks`, `favorites`, `featured_friends`, **`social_handles`** (validated Instagram/TikTok URLs; Discord handle; moderation state)
-
----
-
-## Content / forums / communities / messaging (**P6–P8**)
-
-As previously listed, plus membership authoritative tables for realtime authz.
-
----
-
-## Creative (**P5**)
-
-`creative_assets`, `asset_collections`, `layouts`, `layout_versions`, `layout_submissions`, `layout_applications`
-
----
-
-## Progression & billing (**P9–P10**)
-
-`xp_events`, `user_progression`, `achievements`, `user_achievements`, `subscriptions`, `entitlements`, `payment_events`
-
----
-
-## Safety (**P2+**)
-
-`filter_rules`, `filter_rule_versions`, **`moderation_policy_versions`**, `moderation_cases`, `moderation_decisions` (incl `dedupe_key`, `rule_version_id`), `reports`, `punishments` (overlapping allowed; `capabilities` jsonb; `active`), `appeals`, `critical_incidents`, `evidence_references`, **`investigation_access_grants`**, **`evidence_access_history`**, **`legal_holds`**, content state indexes
+- Unique: `users.username_normalized`, `users.public_account_id`, `user_emails.email_normalized`, partial unique `user_emails_one_primary_per_user_uidx` (`WHERE is_primary = true`), `sessions.token_hash`, `device_sessions.device_token_hash`, `account_tokens.token_hash`, `mfa_recovery_codes.code_hash`, `staff_invites.token_hash`, active `user_roles(user_id, role_id)`, `outbox_events.event_id`, partial unique `outbox_events.idempotency_key`  
+- Checks: account status & lifecycle, normalized username/email, credential algo/format/counter, canonical SHA-256 token digests, session expiry/revocation ordering, account token lifecycle & email binding, MFA secret/key pairing, staff invite lifecycle, age eligibility/band cross-field consistency/confidence/DOB floor/protective restrictions JSON, audit/security/outbox namespaces/outcomes/sizes/retries/versions/lifecycle  
+- FK `onDelete: restrict` for security-sensitive ownership (credentials, sessions, age, email verification targets, etc.)  
+- Audit actor/target FKs use `set null` so audit rows outlive account deletion  
 
 ---
 
-## Privacy & reliability cross-cutting
+## Planned (not in 1B migrations)
 
-| Entity | Phase | Purpose |
-|---|---|---|
-| `data_deletion_requests` | P1 stub / P12 | Account deletion lifecycle |
-| `data_export_requests` | P12 | Privacy export |
-| `outbox_events` | P1/P2 | Transactional outbox for reliable realtime/domain events |
-| `legal_holds` | P2 | Block inappropriate evidence deletion |
+### Profiles & social (**P3+**)
+
+`profiles`, `profile_documents`, `profile_versions`, `profile_publications`, `friend_requests`, `friendships`, `blocks`, `favorites`, `featured_friends`, `social_handles`
+
+### Content / forums / communities / messaging / blogs (**P6–P8**)
+
+Module-specific tables when those phases begin — **not** created early in Phase 1B migrations.
+
+#### Planned Blogs domain blueprint (**P6+**, per `BLOGS_SPECIFICATION.md` §14 — zero Phase 1B migrations)
+
+Planned entities covering all 19 data domains:
+- `blogs`, `blog_revisions`, `blog_drafts` (private drafts; version history; publication state + visibility `public` | `friends_only` | `private`)
+- `blog_categories` (centrally managed; `staff_restricted` flag for Official Announcements; 41 proposed seeds), `blog_hashtags`
+- `blog_media_references` (linked to approved quarantine-pipeline media), `blog_kudos`, `blog_comments`, `blog_author_subscriptions`, `blog_saved_entries`
+- `blog_quality_assessments` (deterministic + AI structured signals, confidence, reason codes, weight version), `blog_ranking_snapshots` (timeframe-scoped organic snapshots + config version), `blog_engagement_fraud_signals`, `blog_reading_aggregates` (privacy-conscious aggregates)
+- Integrations with central tables: `moderation_decisions`, `xp_events` (audited reversals), `audit_logs`, and `outbox_events` (atomic publication, revision re-moderation, quarantine propagation, ranking refresh).
+
+Planned constraints & operational rules: unique category slugs, unique `(user_id, blog_id)` kudos/saves, unique `(subscriber_id, author_id)` subscriptions with no self-subscribe, `onDelete: restrict` for audit/evidence integrity, composite discovery indexes, classic pagination, visibility/minor/block-scoped cache keys with immediate invalidation on quarantine/removal/block, and legal-hold-aware deletion.
+
+### Creative (**P5**) / Progression & billing (**P9–P10**) / Safety (**P2+**)
+
+As previously listed (`creative_assets`, `xp_events`, `moderation_cases`, `punishments`, `legal_holds`, …).
 
 ---
 
-## Punishments vs user.status
+## Punishments vs user.status (future)
 
-- `punishments` rows are source facts.  
-- `users.status` is a **cached projection** of effective restrictions, updated transactionally with punishment apply/reverse/expire (see `PUNISHMENT_MATRIX.md`).  
-
-## Indexing priorities (initial)
-
-- `users(username)`, `users(status)`, `sessions(user_id)` where revoked null  
-- `punishments(user_id)` where active  
-- token tables by `token_hash`  
-- `outbox_events(created_at)` where unpublished  
+- `punishments` rows are source facts (Phase 2+).  
+- `users.account_status` is a projection updated with enforcement transactions.
 
 ## Encryption / KMS
 
-Document key IDs for: MFA secrets, message bodies, evidence blobs. Rotate-capable. App never logs plaintext.
+Document key IDs for: MFA secrets, message bodies, evidence blobs. Rotate-capable. App never logs plaintext. MFA enrollment blocked until real KMS exists.
 
 ## Deletion behaviour
 
-User delete → scheduled anonymisation respecting legal holds. Audit logs longer retention. Evidence separate policy.
+User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ lawful erasure. Audit/security retention separate. Uncontrolled cascading deletes of security/audit rows are avoided.

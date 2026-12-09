@@ -5,9 +5,9 @@ export const publicConfigSchema = z.object({
   appEnv: z.enum(["local", "staging", "production"]),
   brandDisplayName: z.string(),
   brandSlogan: z.string(),
-  publicOrigin: z.string().url().or(z.literal("")),
+  publicOrigin: z.url().or(z.literal("")),
   apiPublicPath: z.string().default("/api"),
-  sandboxOrigin: z.string().url().or(z.literal("")),
+  sandboxOrigin: z.url().or(z.literal("")),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigSchema>;

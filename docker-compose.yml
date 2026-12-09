@@ -15,6 +15,7 @@ services:
       POSTGRES_DB: retrosocial_dev
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-test-db.sql:/docker-entrypoint-initdb.d/01-init-test-db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U retrosocial_dev -d retrosocial_dev"]
       interval: 5s

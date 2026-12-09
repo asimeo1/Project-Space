@@ -92,4 +92,51 @@ describe("loadServerConfig", () => {
     expect(json).not.toContain(cfg.sessionSecret);
     expect(json).not.toContain(cfg.databaseUrl);
   });
+
+  it("enforces sslmode=verify-full in production and rejects sslmode=require or ALLOW_INSECURE_DB_URL overrides", () => {
+    const validProdEnv = {
+      ...localEnv,
+      APP_ENV: "production",
+      SESSION_SECRET: "a".repeat(48),
+      COOKIE_SECURE: "true",
+      PUBLIC_ORIGIN: "https://www.example.com",
+      SANDBOX_ORIGIN: "https://sandbox.example.net",
+      CORS_ORIGINS: "https://www.example.com",
+      DATABASE_URL:
+        "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+      REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+      S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
+      S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
+    };
+
+    expect(loadServerConfig(validProdEnv).public.appEnv).toBe("production");
+
+    const insecureDbUrls = [
+      "postgresql://app:strong_prod_pw@db.example.com:5432/postgres",
+      "postgresql://app:strong_prod_pw@db.example.com:5432/postgres?sslmode=disable",
+      "postgresql://app:strong_prod_pw@db.example.com:5432/postgres?sslmode=require",
+      "postgresql://app:strong_prod_pw@db.example.com:5432/postgres?sslmode=verify-ca",
+    ];
+
+    for (const badDbUrl of insecureDbUrls) {
+      expect(
+        () =>
+          loadServerConfig({
+            ...validProdEnv,
+            DATABASE_URL: badDbUrl,
+            ALLOW_INSECURE_DB_URL: "1",
+          }),
+        `Should reject ${badDbUrl}`,
+      ).toThrow(/sslmode=verify-full/i);
+    }
+  });
+
+  it("rejects malformed PUBLIC_ORIGIN or SANDBOX_ORIGIN under Zod v4 validation", () => {
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        PUBLIC_ORIGIN: "not-a-valid-url",
+      }),
+    ).toThrow();
+  });
 });

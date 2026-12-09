@@ -1,7 +1,7 @@
 # Authentication Architecture
 
-**Status:** Accepted design (Phase 1C implements auth; Phase 1A prepares config/infra only).  
-**Related:** `SECURITY_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `API_SPECIFICATION.md`, `CHILD_SAFETY.md`
+**Status:** Accepted design (Phase 1B implements identity/session/token **schemas**; Phase 1C implements auth **services/endpoints**).  
+**Related:** `SECURITY_ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, `DATABASE_OPERATIONS.md`, `API_SPECIFICATION.md`, `CHILD_SAFETY.md`
 
 ## 1. Selected model
 
@@ -60,7 +60,8 @@ Use distinct hostnames via `/etc/hosts` (documented in README):
 |---|---|
 | Token entropy | Cryptographically secure random, **≥ 256 bits** |
 | Cookie value | Raw token (only transport to browser) |
-| Database | Store **only** `token_hash` (e.g. SHA-256 or keyed hash). Hashing is **mandatory**, never optional |
+| Database | Store **only** canonical 64-character lowercase hex SHA-256 `token_hash` (`^[0-9a-f]{64}$`, enforced by DB CHECK across `sessions`, `device_sessions`, `account_tokens`, `mfa_recovery_codes`, `staff_invites`). Hashing is **mandatory**, never optional |
+| Expiry ordering | DB CHECK enforces `idle_expires_at > created_at`, `absolute_expires_at >= idle_expires_at`, `last_seen_at >= created_at`, and `revoked_reason` requires `revoked_at` |
 | Internal ID | Separate `sessions.id` UUID — **not** the authentication credential |
 | Logs/admin | Never expose raw tokens |
 | Rotation | New token after authentication and privilege elevation (MFA, staff step-up) |
@@ -74,7 +75,9 @@ Required for cookie-authenticated state-changing requests. Synchronizer or doubl
 
 ## 6. Email verification & password reset tokens
 
-Store **hashes only**; single-use; short TTL; never log raw tokens.
+Store canonical 64-char hex SHA-256 **hashes only**; single-use atomic consumption (`consumeAccountToken`); short TTL (`expires_at > created_at`); mutual exclusion of `consumed_at` and `revoked_at`; never log raw tokens.
+
+**Email identity binding (P1B-06):** `email_verification` tokens require immutable `target_email_id` + `target_email_normalized` (DB CHECK enforced and matched on consumption) so a token issued for one email address can never accidentally verify a replacement address. `user_emails` enforces at most one primary email per user via partial unique index (`WHERE is_primary = true`).
 
 ## 7. MFA
 
@@ -109,7 +112,7 @@ Store policy version acceptances at registration (when public registration is en
 | Concern | Milestone |
 |---|---|
 | Config schemas, rate-limit keys, logging redaction, proxy foundation | **1A** |
-| Identity schema / migrations | **1B** |
+| Identity / credentials / sessions / tokens / MFA / age / RBAC / audit / outbox schemas | **1B** |
 | Register/login/sessions/CSRF/MFA implementation | **1C** (with rate limits from day one) |
 | RBAC / staff | **1D** |
 | Age gates expansion / validation | **1E** |

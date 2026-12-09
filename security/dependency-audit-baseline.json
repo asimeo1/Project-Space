@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "policy": "Fail CI on any unapproved high or critical advisory, any expired exception, or any scanner/parser failure. Temporary exceptions do NOT authorise production deployment.",
+  "exceptions": []
+}

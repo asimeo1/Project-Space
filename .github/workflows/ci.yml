@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase-*"]
   pull_request:
 
 permissions:
@@ -11,18 +11,21 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (full history for secret scanning)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: 9.15.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22.14.0
           cache: pnpm
@@ -36,17 +39,17 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      - name: Lint
+      - name: Lint (including ESLint package-boundary rules)
         run: pnpm lint
 
-      - name: Unit / smoke tests
+      - name: Unit / smoke / boundary / TLS / security-gate tests
         run: pnpm test
 
       - name: Production build
         run: pnpm build
         env:
           APP_ENV: local
-          DATABASE_URL: postgres://retrosocial_dev:local_dev_only_change_me@127.0.0.1:5433/retrosocial_dev
+          DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
           REDIS_URL: redis://:local_dev_only_redis@127.0.0.1:6379
           SESSION_SECRET: local_dev_only_but_long_enough_secret_value_32
           PUBLIC_ORIGIN: http://app.project-space.local:3000
@@ -57,17 +60,89 @@ jobs:
           CORS_ORIGINS: http://app.project-space.local:3000
           NEXT_TELEMETRY_DISABLED: "1"
 
-      - name: Dependency vulnerability audit
-        run: pnpm audit --audit-level=high
-        continue-on-error: true
+      - name: Dependency security gate (expiring baseline, fail on unapproved high/critical)
+        run: pnpm security:audit
 
-      - name: Secret scan (gitleaks if available)
+      - name: Dedicated secret scan (pinned Gitleaks v8.28.0, SHA-256 verified, redacted)
+        run: pnpm security:secrets
+
+  db-integration:
+    name: Database Integration (${{ matrix.pg_label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg_label: PostgreSQL 16.6
+            postgres_image: postgres:16.6-alpine
+          - pg_label: PostgreSQL 17.12
+            postgres_image: postgres:17.12-alpine
+
+    services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_USER: retrosocial_ci
+          POSTGRES_PASSWORD: local_ci_only_change_me
+          POSTGRES_DB: retrosocial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U retrosocial_ci -d retrosocial_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      CI_BOOTSTRAP_DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
+      TEST_DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
+      DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.14.0
+          cache: pnpm
+
+      - name: Install dependencies (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Bootstrap dedicated non-superuser test role in disposable CI Postgres
         run: |
-          if command -v gitleaks >/dev/null 2>&1; then
-            gitleaks detect --source . --no-git -v
-          else
-            echo "gitleaks not installed on runner; running basic pattern scan"
-            ! rg -n --hidden -g '!.git' -g '!*.zip' -g '!pnpm-lock.yaml' -g '!docs/ORIGINAL_MASTER_SPECIFICATION.md' \
-              '(AKIA[0-9A-Z]{16}|-----BEGIN (RSA |OPENSSH )?PRIVATE KEY-----|xox[baprs]-)' . \
-              || (echo "Potential secret pattern found" && exit 1)
-          fi
+          node -e '
+            const { Client } = require("./packages/db/node_modules/pg");
+            (async () => {
+              const client = new Client({ connectionString: process.env.CI_BOOTSTRAP_DATABASE_URL });
+              await client.connect();
+              const ver = await client.query("SELECT version()");
+              console.log("Target PostgreSQL:", ver.rows[0].version);
+              await client.query(`
+                DO $$
+                BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '\''retrosocial_test'\'') THEN
+                    CREATE ROLE retrosocial_test LOGIN CREATEROLE NOSUPERUSER NOCREATEDB PASSWORD '\''local_test_only_change_me'\'';
+                  END IF;
+                END $$;
+              `);
+              await client.query(`ALTER DATABASE retrosocial_test OWNER TO retrosocial_test`);
+              await client.query(`ALTER SCHEMA public OWNER TO retrosocial_test`);
+              await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
+              await client.end();
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
+      - name: Database migrate + integration, concurrency, reset-rebuild, migrator, catalogue-diff & role tests
+        run: |
+          pnpm db:migrate
+          pnpm test:db:integration

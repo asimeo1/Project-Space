@@ -1,7 +1,6 @@
 # Phase 1 Implementation Plan
 
-**Status:** Prepared — **PAUSED** until owner approval after revision-1 review.  
-**Do not start coding Phase 1 until explicit ACK.**
+**Status:** Phase 1A **approved**. Phase 1B **authorised**. Phase 1C+ still require explicit ACK.
 
 Internal codename: Project Space. Public brand unset.
 

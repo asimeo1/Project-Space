@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796763980790,
+      "tag": "0000_famous_mongoose",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796792699673,
+      "tag": "0001_phase1b_rev1_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796796867521,
+      "tag": "0002_phase1b_rev2_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796800000000,
+      "tag": "0003_phase1bs_app_schema",
+      "breakpoints": true
+    }
+  ]
+}

@@ -25,13 +25,24 @@ This is a **TypeScript/Node.js** application. Presentation HTML/CSS are not a su
 
 ## Authentication
 
-- Argon2id password hashing, unique salts
-- Email verification; single-use reset tokens
-- Optional user TOTP; **mandatory staff MFA**
-- Session + refresh token rotation
+- Argon2id password hashing (PHC in `credentials` only; Phase 1C endpoints)
+- Email verification / recovery: hashed single-use `account_tokens` (schema in 1B)
+- Optional user TOTP; **mandatory staff MFA** (schema foundations in 1B; KMS required before enablement)
+- Opaque server sessions — **no** browser refresh tokens in Phase 1; token **hashes** only in DB
 - Device/session inventory + revoke
-- Immediate revocation on suspend/terminate
+- Immediate revocation on suspend/terminate / password change (service in 1C)
 - Passwords never logged, emailed, exported, or shown in admin
+
+## Audit vs security events
+
+- `security_events`: account/auth security stream  
+- `audit_logs`: privileged administrative actions  
+- Validated write interfaces (`recordAuditLog`, `recordSecurityEvent`, `enqueueOutboxEvent` in `packages/db/src/events.ts`) enforce dot-namespaced categories/event types, payload byte caps (`16 KB` audit/security, `64 KB` outbox), strict format bounds on `requestId`, `sourceContext`, `ip`, `countryApprox`, and `idempotencyKey` (mirrored by PostgreSQL CHECK constraints in `0002`), and preliminary recursive rejection of obvious secret key fragments and credential-shaped strings
+- **Explicit event-contract limitations (`REV1-05`):** Generic key-fragment and regex pattern checks are a **preliminary defensive layer only** — they are **not** comprehensive secret detection. Future authentication, recovery, and MFA events (Phase 1C+) **must** use explicit allowlisted, event-specific typed schemas; privileged event writers must **never** accept arbitrary user-controlled metadata; and direct database `INSERT`s are **not** equivalent to validated application event writers
+- PostgreSQL runtime role separation (`retro_api_runtime` append-only `INSERT`/`SELECT` on `audit_logs` and `security_events`, no `UPDATE`/`DELETE`, no DDL; `retro_worker_runtime` column-level least privilege with zero access to `sessions.token_hash`, `users` PII, `credentials`, `mfa_*`, or `audit_logs`; `retro_ops_readonly` non-PII operational metadata only with zero access to `audit_logs`, `security_events`, `users`, or `outbox_events.payload`; verified in `roles.integration.test.ts`)  
+- Ordinary Postgres rows are **not** claimed tamper-proof; future WORM/hash-chain design remains planned  
+- Dependency advisories are enforced via `scripts/check-dependency-audit.mjs` + `security/dependency-audit-baseline.json` using dual `pnpm audit --json --prod` and full `pnpm audit --json` checks (strict response/calendar/duplicate/severity/scope enforcement; fail-closed on unapproved high/critical, `high -> critical` escalations, `dev` exceptions affecting `prod`, expired exceptions, or scanner errors; tracked in `DEPENDENCY_SECURITY_REMEDIATION_REGISTER.md`)  
+- Dedicated secret scanning via pinned SHA-256-verified **Gitleaks v8.28.0** (`scripts/run-gitleaks.mjs`, `--redact`, full Git history + working tree; zero regex fallback) and commit-SHA-pinned GitHub Actions in `.github/workflows/ci.yml`
 
 ## Authorization
 
