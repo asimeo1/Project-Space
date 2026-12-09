@@ -112,12 +112,15 @@ describe("Phase 1C + 1D retro auth & MFA frontend invariants", () => {
 
   it("preserves semantic landmarks, skip link, focus-visible styling, and @retro-social/branding usage", () => {
     const chrome = readFileSync(join(__dirname, "components/RetroChrome.tsx"), "utf8");
-    expect(chrome).toContain("getDisplayTitle");
-    expect(chrome).toContain('href="#main-content"');
-    expect(chrome).toContain("<header");
-    expect(chrome).toContain("<nav");
-    expect(chrome).toContain("<main");
-    expect(chrome).toContain("<footer");
+    expect(chrome).toContain("PublicShell");
+
+    const shell = readFileSync(join(__dirname, "components/PublicShell.tsx"), "utf8");
+    expect(shell).toContain("getDisplayTitle");
+    expect(shell).toContain('href="#main-content"');
+    expect(shell).toContain("<header");
+    expect(shell).toContain("<nav");
+    expect(shell).toContain("<main");
+    expect(shell).toContain("<footer");
 
     const css = readFileSync(join(__dirname, "app/globals.css"), "utf8");
     expect(css).toContain(":focus-visible");

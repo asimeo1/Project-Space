@@ -90,6 +90,15 @@ const API_MUTABLE_TABLES = [
   "platform_settings",
   "data_deletion_requests",
   "privacy_settings",
+  "profiles",
+  "profile_sections",
+  "profile_revisions",
+  "profile_social_handles",
+  "friend_requests",
+  "friendships",
+  "featured_friends",
+  "favorites",
+  "user_blocks",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -592,11 +601,23 @@ export async function provisionDatabaseRoles(
         "metadata_stripped",
         "quarantine_deleted_at",
         "approved_deleted_at",
+        "visibility_scope",
         "updated_at",
       ])}) ON "app"."media_objects" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT, INSERT ON "app"."moderation_decisions", "app"."moderation_cases" TO ${workerIdent}`,
+    );
+    // Phase 3 Profile Revision & Media Promotion Worker Grants (strict least-privilege):
+    // Worker promotes approved profile revisions / pending avatars / pending banners ONLY.
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."profile_sections", "app"."profile_social_handles" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE ON "app"."profiles", "app"."profile_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "display_name"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

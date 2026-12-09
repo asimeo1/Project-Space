@@ -83,6 +83,20 @@ import {
   SAFETY_MODERATION_CASE_SERVICE,
 } from "../safety/safety.tokens.js";
 import { PasswordService } from "./password.service.js";
+import { DiscoveryService } from "../profiles/discovery.service.js";
+import { ProfileService } from "../profiles/profile.service.js";
+import { ProfileVisibilityPolicyService } from "../profiles/profile-visibility.service.js";
+import { ProfilesController } from "../profiles/profiles.controller.js";
+import {
+  DISCOVERY_SERVICE,
+  PROFILE_SERVICE,
+  PROFILE_VISIBILITY_POLICY_SERVICE,
+  SOCIAL_GRAPH_SERVICE,
+  USER_REPORT_SERVICE,
+} from "../profiles/profiles.tokens.js";
+import { SocialController } from "../profiles/social.controller.js";
+import { SocialGraphService } from "../profiles/social-graph.service.js";
+import { UserReportService } from "../profiles/user-report.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
@@ -279,6 +293,25 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       mediaStorageClient,
       rbacService,
     );
+    const profileVisibilityPolicyService = new ProfileVisibilityPolicyService(dbHandle);
+    // Wire Phase 3 visibility, blocking, and minor-protection evaluator into Phase 2 media access!
+    mediaQuarantineService.setAccessPolicyEvaluator(
+      profileVisibilityPolicyService.createMediaAccessEvaluator(),
+    );
+    const profileService = new ProfileService(
+      dbHandle,
+      profileVisibilityPolicyService,
+      moderationGatewayService,
+      mediaQuarantineService,
+      enforcementService,
+    );
+    const socialGraphService = new SocialGraphService(
+      dbHandle,
+      profileVisibilityPolicyService,
+      enforcementService,
+    );
+    const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
+    const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
 
     return {
       module: AuthModule,
@@ -290,6 +323,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ModerationGatewayController,
         ModerationAdminController,
         MediaController,
+        ProfilesController,
+        SocialController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -325,6 +360,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: MODERATION_POLICY_SERVICE, useFactory: () => moderationPolicyService },
         { provide: MEDIA_QUARANTINE_SERVICE, useFactory: () => mediaQuarantineService },
         { provide: MODERATION_GATEWAY_SERVICE, useFactory: () => moderationGatewayService },
+        {
+          provide: PROFILE_VISIBILITY_POLICY_SERVICE,
+          useFactory: () => profileVisibilityPolicyService,
+        },
+        { provide: PROFILE_SERVICE, useFactory: () => profileService },
+        { provide: SOCIAL_GRAPH_SERVICE, useFactory: () => socialGraphService },
+        { provide: DISCOVERY_SERVICE, useFactory: () => discoveryService },
+        { provide: USER_REPORT_SERVICE, useFactory: () => userReportService },
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -363,6 +406,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         MODERATION_POLICY_SERVICE,
         MEDIA_QUARANTINE_SERVICE,
         MODERATION_GATEWAY_SERVICE,
+        PROFILE_VISIBILITY_POLICY_SERVICE,
+        PROFILE_SERVICE,
+        SOCIAL_GRAPH_SERVICE,
+        DISCOVERY_SERVICE,
+        USER_REPORT_SERVICE,
       ],
     };
   }

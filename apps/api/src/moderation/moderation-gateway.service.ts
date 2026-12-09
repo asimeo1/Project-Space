@@ -48,6 +48,7 @@ import { AccountEnforcementService } from "../safety/account-enforcement.service
 import { VIOLATION_POLICY_MAP, type ViolationCategory } from "../safety/moderation-policy.js";
 import { MediaQuarantineService } from "./media-quarantine.service.js";
 import { ModerationPolicyService } from "./moderation-policy.service.js";
+import { applyProfileModerationOutcomeInTx } from "../profiles/profile-promotion.js";
 
 export function createModerationProviderSuite(config: ServerConfig): ModerationProviderSuite {
   if (
@@ -741,6 +742,14 @@ export class ModerationGatewayService {
           updatedAt: now,
         })
         .where(eq(moderationItems.id, locked.id));
+
+      // Phase 3: Atomically promote or revoke any linked profile revision / pending avatar or banner
+      await applyProfileModerationOutcomeInTx(tx, {
+        moderationItemId: locked.id,
+        mediaObjectId: latestRev.mediaObjectId ?? null,
+        targetState,
+        now,
+      });
 
       // If reassessment requested, enqueue a fresh worker job
       if (input.action === "reassess") {
