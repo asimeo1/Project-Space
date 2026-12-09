@@ -29,10 +29,10 @@ Gradients: subtle blue header gradients only. No purple SaaS defaults. No cream-
 
 ## Typography
 
-- UI/body: `Verdana, Tahoma, Arial, sans-serif`
-- Optional licensed webfonts later if owner approves
-- Compact, readable sizes; clear hierarchy
-- No pixel fonts for long-form or critical a11y text
+- **Public UI & Standard Profiles (Phase 4 Global Migration):** Courier New monospace (`--font-ui: "Courier New", Courier, "Nimbus Mono PS", "Liberation Mono", monospace`) across all public platform pages, navigation chrome, forms, directories, and Standard Profiles, with tuned compact sizes, readable line heights, and responsive wrapping (`overflow-wrap: anywhere` on monospace URLs/usernames) so mobile `375px` viewports remain readable without horizontal overflow.
+- **Admin Portal Isolation:** Admin operational routes retain crisp sans-serif readability via `--font-admin-ui: Verdana, Tahoma, "DejaVu Sans", sans-serif` scoped to `.admin-shell`.
+- **Profile Studio Custom Fonts:** 11 curated system-safe fonts (`courier_new` default, `verdana`, `tahoma`, `trebuchet_ms`, `georgia`, `times_new_roman`, `arial`, `lucida_console`, `impact`, `comic_sans_ms`, `palatino`) with zero external webfont CDN dependencies (`font-src 'none'` in sandbox CSP).
+- No pixel fonts for long-form or critical a11y text.
 
 ## Iconography
 

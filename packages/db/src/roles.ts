@@ -99,6 +99,13 @@ const API_MUTABLE_TABLES = [
   "featured_friends",
   "favorites",
   "user_blocks",
+  "profile_layout_assets",
+  "user_favorite_assets",
+  "profile_layouts",
+  "profile_layout_drafts",
+  "profile_layout_revisions",
+  "profile_layout_imports",
+  "sandbox_render_bundles",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -120,6 +127,8 @@ const OPS_READONLY_METADATA_TABLES = [
   "role_permissions",
   "moderation_filter_dictionaries",
   "moderation_link_allowlist",
+  "profile_layout_assets",
+  "profile_layouts",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -618,6 +627,19 @@ export async function provisionDatabaseRoles(
     );
     await client.query(
       `GRANT SELECT (${columnList(["id", "display_name"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
+    );
+    // Phase 4 Profile Studio Layout Promotion & Retention Worker Grants (strict least-privilege):
+    // Worker promotes approved layout revisions and purges expired render bundles/imports/revisions ONLY.
+    // ZERO access to private user profile_layout_drafts, credentials, sessions, DOB, or emails!
+    await client.query(`GRANT SELECT, INSERT, UPDATE ON "app"."profile_layouts" TO ${workerIdent}`);
+    await client.query(
+      `GRANT SELECT, UPDATE, DELETE ON "app"."profile_layout_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

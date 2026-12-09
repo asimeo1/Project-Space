@@ -11,6 +11,8 @@ export interface RetentionPurgeBatchResult {
   abuseSignalsDeleted: number;
   orphanedMediaPurged: number;
   expiredMediaPurged: number;
+  expiredSandboxBundlesPurged: number;
+  expiredLayoutImportsPurged: number;
   auditRecorded: boolean;
   batchId: string;
 }
@@ -194,8 +196,44 @@ export class RetentionPurgeWorker {
         }
       }
 
+      // 3b. Phase 4: Purge expired short-lived sandbox render bundles & stale (>30d) layout import logs.
+      const deletedBundlesRes = await client.query<{ id: string }>(
+        `WITH due AS (
+           SELECT id
+           FROM app.sandbox_render_bundles
+           WHERE expires_at <= $1::timestamptz
+           ORDER BY expires_at ASC
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM app.sandbox_render_bundles AS target
+         USING due
+         WHERE target.id = due.id
+         RETURNING target.id`,
+        [nowIso, this.batchSize],
+      );
+
+      const deletedImportsRes = await client.query<{ id: string }>(
+        `WITH due AS (
+           SELECT id
+           FROM app.profile_layout_imports
+           WHERE legal_hold = false
+             AND retention_expires_at <= $1::timestamptz
+           ORDER BY retention_expires_at ASC
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED
+         )
+         DELETE FROM app.profile_layout_imports AS target
+         USING due
+         WHERE target.id = due.id
+         RETURNING target.id`,
+        [nowIso, this.batchSize],
+      );
+
       const evidencePurged = purgedEvidenceRes.rows.length;
       const abuseSignalsDeleted = deletedSignalsRes.rows.length;
+      const expiredSandboxBundlesPurged = deletedBundlesRes.rows.length;
+      const expiredLayoutImportsPurged = deletedImportsRes.rows.length;
       let auditRecorded = false;
 
       // 4. Record append-only audit entry whenever one or more records were purged/deleted.
@@ -203,7 +241,9 @@ export class RetentionPurgeWorker {
         evidencePurged > 0 ||
         abuseSignalsDeleted > 0 ||
         orphanedMediaPurged > 0 ||
-        expiredMediaPurged > 0
+        expiredMediaPurged > 0 ||
+        expiredSandboxBundlesPurged > 0 ||
+        expiredLayoutImportsPurged > 0
       ) {
         await client.query(
           `INSERT INTO app.audit_logs (
@@ -229,6 +269,8 @@ export class RetentionPurgeWorker {
               abuseSignalsDeletedCount: abuseSignalsDeleted,
               orphanedMediaPurgedCount: orphanedMediaPurged,
               expiredMediaPurgedCount: expiredMediaPurged,
+              expiredSandboxBundlesPurgedCount: expiredSandboxBundlesPurged,
+              expiredLayoutImportsPurgedCount: expiredLayoutImportsPurged,
               executedAt: nowIso,
             }),
           ],
@@ -243,6 +285,8 @@ export class RetentionPurgeWorker {
         abuseSignalsDeleted,
         orphanedMediaPurged,
         expiredMediaPurged,
+        expiredSandboxBundlesPurged,
+        expiredLayoutImportsPurged,
         auditRecorded,
         batchId,
       };

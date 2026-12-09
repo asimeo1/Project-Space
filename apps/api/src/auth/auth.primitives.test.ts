@@ -973,6 +973,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
       SESSION_SECRET: "a".repeat(48),
       RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+      SANDBOX_RENDER_SIGNING_SECRET: "c".repeat(48),
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",

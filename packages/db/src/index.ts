@@ -15,6 +15,7 @@
 export const dbPackageVersion = "0.2.0";
 
 export * from "./schema/index.js";
+export * from "./starter-assets.js";
 export * from "./identity.js";
 export * from "./age.js";
 export * from "./crypto-format.js";

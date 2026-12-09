@@ -44,6 +44,15 @@ const SHARED_ENV = {
   MFA_ENCRYPTION_KEYS: `mfa-e2e-v1:${"bb".repeat(32)}`,
   PUBLIC_ORIGIN: "http://127.0.0.1:3100",
   SANDBOX_ORIGIN: "http://127.0.0.1:3005",
+  NEXT_PUBLIC_SANDBOX_ORIGIN: "http://127.0.0.1:3005",
+  SANDBOX_PORT: "3005",
+  SANDBOX_API_INTERNAL_ORIGIN: "http://127.0.0.1:3001",
+  SANDBOX_FRAME_ANCESTORS:
+    "'self' http://127.0.0.1:3100 http://localhost:3100 http://127.0.0.1:3000",
+  SANDBOX_IMG_SRC_ORIGINS:
+    "'self' http://127.0.0.1:3001 http://127.0.0.1:3100 http://127.0.0.1:9090",
+  SANDBOX_RENDER_SIGNING_SECRET: "e2e_local_only_sandbox_render_signing_secret_0123456789abcdef",
+  API_PUBLIC_ORIGIN: "http://127.0.0.1:3001",
   CORS_ORIGINS: "http://127.0.0.1:3100",
   API_INTERNAL_ORIGIN: "http://127.0.0.1:3001",
   API_PORT: "3001",
@@ -217,6 +226,14 @@ async function main() {
       }
     });
 
+    const sandboxProc = spawn("node", ["apps/sandbox-renderer/dist/server.js"], {
+      cwd: REPO_ROOT,
+      env: SHARED_ENV,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(sandboxProc);
+    sandboxProc.stderr.on("data", (d) => process.stderr.write(`[sandbox:err] ${d}`));
+
     const webProc = spawn(
       "pnpm",
       ["--filter", "@retro-social/web", "exec", "next", "start", "-H", "127.0.0.1", "-p", "3100"],
@@ -230,6 +247,7 @@ async function main() {
     webProc.stderr.on("data", (d) => process.stderr.write(`[web] ${d}`));
 
     await waitForHttp("http://127.0.0.1:3001/v1/health");
+    await waitForHttp("http://127.0.0.1:3005/health");
     await waitForHttp("http://127.0.0.1:3100/");
 
     console.log("[e2e] 3/4 Running Playwright headless Chromium E2E suite...");

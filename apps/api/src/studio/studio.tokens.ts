@@ -1,0 +1,2 @@
+export const STUDIO_ASSETS_SERVICE = Symbol("STUDIO_ASSETS_SERVICE");
+export const STUDIO_SERVICE = Symbol("STUDIO_SERVICE");

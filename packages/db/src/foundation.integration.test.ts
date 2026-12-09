@@ -16,6 +16,7 @@ import { enqueueOutboxEvent, recordAuditLog, recordSecurityEvent } from "./event
 import { withTransaction } from "./tx.js";
 import { applyMigrations } from "./migrate.js";
 import { users, userEmails, reservedUsernames } from "./schema/users.js";
+import { PHASE4_STARTER_ASSETS, seedStarterStudioAssets } from "./starter-assets.js";
 import { credentials } from "./schema/credentials.js";
 import { sessions } from "./schema/sessions.js";
 import { accountTokens } from "./schema/tokens.js";
@@ -109,7 +110,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(53);
+    expect(tables.rows[0]?.n).toBe(60);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
@@ -1115,5 +1116,74 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
         [uA!.id],
       ),
     ).rejects.toThrow(/profile_social_handles_url_chk/);
+  });
+
+  it("enforces Phase 4 Profile Studio schema constraints, starter assets, and token hash invariants (0011)", async () => {
+    const [uA] = await handle.db
+      .insert(users)
+      .values({
+        username: "studio_u1",
+        usernameNormalized: "studio_u1",
+        displayName: "Studio User",
+        accountStatus: "active",
+      })
+      .returning();
+
+    // 1. Starter asset slug constraint & invalid type rejection
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.profile_layout_assets (
+           slug, name, asset_type, category, aesthetic, dominant_color, source_type, license_spdx, creator_attribution
+         ) VALUES ('INVALID SLUG', 'Bad', 'pattern', 'classic', 'classic', '#fff', 'platform_original', 'CC0-1.0', 'Test')`,
+      ),
+    ).rejects.toThrow(/profile_layout_assets_slug_chk/);
+
+    // 2. Draft HTML 64 KiB cap enforced at DB level
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.profile_layout_drafts (user_id, canonical_document_json, html_source)
+         VALUES ($1, '{}'::jsonb, $2)`,
+        [uA!.id, "x".repeat(65_537)],
+      ),
+    ).rejects.toThrow(/profile_layout_drafts_html_cap_chk/);
+
+    // 3. Sandbox render bundle requires canonical 64-char SHA-256 hex token_hash
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.sandbox_render_bundles (
+           token_hash, target_user_id, source_kind, sanitized_html, sanitized_css, security_policy_version, expires_at
+         ) VALUES ('not_a_sha256', $1, 'published', '<div></div>', '', '2026-12-p4-v1', now() + interval '5 minutes')`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/sandbox_render_bundles_token_hash_chk/);
+
+    // 4. Revision uniqueness per (user_id, revision_number)
+    await handle.pool.query(
+      `INSERT INTO app.profile_layout_revisions (
+         user_id, revision_number, canonical_document_json, security_policy_version, status
+       ) VALUES ($1, 1, '{"schemaVersion":1}'::jsonb, '2026-12-p4-v1', 'approved_published')`,
+      [uA!.id],
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.profile_layout_revisions (
+           user_id, revision_number, canonical_document_json, security_policy_version, status
+         ) VALUES ($1, 1, '{"schemaVersion":1}'::jsonb, '2026-12-p4-v1', 'pending_moderation')`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/profile_layout_revisions_user_rev_uniq/);
+
+    // 5. Idempotent starter asset seed (85 original CC0-1.0 assets, zero external URLs)
+    expect(PHASE4_STARTER_ASSETS.length).toBeGreaterThanOrEqual(80);
+    for (const a of PHASE4_STARTER_ASSETS) {
+      expect(a.licenseSpdx).toBe("CC0-1.0");
+      expect(JSON.stringify(a.previewSpec)).not.toMatch(/https?:\/\//i);
+    }
+    await seedStarterStudioAssets(handle.pool);
+    await seedStarterStudioAssets(handle.pool); // second run is idempotent
+    const assetCount = await handle.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM app.profile_layout_assets`,
+    );
+    expect(assetCount.rows[0]?.n).toBe(PHASE4_STARTER_ASSETS.length);
   });
 });

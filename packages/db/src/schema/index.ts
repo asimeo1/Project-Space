@@ -15,3 +15,4 @@ export * from "./privacy.js";
 export * from "./safety.js";
 export * from "./moderation.js";
 export * from "./profiles.js";
+export * from "./studio.js";

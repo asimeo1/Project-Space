@@ -1,0 +1,1170 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { HttpStatus } from "@nestjs/common";
+import type { ServerConfig } from "@retro-social/config";
+import {
+  normalizeUsername,
+  profileLayoutDrafts,
+  profileLayoutImports,
+  profileLayoutRevisions,
+  profileLayouts,
+  sandboxRenderBundles,
+  users,
+  type StudioEditorMode,
+} from "@retro-social/db";
+import {
+  and,
+  desc,
+  eq,
+  recordAuditLog,
+  sql,
+  withTransaction,
+  type DbHandle,
+} from "@retro-social/db/client";
+import {
+  analyzeSpaceHeyImport,
+  buildPortableExport,
+  compileLayoutForSandbox,
+  generateLayoutSource,
+  syncCodeToDocument,
+  validateProfileLayoutDocument,
+} from "@retro-social/moderation";
+import {
+  CURATED_STUDIO_FONTS,
+  CURRENT_SECURITY_POLICY_VERSION,
+  DECORATIVE_PLACEMENT_ZONES,
+  PROTECTED_HOST_SECTIONS,
+  STUDIO_BUDGETS,
+  createDefaultProfileLayoutDocument,
+  type ProfileLayoutDocumentV1,
+} from "@retro-social/shared";
+import { AuthApiError } from "../auth/auth.errors.js";
+import type { ValidatedSessionContext } from "../auth/session.service.js";
+import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
+import { ProfileVisibilityPolicyService } from "../profiles/profile-visibility.service.js";
+import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
+import { StudioAssetsService } from "./studio-assets.service.js";
+import { applyStudioLayoutModerationOutcomeInTx } from "./studio-promotion.js";
+
+const DRAFT_PREVIEW_TTL_MS = 15 * 60 * 1000;
+const PUBLISHED_RENDER_TTL_MS = 10 * 60 * 1000;
+const IMPORT_RETENTION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SANDBOX_SIG_MAX_SKEW_SEC = 60;
+
+function toJsonRecord(value: unknown): Record<string, unknown> {
+  return value as Record<string, unknown>;
+}
+
+function mapSyncModeToEditorMode(mode?: string): StudioEditorMode {
+  if (mode === "code" || mode === "custom_code") return "custom_code";
+  if (mode === "split" || mode === "hybrid") return "hybrid";
+  return "visual";
+}
+
+function extractAssetSlugsAndMediaIds(doc: ProfileLayoutDocumentV1): {
+  assetSlugs: string[];
+  mediaIds: string[];
+} {
+  const slugs = new Set<string>();
+  const media = new Set<string>();
+  if (doc.theme.paletteSlug) slugs.add(doc.theme.paletteSlug);
+  if (doc.theme.pageBackgroundAssetSlug) slugs.add(doc.theme.pageBackgroundAssetSlug);
+  if (doc.theme.pageBackgroundMediaId) media.add(doc.theme.pageBackgroundMediaId);
+  for (const dec of doc.decorations) {
+    if (dec.enabled && dec.assetSlug) slugs.add(dec.assetSlug);
+    if (dec.enabled && dec.mediaId) media.add(dec.mediaId);
+  }
+  for (const sec of doc.sections) {
+    for (const blk of sec.blocks) {
+      if (blk.assetSlug) slugs.add(blk.assetSlug);
+      if (blk.mediaId) media.add(blk.mediaId);
+    }
+    for (const sub of sec.subsections) {
+      for (const blk of sub.blocks) {
+        if (blk.assetSlug) slugs.add(blk.assetSlug);
+        if (blk.mediaId) media.add(blk.mediaId);
+      }
+    }
+  }
+  return { assetSlugs: [...slugs], mediaIds: [...media] };
+}
+
+function computeBundleHash(policyVersion: string, html: string, css: string): string {
+  return createHash("sha256")
+    .update(policyVersion)
+    .update("\0")
+    .update(html)
+    .update("\0")
+    .update(css)
+    .digest("hex");
+}
+
+/**
+ * Phase 4 Advanced Profile Studio Service.
+ *
+ * Security & Reliability Guarantees:
+ * - All drafts are strictly owner-scoped and protected by optimistic concurrency (`expectedDraftVersion`).
+ * - Every preview and publish runs through AST HTML/CSS sanitization (`parse5` + `css-tree`) and
+ *   `StudioAssetsService.resolveAndVerifyEntitlements()`.
+ * - Every publish & revision restore passes through Phase 2 `ModerationGatewayService` (`profile_layout_html_css`).
+ * - Public layout viewing enforces Phase 3 `ProfileVisibilityPolicyService.canViewProfile()` identically
+ *   to `/v1/users/:username`, re-validates policy versions, and mints short-lived opaque sandbox capability tokens.
+ * - Reset to Default preserves the immutable revision archive and NEVER touches user/profile/social tables.
+ */
+export class StudioService {
+  constructor(
+    private readonly dbHandle: DbHandle,
+    private readonly config: ServerConfig,
+    private readonly assetsService: StudioAssetsService,
+    private readonly moderationGateway: ModerationGatewayService,
+    private readonly visibilityPolicy: ProfileVisibilityPolicyService,
+    private readonly enforcementService: AccountEnforcementService,
+  ) {}
+
+  private getSandboxOrigin(): string {
+    const configured = this.config.public.sandboxOrigin?.trim();
+    if (configured) return configured.replace(/\/+$/, "");
+    return "http://127.0.0.1:3005";
+  }
+
+  private resolveAbsoluteMediaUrls(relativeMap: Record<string, string>): Record<string, string> {
+    const apiPort = process.env.API_PORT ?? "4000";
+    const apiOrigin =
+      process.env.API_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") || `http://127.0.0.1:${apiPort}`;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(relativeMap)) {
+      out[k] = v.startsWith("/") ? `${apiOrigin}${v}` : v;
+    }
+    return out;
+  }
+
+  private async ensureDraftExists(userId: string, now: Date) {
+    const [existing] = await this.dbHandle.db
+      .select()
+      .from(profileLayoutDrafts)
+      .where(eq(profileLayoutDrafts.userId, userId))
+      .limit(1);
+    if (existing) return existing;
+
+    const defaultDoc = createDefaultProfileLayoutDocument();
+    const generated = generateLayoutSource(defaultDoc);
+    const [inserted] = await this.dbHandle.db
+      .insert(profileLayoutDrafts)
+      .values({
+        userId,
+        draftVersion: 1,
+        editorMode: "visual",
+        canonicalDocumentJson: toJsonRecord(defaultDoc),
+        htmlSource: generated.html,
+        cssSource: generated.css,
+        assetRefsJson: [],
+        lastValidationJson: { syncTier: 1, diagnostics: [] },
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    if (inserted) return inserted;
+    const [reloaded] = await this.dbHandle.db
+      .select()
+      .from(profileLayoutDrafts)
+      .where(eq(profileLayoutDrafts.userId, userId))
+      .limit(1);
+    return reloaded!;
+  }
+
+  async getStudioState(actorSession: ValidatedSessionContext, now: Date = new Date()) {
+    await this.assetsService.ensureStarterAssetsSeeded();
+    const draft = await this.ensureDraftExists(actorSession.userId, now);
+
+    const [layout] = await this.dbHandle.db
+      .select()
+      .from(profileLayouts)
+      .where(eq(profileLayouts.userId, actorSession.userId))
+      .limit(1);
+
+    const [latestPending] = await this.dbHandle.db
+      .select({
+        id: profileLayoutRevisions.id,
+        revisionNumber: profileLayoutRevisions.revisionNumber,
+        status: profileLayoutRevisions.status,
+        createdAt: profileLayoutRevisions.createdAt,
+      })
+      .from(profileLayoutRevisions)
+      .where(
+        and(
+          eq(profileLayoutRevisions.userId, actorSession.userId),
+          eq(profileLayoutRevisions.status, "pending_moderation"),
+        ),
+      )
+      .orderBy(desc(profileLayoutRevisions.revisionNumber))
+      .limit(1);
+
+    const validationMeta = (draft.lastValidationJson ?? {}) as {
+      syncTier?: number;
+      diagnostics?: unknown[];
+    };
+
+    return {
+      draft: {
+        draftVersion: draft.draftVersion,
+        document: draft.canonicalDocumentJson as unknown as ProfileLayoutDocumentV1,
+        htmlSource: draft.htmlSource,
+        cssSource: draft.cssSource,
+        editorMode: draft.editorMode,
+        syncTier: validationMeta.syncTier ?? 1,
+        diagnostics: validationMeta.diagnostics ?? [],
+        lastSavedAt: draft.updatedAt.toISOString(),
+      },
+      published: {
+        isCustomLayoutActive: layout?.hasCustomLayout ?? false,
+        activeRevisionId: layout?.publishedRevisionId ?? null,
+        publishedRevisionNumber: layout?.publishedRevisionNumber ?? 0,
+        lastPublishedAt: layout?.updatedAt.toISOString() ?? null,
+        fallbackEnforcedReason: layout?.fallbackEnforcedReason ?? null,
+      },
+      pendingRevision: latestPending
+        ? {
+            id: latestPending.id,
+            revisionNumber: latestPending.revisionNumber,
+            status: latestPending.status,
+            createdAt: latestPending.createdAt.toISOString(),
+          }
+        : null,
+      securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+      budgets: STUDIO_BUDGETS,
+      curatedFonts: CURATED_STUDIO_FONTS,
+      decorativeZones: DECORATIVE_PLACEMENT_ZONES,
+      protectedHostSections: PROTECTED_HOST_SECTIONS,
+    };
+  }
+
+  async saveDraft(
+    actorSession: ValidatedSessionContext,
+    input: {
+      expectedDraftVersion: number;
+      document: unknown;
+      htmlSource?: string;
+      cssSource?: string;
+      syncMode?: "visual" | "code" | "split" | "hybrid" | "custom_code";
+    },
+    now: Date = new Date(),
+  ) {
+    await this.ensureDraftExists(actorSession.userId, now);
+
+    let validatedDoc: ProfileLayoutDocumentV1;
+    try {
+      validatedDoc = validateProfileLayoutDocument(input.document);
+    } catch (err) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_LAYOUT_DOCUMENT",
+        message: `Invalid canonical profile layout document: ${err instanceof Error ? err.message : "validation failed"}`,
+      });
+    }
+
+    const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(validatedDoc);
+    const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
+      ownerUserId: actorSession.userId,
+      assetSlugs,
+      mediaIds,
+      strictPublish: false,
+    });
+
+    const compiled = compileLayoutForSandbox(validatedDoc, {
+      assetSpecsBySlug: entitlements.assetSpecsBySlug,
+      resolvedMediaUrls: this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls),
+      allowPlaceholders: true,
+    });
+
+    if (compiled.rejected) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "LAYOUT_BUDGET_EXCEEDED",
+        message: compiled.diagnostics[0]?.message ?? "Layout exceeds resource limits.",
+      });
+    }
+
+    const nextHtml =
+      typeof input.htmlSource === "string" &&
+      Buffer.byteLength(input.htmlSource, "utf8") <= STUDIO_BUDGETS.maxHtmlBytes
+        ? input.htmlSource
+        : compiled.generatedHtml;
+    const nextCss =
+      typeof input.cssSource === "string" &&
+      Buffer.byteLength(input.cssSource, "utf8") <= STUDIO_BUDGETS.maxCssBytes
+        ? input.cssSource
+        : compiled.generatedCss;
+
+    const syncTier =
+      compiled.diagnostics.length > 0
+        ? 4
+        : compiled.document.advancedCodeIslands.length > 0
+          ? 3
+          : 1;
+
+    const updated = await this.dbHandle.db
+      .update(profileLayoutDrafts)
+      .set({
+        draftVersion: sql`${profileLayoutDrafts.draftVersion} + 1`,
+        editorMode: mapSyncModeToEditorMode(input.syncMode),
+        canonicalDocumentJson: toJsonRecord(compiled.document),
+        htmlSource: nextHtml,
+        cssSource: nextCss,
+        assetRefsJson: [...new Set([...assetSlugs, ...mediaIds])],
+        lastValidationJson: {
+          syncTier,
+          diagnostics: compiled.diagnostics,
+          policyVersion: compiled.securityPolicyVersion,
+        },
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(profileLayoutDrafts.userId, actorSession.userId),
+          eq(profileLayoutDrafts.draftVersion, input.expectedDraftVersion),
+        ),
+      )
+      .returning();
+
+    const row = updated[0];
+    if (!row) {
+      const [current] = await this.dbHandle.db
+        .select({ draftVersion: profileLayoutDrafts.draftVersion })
+        .from(profileLayoutDrafts)
+        .where(eq(profileLayoutDrafts.userId, actorSession.userId))
+        .limit(1);
+      throw new AuthApiError({
+        statusCode: HttpStatus.CONFLICT,
+        code: "DRAFT_VERSION_CONFLICT",
+        message: `Draft was modified in another session (current version: ${current?.draftVersion ?? "unknown"}). Reload to resolve.`,
+      });
+    }
+
+    return {
+      draftVersion: row.draftVersion,
+      document: row.canonicalDocumentJson as unknown as ProfileLayoutDocumentV1,
+      htmlSource: row.htmlSource,
+      cssSource: row.cssSource,
+      editorMode: row.editorMode,
+      syncTier,
+      diagnostics: compiled.diagnostics,
+      lastSavedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async syncWorkspace(
+    actorSession: ValidatedSessionContext,
+    input: {
+      direction: "visual_to_code" | "code_to_visual";
+      document?: unknown;
+      htmlSource?: string;
+      cssSource?: string;
+    },
+    now: Date = new Date(),
+  ) {
+    const draft = await this.ensureDraftExists(actorSession.userId, now);
+    const baseDoc = input.document
+      ? validateProfileLayoutDocument(input.document)
+      : validateProfileLayoutDocument(draft.canonicalDocumentJson);
+
+    const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(baseDoc);
+    const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
+      ownerUserId: actorSession.userId,
+      assetSlugs,
+      mediaIds,
+      strictPublish: false,
+    });
+
+    if (input.direction === "visual_to_code") {
+      const compiled = compileLayoutForSandbox(baseDoc, {
+        assetSpecsBySlug: entitlements.assetSpecsBySlug,
+        resolvedMediaUrls: this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls),
+        allowPlaceholders: true,
+      });
+      return {
+        direction: input.direction,
+        document: compiled.document,
+        htmlSource: compiled.generatedHtml,
+        cssSource: compiled.generatedCss,
+        sanitizedHtml: compiled.sanitizedHtml,
+        sanitizedCss: compiled.sanitizedCss,
+        syncTier:
+          compiled.diagnostics.length > 0
+            ? 4
+            : compiled.document.advancedCodeIslands.length > 0
+              ? 3
+              : 1,
+        diagnostics: compiled.diagnostics,
+        rejected: compiled.rejected,
+      };
+    }
+
+    const synced = syncCodeToDocument(
+      input.htmlSource ?? draft.htmlSource,
+      input.cssSource ?? draft.cssSource,
+      baseDoc,
+    );
+    return {
+      direction: input.direction,
+      document: synced.document,
+      htmlSource: synced.sanitizedHtml,
+      cssSource: synced.sanitizedCss,
+      sanitizedHtml: synced.sanitizedHtml,
+      sanitizedCss: synced.sanitizedCss,
+      syncTier: synced.syncTier,
+      preservedIslandsCount: synced.preservedIslandsCount,
+      diagnostics: synced.diagnostics,
+      rejected: synced.rejected,
+    };
+  }
+
+  private async mintSandboxBundle(params: {
+    targetUserId: string;
+    viewerUserId: string | null;
+    sourceKind: "draft_preview" | "published" | "revision_preview";
+    revisionId: string | null;
+    sanitizedHtml: string;
+    sanitizedCss: string;
+    resolvedAssetUrls: Record<string, string>;
+    securityPolicyVersion: string;
+    contentHash: string;
+    ttlMs: number;
+    now: Date;
+  }) {
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
+    const expiresAt = new Date(params.now.getTime() + params.ttlMs);
+
+    await this.dbHandle.db.insert(sandboxRenderBundles).values({
+      tokenHash,
+      targetUserId: params.targetUserId,
+      viewerUserId: params.viewerUserId,
+      sourceKind: params.sourceKind,
+      revisionId: params.revisionId,
+      sanitizedHtml: params.sanitizedHtml,
+      sanitizedCss: params.sanitizedCss,
+      resolvedAssetUrlsJson: params.resolvedAssetUrls,
+      securityPolicyVersion: params.securityPolicyVersion,
+      expiresAt,
+      createdAt: params.now,
+    });
+
+    return {
+      sandboxRenderUrl: `${this.getSandboxOrigin()}/render/${rawToken}`,
+      expiresAt: expiresAt.toISOString(),
+      securityPolicyVersion: params.securityPolicyVersion,
+      contentHash: params.contentHash,
+    };
+  }
+
+  async createPreviewBundle(
+    actorSession: ValidatedSessionContext,
+    input: {
+      document?: unknown;
+      htmlSource?: string;
+      cssSource?: string;
+    } = {},
+    now: Date = new Date(),
+  ) {
+    const draft = await this.ensureDraftExists(actorSession.userId, now);
+    let doc = input.document
+      ? validateProfileLayoutDocument(input.document)
+      : validateProfileLayoutDocument(draft.canonicalDocumentJson);
+
+    if (typeof input.htmlSource === "string" || typeof input.cssSource === "string") {
+      const synced = syncCodeToDocument(
+        input.htmlSource ?? draft.htmlSource,
+        input.cssSource ?? draft.cssSource,
+        doc,
+      );
+      if (synced.rejected) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: "PREVIEW_REJECTED_BY_POLICY",
+          message: synced.diagnostics[0]?.message ?? "Layout rejected by security policy.",
+        });
+      }
+      doc = synced.document;
+    }
+
+    const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(doc);
+    const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
+      ownerUserId: actorSession.userId,
+      assetSlugs,
+      mediaIds,
+      strictPublish: false,
+    });
+    const absMediaUrls = this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls);
+
+    const compiled = compileLayoutForSandbox(doc, {
+      assetSpecsBySlug: entitlements.assetSpecsBySlug,
+      resolvedMediaUrls: absMediaUrls,
+      allowPlaceholders: false,
+    });
+
+    if (compiled.rejected) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "PREVIEW_REJECTED_BY_POLICY",
+        message: compiled.diagnostics[0]?.message ?? "Layout rejected by security policy.",
+      });
+    }
+
+    const minted = await this.mintSandboxBundle({
+      targetUserId: actorSession.userId,
+      viewerUserId: actorSession.userId,
+      sourceKind: "draft_preview",
+      revisionId: null,
+      sanitizedHtml: compiled.sanitizedHtml,
+      sanitizedCss: compiled.sanitizedCss,
+      resolvedAssetUrls: absMediaUrls,
+      securityPolicyVersion: compiled.securityPolicyVersion,
+      contentHash: compiled.contentHash,
+      ttlMs: DRAFT_PREVIEW_TTL_MS,
+      now,
+    });
+
+    return {
+      ...minted,
+      diagnostics: compiled.diagnostics,
+      unapprovedMediaIds: entitlements.unapprovedMediaIds,
+    };
+  }
+
+  async publishLayout(
+    actorSession: ValidatedSessionContext,
+    input: {
+      document?: unknown;
+      htmlSource?: string;
+      cssSource?: string;
+      changeSummary?: string;
+    } = {},
+    requestId?: string,
+    now: Date = new Date(),
+  ) {
+    await this.enforcementService.assertCapabilityAllowed(
+      actorSession.userId,
+      "profile_editing",
+      now,
+    );
+
+    const draft = await this.ensureDraftExists(actorSession.userId, now);
+    let doc = input.document
+      ? validateProfileLayoutDocument(input.document)
+      : validateProfileLayoutDocument(draft.canonicalDocumentJson);
+
+    if (typeof input.htmlSource === "string" || typeof input.cssSource === "string") {
+      const synced = syncCodeToDocument(
+        input.htmlSource ?? draft.htmlSource,
+        input.cssSource ?? draft.cssSource,
+        doc,
+      );
+      if (synced.rejected) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: "PUBLISH_REJECTED_BY_POLICY",
+          message: synced.diagnostics[0]?.message ?? "Layout rejected by security policy.",
+        });
+      }
+      doc = synced.document;
+    }
+
+    const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(doc);
+    const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
+      ownerUserId: actorSession.userId,
+      assetSlugs,
+      mediaIds,
+      strictPublish: true,
+    });
+    const absMediaUrls = this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls);
+
+    const compiled = compileLayoutForSandbox(doc, {
+      assetSpecsBySlug: entitlements.assetSpecsBySlug,
+      resolvedMediaUrls: absMediaUrls,
+      allowPlaceholders: false,
+    });
+
+    if (compiled.rejected) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "PUBLISH_REJECTED_BY_POLICY",
+        message: compiled.diagnostics[0]?.message ?? "Layout rejected by security policy.",
+      });
+    }
+
+    const sectionTitles = doc.sections.map((s) => s.title).join(" ");
+    const moderationText = [sectionTitles, compiled.extractedText]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 12_000);
+
+    // Phase 2 Universal Moderation Gateway (never bypassed!)
+    const moderationRes = await this.moderationGateway.submitContentForModeration(
+      actorSession,
+      {
+        contentType: "profile_layout_html_css",
+        externalRefId: `${actorSession.userId}:layout:${now.getTime()}:${randomBytes(4).toString("hex")}`,
+        text: moderationText || "Profile Studio layout update",
+        visibilityScope: "public",
+        assessSynchronously: true,
+      },
+      now,
+    );
+
+    const result = await withTransaction(this.dbHandle.db, async (tx) => {
+      await tx
+        .insert(profileLayouts)
+        .values({
+          userId: actorSession.userId,
+          hasCustomLayout: false,
+          publishedRevisionNumber: 0,
+          latestRevisionNumber: 0,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+
+      await tx.execute(sql`
+        SELECT user_id FROM app.profile_layouts
+        WHERE user_id = ${actorSession.userId}::uuid
+        FOR UPDATE
+      `);
+
+      const maxRevRes = await tx.execute(sql`
+        SELECT COALESCE(MAX(revision_number), 0)::int AS max_rev
+        FROM app.profile_layout_revisions
+        WHERE user_id = ${actorSession.userId}::uuid
+      `);
+      const nextRevNumber =
+        Number((maxRevRes.rows[0] as { max_rev?: number } | undefined)?.max_rev ?? 0) + 1;
+
+      const [revision] = await tx
+        .insert(profileLayoutRevisions)
+        .values({
+          userId: actorSession.userId,
+          revisionNumber: nextRevNumber,
+          changeSummary: (input.changeSummary ?? "").trim().slice(0, 200),
+          editorMode: draft.editorMode,
+          canonicalDocumentJson: toJsonRecord(compiled.document),
+          htmlSource: compiled.generatedHtml,
+          cssSource: compiled.generatedCss,
+          sanitizedHtml: compiled.sanitizedHtml,
+          sanitizedCss: compiled.sanitizedCss,
+          assetRefsJson: [...new Set([...assetSlugs, ...mediaIds])],
+          securityPolicyVersion: compiled.securityPolicyVersion,
+          status: "pending_moderation",
+          moderationItemId: moderationRes.itemId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning();
+
+      await tx
+        .update(profileLayouts)
+        .set({ latestRevisionNumber: nextRevNumber, updatedAt: now })
+        .where(eq(profileLayouts.userId, actorSession.userId));
+
+      let promoted = false;
+      if (moderationRes.lifecycleState === "approved") {
+        const outcome = await applyStudioLayoutModerationOutcomeInTx(tx, {
+          moderationItemId: moderationRes.itemId,
+          targetState: "approved",
+          now,
+        });
+        promoted = outcome.promoted;
+      } else if (
+        moderationRes.lifecycleState === "rejected" ||
+        moderationRes.lifecycleState === "quarantined" ||
+        moderationRes.lifecycleState === "removed"
+      ) {
+        await applyStudioLayoutModerationOutcomeInTx(tx, {
+          moderationItemId: moderationRes.itemId,
+          targetState: moderationRes.lifecycleState,
+          now,
+        });
+      }
+
+      await recordAuditLog(tx, {
+        actorUserId: actorSession.userId,
+        targetUserId: actorSession.userId,
+        category: promoted ? "profile_layout.publish.promoted" : "profile_layout.publish.submitted",
+        outcome: "success",
+        requestId,
+        sourceContext: "api:studio:publish",
+        meta: {
+          revisionId: revision!.id,
+          revisionNumber: nextRevNumber,
+          moderationState: moderationRes.lifecycleState,
+          policyVersion: compiled.securityPolicyVersion,
+        },
+      });
+
+      return {
+        revisionId: revision!.id,
+        revisionNumber: nextRevNumber,
+        moderationItemId: moderationRes.itemId,
+        moderationState: moderationRes.lifecycleState,
+        published: promoted,
+        securityPolicyVersion: compiled.securityPolicyVersion,
+        diagnostics: compiled.diagnostics,
+      };
+    });
+
+    if (result.published && mediaIds.length > 0) {
+      await this.assetsService.markApprovedMediaPublic(mediaIds, actorSession.userId, now);
+    }
+
+    return result;
+  }
+
+  async listRevisions(actorSession: ValidatedSessionContext) {
+    const [layout] = await this.dbHandle.db
+      .select({ publishedRevisionId: profileLayouts.publishedRevisionId })
+      .from(profileLayouts)
+      .where(eq(profileLayouts.userId, actorSession.userId))
+      .limit(1);
+
+    const rows = await this.dbHandle.db
+      .select({
+        id: profileLayoutRevisions.id,
+        revisionNumber: profileLayoutRevisions.revisionNumber,
+        status: profileLayoutRevisions.status,
+        securityPolicyVersion: profileLayoutRevisions.securityPolicyVersion,
+        changeSummary: profileLayoutRevisions.changeSummary,
+        moderationItemId: profileLayoutRevisions.moderationItemId,
+        publishedAt: profileLayoutRevisions.publishedAt,
+        createdAt: profileLayoutRevisions.createdAt,
+      })
+      .from(profileLayoutRevisions)
+      .where(eq(profileLayoutRevisions.userId, actorSession.userId))
+      .orderBy(desc(profileLayoutRevisions.revisionNumber))
+      .limit(50);
+
+    return {
+      activeRevisionId: layout?.publishedRevisionId ?? null,
+      items: rows.map((r) => ({
+        id: r.id,
+        revisionNumber: r.revisionNumber,
+        status: r.status,
+        isActive: layout?.publishedRevisionId === r.id,
+        securityPolicyVersion: r.securityPolicyVersion,
+        changeSummary: r.changeSummary,
+        moderationItemId: r.moderationItemId,
+        publishedAt: r.publishedAt?.toISOString() ?? null,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async restoreRevision(
+    actorSession: ValidatedSessionContext,
+    revisionId: string,
+    requestId?: string,
+    now: Date = new Date(),
+  ) {
+    await this.enforcementService.assertCapabilityAllowed(
+      actorSession.userId,
+      "profile_editing",
+      now,
+    );
+
+    const [rev] = await this.dbHandle.db
+      .select()
+      .from(profileLayoutRevisions)
+      .where(
+        and(
+          eq(profileLayoutRevisions.id, revisionId),
+          eq(profileLayoutRevisions.userId, actorSession.userId),
+        ),
+      )
+      .limit(1);
+
+    if (!rev) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "REVISION_NOT_FOUND",
+        message: "Layout revision not found.",
+      });
+    }
+
+    if (rev.status === "quarantined" || rev.status === "rejected") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "REVISION_NOT_RESTORABLE",
+        message: "Rejected or quarantined revisions cannot be restored.",
+      });
+    }
+
+    const published = await this.publishLayout(
+      actorSession,
+      {
+        document: rev.canonicalDocumentJson,
+        changeSummary: `Restored from revision #${rev.revisionNumber}`,
+      },
+      requestId,
+      now,
+    );
+
+    const generated = generateLayoutSource(
+      validateProfileLayoutDocument(rev.canonicalDocumentJson),
+    );
+    await this.dbHandle.db
+      .update(profileLayoutDrafts)
+      .set({
+        draftVersion: sql`${profileLayoutDrafts.draftVersion} + 1`,
+        canonicalDocumentJson: rev.canonicalDocumentJson,
+        htmlSource: generated.html,
+        cssSource: generated.css,
+        updatedAt: now,
+      })
+      .where(eq(profileLayoutDrafts.userId, actorSession.userId));
+
+    return published;
+  }
+
+  async resetToDefault(
+    actorSession: ValidatedSessionContext,
+    options: { resetDraft?: boolean } = {},
+    requestId?: string,
+    now: Date = new Date(),
+  ) {
+    const resetDraft = options.resetDraft !== false;
+
+    return withTransaction(this.dbHandle.db, async (tx) => {
+      await tx
+        .insert(profileLayouts)
+        .values({
+          userId: actorSession.userId,
+          publishedRevisionId: null,
+          hasCustomLayout: false,
+          publishedRevisionNumber: 0,
+          latestRevisionNumber: 0,
+          fallbackEnforcedReason: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: profileLayouts.userId,
+          set: {
+            publishedRevisionId: null,
+            hasCustomLayout: false,
+            fallbackEnforcedReason: null,
+            updatedAt: now,
+          },
+        });
+
+      let newDraftVersion: number | null = null;
+      if (resetDraft) {
+        const defaultDoc = createDefaultProfileLayoutDocument();
+        const generated = generateLayoutSource(defaultDoc);
+        const [draft] = await tx
+          .insert(profileLayoutDrafts)
+          .values({
+            userId: actorSession.userId,
+            draftVersion: 1,
+            editorMode: "visual",
+            canonicalDocumentJson: toJsonRecord(defaultDoc),
+            htmlSource: generated.html,
+            cssSource: generated.css,
+            assetRefsJson: [],
+            lastValidationJson: { syncTier: 1, diagnostics: [] },
+            createdAt: now,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: profileLayoutDrafts.userId,
+            set: {
+              draftVersion: sql`${profileLayoutDrafts.draftVersion} + 1`,
+              editorMode: "visual",
+              canonicalDocumentJson: toJsonRecord(defaultDoc),
+              htmlSource: generated.html,
+              cssSource: generated.css,
+              assetRefsJson: [],
+              lastValidationJson: { syncTier: 1, diagnostics: [] },
+              updatedAt: now,
+            },
+          })
+          .returning({ draftVersion: profileLayoutDrafts.draftVersion });
+        newDraftVersion = draft?.draftVersion ?? null;
+      }
+
+      await recordAuditLog(tx, {
+        actorUserId: actorSession.userId,
+        targetUserId: actorSession.userId,
+        category: "profile_layout.reset_default",
+        outcome: "success",
+        requestId,
+        sourceContext: "api:studio:reset",
+        meta: { resetDraft },
+      });
+
+      return { isCustomLayoutActive: false, resetDraft, draftVersion: newDraftVersion };
+    });
+  }
+
+  async importLayout(
+    actorSession: ValidatedSessionContext,
+    input: {
+      rawInput: string;
+      applyToDraft?: boolean;
+      expectedDraftVersion?: number;
+    },
+    now: Date = new Date(),
+  ) {
+    const raw = String(input.rawInput ?? "");
+    if (Buffer.byteLength(raw, "utf8") > 262_144) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.PAYLOAD_TOO_LARGE,
+        code: "IMPORT_PAYLOAD_TOO_LARGE",
+        message: "Imported layout exceeds the 256 KiB safety limit.",
+      });
+    }
+    const analyzed = analyzeSpaceHeyImport(raw);
+
+    const [importRecord] = await this.dbHandle.db
+      .insert(profileLayoutImports)
+      .values({
+        userId: actorSession.userId,
+        sourceOriginHint: analyzed.report.detectedFormat,
+        rawHtmlSizeBytes: Buffer.byteLength(analyzed.html, "utf8"),
+        rawCssSizeBytes: Buffer.byteLength(analyzed.css, "utf8"),
+        diagnosticsJson: toJsonRecord(analyzed.report),
+        appliedToDraftAt: input.applyToDraft ? now : null,
+        retentionExpiresAt: new Date(now.getTime() + IMPORT_RETENTION_TTL_MS),
+        createdAt: now,
+      })
+      .returning({ id: profileLayoutImports.id });
+
+    let savedDraft = null;
+    if (input.applyToDraft) {
+      const currentDraft = await this.ensureDraftExists(actorSession.userId, now);
+      savedDraft = await this.saveDraft(
+        actorSession,
+        {
+          expectedDraftVersion: input.expectedDraftVersion ?? currentDraft.draftVersion,
+          document: analyzed.document,
+          htmlSource: analyzed.html,
+          cssSource: analyzed.css,
+          syncMode: "split",
+        },
+        now,
+      );
+    }
+
+    return {
+      importId: importRecord!.id,
+      document: analyzed.document,
+      htmlSource: analyzed.html,
+      cssSource: analyzed.css,
+      report: analyzed.report,
+      appliedDraft: savedDraft,
+    };
+  }
+
+  async exportLayout(actorSession: ValidatedSessionContext, now: Date = new Date()) {
+    const draft = await this.ensureDraftExists(actorSession.userId, now);
+    const doc = validateProfileLayoutDocument(draft.canonicalDocumentJson);
+    const compiled = compileLayoutForSandbox(doc, { allowPlaceholders: true });
+    return buildPortableExport(doc, compiled.sanitizedHtml, compiled.sanitizedCss);
+  }
+
+  async getPublicUserLayout(
+    usernameParam: string,
+    viewerUserId: string | null,
+    now: Date = new Date(),
+  ) {
+    const normalized = normalizeUsername(usernameParam);
+    const [targetUser] = await this.dbHandle.db
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .where(eq(users.usernameNormalized, normalized))
+      .limit(1);
+
+    if (!targetUser) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "PROFILE_NOT_FOUND",
+        message: "Profile not found.",
+      });
+    }
+
+    const visibility = await this.visibilityPolicy.canViewProfile(targetUser.id, viewerUserId, now);
+    if (!visibility.allowed) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "PROFILE_NOT_FOUND",
+        message: "Profile not found.",
+      });
+    }
+
+    const [layout] = await this.dbHandle.db
+      .select()
+      .from(profileLayouts)
+      .where(eq(profileLayouts.userId, targetUser.id))
+      .limit(1);
+
+    if (!layout || !layout.hasCustomLayout || !layout.publishedRevisionId) {
+      return {
+        hasCustomLayout: false,
+        sandboxRenderUrl: null,
+        revisionNumber: null,
+        securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+      };
+    }
+
+    const [rev] = await this.dbHandle.db
+      .select()
+      .from(profileLayoutRevisions)
+      .where(
+        and(
+          eq(profileLayoutRevisions.id, layout.publishedRevisionId),
+          eq(profileLayoutRevisions.status, "approved_published"),
+        ),
+      )
+      .limit(1);
+
+    if (!rev) {
+      return {
+        hasCustomLayout: false,
+        sandboxRenderUrl: null,
+        revisionNumber: null,
+        securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+      };
+    }
+
+    let sanitizedHtml = rev.sanitizedHtml;
+    let sanitizedCss = rev.sanitizedCss;
+    let policyVersion = rev.securityPolicyVersion;
+    let resolvedAssetUrls: Record<string, string> = {};
+
+    if (policyVersion !== CURRENT_SECURITY_POLICY_VERSION) {
+      const doc = validateProfileLayoutDocument(rev.canonicalDocumentJson);
+      const { assetSlugs, mediaIds } = extractAssetSlugsAndMediaIds(doc);
+      const entitlements = await this.assetsService.resolveAndVerifyEntitlements({
+        ownerUserId: targetUser.id,
+        assetSlugs,
+        mediaIds,
+        strictPublish: false,
+      });
+      resolvedAssetUrls = this.resolveAbsoluteMediaUrls(entitlements.resolvedMediaUrls);
+      const recompiled = compileLayoutForSandbox(doc, {
+        assetSpecsBySlug: entitlements.assetSpecsBySlug,
+        resolvedMediaUrls: resolvedAssetUrls,
+        allowPlaceholders: false,
+      });
+      if (recompiled.rejected) {
+        return {
+          hasCustomLayout: false,
+          sandboxRenderUrl: null,
+          revisionNumber: null,
+          securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+        };
+      }
+      sanitizedHtml = recompiled.sanitizedHtml;
+      sanitizedCss = recompiled.sanitizedCss;
+      policyVersion = recompiled.securityPolicyVersion;
+    }
+
+    const contentHash = computeBundleHash(policyVersion, sanitizedHtml, sanitizedCss);
+    const minted = await this.mintSandboxBundle({
+      targetUserId: targetUser.id,
+      viewerUserId,
+      sourceKind: "published",
+      revisionId: rev.id,
+      sanitizedHtml,
+      sanitizedCss,
+      resolvedAssetUrls,
+      securityPolicyVersion: policyVersion,
+      contentHash,
+      ttlMs: PUBLISHED_RENDER_TTL_MS,
+      now,
+    });
+
+    return {
+      hasCustomLayout: true,
+      ...minted,
+      revisionNumber: rev.revisionNumber,
+    };
+  }
+
+  async fetchInternalSandboxBundle(
+    tokenHash: string,
+    timestampHeader: string | undefined,
+    signatureHeader: string | undefined,
+    now: Date = new Date(),
+  ) {
+    if (!/^[0-9a-f]{64}$/.test(tokenHash)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_TOKEN_HASH",
+        message: "Malformed bundle token hash.",
+      });
+    }
+
+    const tsNum = Number.parseInt(timestampHeader ?? "", 10);
+    const nowSec = Math.floor(now.getTime() / 1000);
+    if (
+      !Number.isFinite(tsNum) ||
+      Math.abs(nowSec - tsNum) > SANDBOX_SIG_MAX_SKEW_SEC ||
+      !signatureHeader ||
+      !/^[0-9a-f]{64}$/i.test(signatureHeader)
+    ) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "SANDBOX_SIGNATURE_INVALID",
+        message: "Unauthorized sandbox bundle request.",
+      });
+    }
+
+    const expected = createHmac("sha256", this.config.sandboxRenderSigningSecret)
+      .update(`${tsNum}:${tokenHash}`)
+      .digest("hex");
+
+    const sigBuf = Buffer.from(signatureHeader.toLowerCase(), "hex");
+    const expBuf = Buffer.from(expected, "hex");
+    if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "SANDBOX_SIGNATURE_INVALID",
+        message: "Unauthorized sandbox bundle request.",
+      });
+    }
+
+    const [bundle] = await this.dbHandle.db
+      .select()
+      .from(sandboxRenderBundles)
+      .where(eq(sandboxRenderBundles.tokenHash, tokenHash))
+      .limit(1);
+
+    if (!bundle) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "BUNDLE_NOT_FOUND",
+        message: "Render bundle not found.",
+      });
+    }
+
+    if (bundle.expiresAt.getTime() <= now.getTime()) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.GONE,
+        code: "BUNDLE_EXPIRED",
+        message: "Render bundle has expired.",
+      });
+    }
+
+    const contentHash = computeBundleHash(
+      bundle.securityPolicyVersion,
+      bundle.sanitizedHtml,
+      bundle.sanitizedCss,
+    );
+
+    return {
+      sanitizedHtml: bundle.sanitizedHtml,
+      sanitizedCss: bundle.sanitizedCss,
+      securityPolicyVersion: bundle.securityPolicyVersion,
+      contentHash,
+      sourceKind: bundle.sourceKind,
+    };
+  }
+}

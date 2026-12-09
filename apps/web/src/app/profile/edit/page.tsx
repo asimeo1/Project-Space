@@ -285,11 +285,24 @@ export default function ProfileEditPage() {
               </Link>
             </div>
             <div className="retro-panel-body">
-              <p style={{ margin: "0 0 8px", fontSize: "12px" }}>
-                All standard profile text fields accept <strong>plain text only</strong> and pass
-                through our Phase 2 Universal Moderation pipeline before publication. Custom
-                sandboxed HTML/CSS layouts arrive in Phase 4.
-              </p>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                  marginBottom: "10px",
+                }}
+              >
+                <p style={{ margin: 0, fontSize: "12px" }}>
+                  Standard profile fields accept <strong>plain text only</strong> and pass through
+                  Phase 2 moderation. Want retro patterns, palettes, and sandboxed HTML/CSS?
+                </p>
+                <Link href="/profile/studio" className="retro-btn retro-btn-primary">
+                  Open Profile Studio
+                </Link>
+              </div>
 
               {profileNotice && (
                 <div

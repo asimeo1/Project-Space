@@ -811,6 +811,7 @@ export class ModerationJobProcessor {
         outcome.targetState,
         now,
       );
+      await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1133,6 +1134,111 @@ export class ModerationJobProcessor {
             [row.user_id, nextAvatar, nextPendingAvatar, nextBanner, nextPendingBanner, nowIso],
           );
         }
+      }
+    }
+  }
+
+  /**
+   * Phase 4: Atomically promotes or quarantines/deactivates a Profile Studio layout revision
+   * linked to a moderation item, enforcing monotonic `published_revision_number` ordering under `FOR UPDATE`.
+   */
+  private async applyPhase4LayoutPromotion(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+    const revRes = await client.query<{
+      id: string;
+      user_id: string;
+      revision_number: number;
+      status: string;
+    }>(
+      `SELECT id, user_id, revision_number, status
+       FROM app.profile_layout_revisions
+       WHERE moderation_item_id = $1::uuid
+       ORDER BY revision_number DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [moderationItemId],
+    );
+    const rev = revRes.rows[0];
+    if (!rev) return;
+
+    await client.query(
+      `INSERT INTO app.profile_layouts (user_id, has_custom_layout, published_revision_number, latest_revision_number, created_at, updated_at)
+       VALUES ($1::uuid, false, 0, $2, $3::timestamptz, $3::timestamptz)
+       ON CONFLICT (user_id) DO NOTHING`,
+      [rev.user_id, rev.revision_number, nowIso],
+    );
+
+    const layoutRes = await client.query<{
+      published_revision_id: string | null;
+      published_revision_number: number;
+    }>(
+      `SELECT published_revision_id, published_revision_number
+       FROM app.profile_layouts
+       WHERE user_id = $1::uuid
+       FOR UPDATE`,
+      [rev.user_id],
+    );
+    const current = layoutRes.rows[0];
+    const currentNum = Number(current?.published_revision_number ?? 0);
+
+    if (targetState === "approved") {
+      if (rev.status === "pending_moderation" && rev.revision_number > currentNum) {
+        await client.query(
+          `UPDATE app.profile_layout_revisions
+           SET status = 'approved_published', published_at = $2::timestamptz, updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.profile_layouts
+           SET published_revision_id = $2::uuid,
+               published_revision_number = $3,
+               has_custom_layout = true,
+               fallback_enforced_reason = NULL,
+               updated_at = $4::timestamptz
+           WHERE user_id = $1::uuid`,
+          [rev.user_id, rev.id, rev.revision_number, nowIso],
+        );
+      } else if (rev.status === "pending_moderation") {
+        await client.query(
+          `UPDATE app.profile_layout_revisions
+           SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [rev.id, nowIso],
+        );
+      }
+    } else if (
+      targetState === "rejected" ||
+      targetState === "quarantined" ||
+      targetState === "removed"
+    ) {
+      const nextStatus = targetState === "rejected" ? "rejected" : "quarantined";
+      await client.query(
+        `UPDATE app.profile_layout_revisions
+         SET status = $2, updated_at = $3::timestamptz
+         WHERE id = $1::uuid`,
+        [rev.id, nextStatus, nowIso],
+      );
+      if (current?.published_revision_id === rev.id) {
+        await client.query(
+          `UPDATE app.profile_layouts
+           SET published_revision_id = NULL,
+               has_custom_layout = false,
+               fallback_enforced_reason = $2,
+               updated_at = $3::timestamptz
+           WHERE user_id = $1::uuid`,
+          [rev.user_id, `moderation_${targetState}`, nowIso],
+        );
       }
     }
   }

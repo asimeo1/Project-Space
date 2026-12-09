@@ -12,12 +12,20 @@ const nextConfig: NextConfig = {
     "@retro-social/branding",
     "@retro-social/design-tokens",
     "@retro-social/config",
+    "@retro-social/shared",
   ],
+  webpack(config) {
+    config.resolve.extensionAlias = {
+      ".js": [".ts", ".tsx", ".js"],
+      ".mjs": [".mts", ".mjs"],
+    };
+    return config;
+  },
   async headers() {
     return [
       {
         source:
-          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*|profile/edit|friends|favorites)",
+          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*|profile/edit|profile/studio|friends|favorites)",
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },

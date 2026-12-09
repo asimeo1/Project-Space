@@ -131,6 +131,8 @@ export const serverConfigSchema = z
     sessionSecret: z.string().min(32),
     /** Dedicated HMAC secret for pseudonymising Redis rate-limit identifiers (never reuse SESSION_SECRET). */
     rateLimitKeySecret: z.string().min(32),
+    /** Dedicated HMAC secret for signing API <-> isolated sandbox-renderer bundle requests. */
+    sandboxRenderSigningSecret: z.string().min(32),
     cookieSecure: z.boolean(),
     cookieSameSite: z.enum(["lax", "strict", "none"]),
     trustedProxyHops: z.number().int().min(0).max(5),
@@ -184,6 +186,10 @@ export const serverConfigSchema = z
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
     path: ["rateLimitKeySecret"],
+  })
+  .refine((c) => c.sandboxRenderSigningSecret !== c.sessionSecret, {
+    message: "SANDBOX_RENDER_SIGNING_SECRET must be distinct from SESSION_SECRET",
+    path: ["sandboxRenderSigningSecret"],
   });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
@@ -255,6 +261,14 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     ) {
       nonLocalFailures.push(
         "RATE_LIMIT_KEY_SECRET is missing, placeholder, or inadequately generated",
+      );
+    }
+    if (
+      includesAny(cfg.sandboxRenderSigningSecret, PLACEHOLDER_SECRETS) ||
+      cfg.sandboxRenderSigningSecret.length < 32
+    ) {
+      nonLocalFailures.push(
+        "SANDBOX_RENDER_SIGNING_SECRET is missing, placeholder, or inadequately generated",
       );
     }
     if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
@@ -383,6 +397,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     redisUrl: env.REDIS_URL ?? "",
     sessionSecret: env.SESSION_SECRET ?? "",
     rateLimitKeySecret: env.RATE_LIMIT_KEY_SECRET ?? "",
+    sandboxRenderSigningSecret:
+      env.SANDBOX_RENDER_SIGNING_SECRET ??
+      (isLocal ? "local_dev_only_sandbox_render_hmac_signing_key_v1_change_in_prod" : ""),
     cookieSecure: (env.COOKIE_SECURE ?? (isLocal ? "false" : "true")) === "true",
     cookieSameSite: (env.COOKIE_SAMESITE ?? "lax") as "lax" | "strict" | "none",
     trustedProxyHops: Number(env.TRUSTED_PROXY_HOPS ?? "0"),

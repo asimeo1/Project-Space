@@ -13,6 +13,7 @@ import {
   type MediaAccessResponse,
   type PublicProfileResponse,
 } from "../../../lib/public-api";
+import { fetchPublicUserLayout, type PublicUserLayoutResponse } from "../../../lib/studio-api";
 
 const SECTION_LABELS: Record<string, string> = {
   interests: "General Interests",
@@ -30,6 +31,8 @@ export default function StandardProfilePage() {
   const username = decodeURIComponent(params?.username ?? "");
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [profile, setProfile] = useState<PublicProfileResponse | null>(null);
+  const [customLayout, setCustomLayout] = useState<PublicUserLayoutResponse | null>(null);
+  const [forceStandardView, setForceStandardView] = useState(false);
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -40,14 +43,16 @@ export default function StandardProfilePage() {
         setLoading(true);
       }
       setNotFound(false);
-      const [sessRes, profRes] = await Promise.all([
+      const [sessRes, profRes, layoutRes] = await Promise.all([
         authApiRequest<AuthSessionResponse>("/session"),
         publicApiRequest<PublicProfileResponse>(`/users/${encodeURIComponent(username)}`),
+        fetchPublicUserLayout(username),
       ]);
       if (sessRes.ok) setSession(sessRes.data);
 
       if (profRes.ok) {
         setProfile(profRes.data);
+        setCustomLayout(layoutRes.ok ? layoutRes.data : null);
         if (profRes.data.profile.bannerMediaId) {
           const bRes = await publicApiRequest<MediaAccessResponse>(
             `/media/${encodeURIComponent(profRes.data.profile.bannerMediaId)}/access?variant=display`,
@@ -123,6 +128,31 @@ export default function StandardProfilePage() {
             </>
           )}
 
+          {customLayout?.hasCustomLayout && customLayout.sandboxRenderUrl && (
+            <div
+              className="retro-panel host-layout-control-bar"
+              data-host-chrome="true"
+              data-testid="host-layout-control-bar"
+            >
+              <div className="retro-panel-body host-layout-control-body">
+                <span>
+                  <strong>Custom Profile Layout Active</strong> (Rev #{customLayout.revisionNumber}{" "}
+                  &middot; Isolated Sandbox)
+                </span>
+                <button
+                  type="button"
+                  className="retro-btn retro-btn-primary"
+                  data-testid="toggle-standard-profile"
+                  onClick={() => setForceStandardView((v) => !v)}
+                >
+                  {forceStandardView
+                    ? "View Custom Layout"
+                    : "View Standard Profile (Default Layout)"}
+                </button>
+              </div>
+            </div>
+          )}
+
           {bannerUrl && (
             <div className="retro-profile-banner">
               <img src={bannerUrl} alt={`${profile.user.displayName}'s profile banner`} />
@@ -136,9 +166,14 @@ export default function StandardProfilePage() {
                 <div className="retro-panel-header retro-panel-header-flex">
                   <span>{profile.user.displayName}</span>
                   {profile.viewerRelation.isOwner && (
-                    <Link href="/profile/edit" style={{ fontSize: "11px" }}>
-                      <RetroIcon name="edit" size={13} /> Edit Profile
-                    </Link>
+                    <span style={{ display: "flex", gap: "8px", fontSize: "11px" }}>
+                      <Link href="/profile/edit">
+                        <RetroIcon name="edit" size={13} /> Edit Profile
+                      </Link>
+                      <Link href="/profile/studio" data-testid="open-profile-studio-link">
+                        Profile Studio
+                      </Link>
+                    </span>
                   )}
                 </div>
                 <div className="retro-panel-body">
@@ -362,22 +397,57 @@ export default function StandardProfilePage() {
                 </div>
               </section>
 
-              <section className="retro-panel" aria-label="Future Profile Modules">
-                <div className="retro-panel-header">
-                  <RetroIcon name="palette" size={14} /> Profile Comments, Blog &amp; Custom Layouts
-                </div>
-                <div className="retro-panel-body" style={{ fontSize: "12px" }}>
-                  <p style={{ margin: "0 0 6px" }}>
-                    <strong>Custom HTML/CSS Profile Themes (Phase 4):</strong> Sandboxed custom
-                    profile layouts will render here while keeping the Contact Panel and navigation
-                    protected.
-                  </p>
-                  <p style={{ margin: 0 }}>
-                    <strong>Profile Comments &amp; Member Blog (Phase 6):</strong> Moderated wall
-                    comments and blog entries will appear here once Phase 6 launches.
-                  </p>
-                </div>
-              </section>
+              {customLayout?.hasCustomLayout &&
+              customLayout.sandboxRenderUrl &&
+              !forceStandardView ? (
+                <section
+                  className="retro-panel public-sandbox-panel"
+                  aria-label="Custom Profile Layout"
+                  data-testid="public-custom-layout-section"
+                >
+                  <div className="retro-panel-header retro-panel-header-flex">
+                    <span>
+                      <RetroIcon name="palette" size={14} /> Custom Profile Canvas (Sandboxed)
+                    </span>
+                    <span style={{ fontSize: "11px" }}>
+                      Policy <code>{customLayout.securityPolicyVersion}</code>
+                    </span>
+                  </div>
+                  <div className="public-sandbox-frame-wrap">
+                    <iframe
+                      title={`${profile.user.displayName}'s Custom Profile Layout`}
+                      src={customLayout.sandboxRenderUrl}
+                      sandbox=""
+                      referrerPolicy="no-referrer"
+                      data-testid="public-custom-layout-iframe"
+                      className="public-sandbox-iframe"
+                    />
+                  </div>
+                </section>
+              ) : (
+                <section className="retro-panel" aria-label="Profile Customization">
+                  <div className="retro-panel-header">
+                    <RetroIcon name="palette" size={14} /> Profile Studio &amp; Upcoming Modules
+                  </div>
+                  <div className="retro-panel-body" style={{ fontSize: "12px" }}>
+                    <p style={{ margin: "0 0 6px" }}>
+                      <strong>Profile Studio Custom Themes:</strong>{" "}
+                      {forceStandardView
+                        ? "You are currently viewing the accessible Courier New Standard Profile. Use the banner above to switch back to the member's custom layout."
+                        : "Members can design custom retro profiles with curated patterns, palettes, and sandboxed HTML/CSS in Profile Studio while host navigation and safety controls remain protected."}
+                    </p>
+                    {profile.viewerRelation.isOwner && (
+                      <Link href="/profile/studio" className="retro-btn retro-btn-primary">
+                        Customize in Profile Studio
+                      </Link>
+                    )}
+                    <p style={{ margin: "8px 0 0" }}>
+                      <strong>Profile Comments &amp; Member Blog (Phase 6):</strong> Moderated wall
+                      comments and blog entries will appear here once Phase 6 launches.
+                    </p>
+                  </div>
+                </section>
+              )}
             </div>
           </div>
         </>

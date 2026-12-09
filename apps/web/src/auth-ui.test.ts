@@ -126,4 +126,21 @@ describe("Phase 1C + 1D retro auth & MFA frontend invariants", () => {
     expect(css).toContain(":focus-visible");
     expect(css).toContain("prefers-reduced-motion");
   });
+
+  it("enforces Courier New as the default public typography via shared tokens without external font requests", () => {
+    const tokensCss = readFileSync(
+      join(__dirname, "../../../packages/design-tokens/src/tokens.css"),
+      "utf8",
+    );
+    expect(tokensCss).toContain('--font-ui: "Courier New", Courier, "Liberation Mono", monospace;');
+    expect(tokensCss).toContain("--font-admin-ui:");
+    expect(tokensCss).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|@import\s+url/i);
+
+    const globalsCss = readFileSync(join(__dirname, "app/globals.css"), "utf8");
+    expect(globalsCss).toContain("font-family: var(--font-ui);");
+    expect(globalsCss).toMatch(/button,\s*input,\s*select,\s*textarea/);
+    expect(globalsCss).toContain("font-family: var(--font-admin-ui);");
+    expect(globalsCss).toContain("overflow-wrap: anywhere;");
+    expect(globalsCss).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|@font-face/i);
+  });
 });

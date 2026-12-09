@@ -1,0 +1,312 @@
+import type {
+  CuratedStudioFont,
+  DecorativePlacementZone,
+  PortableLayoutExportV1,
+  ProfileLayoutDocumentV1,
+  SanitizerDiagnostic,
+  SpaceHeyImportReport,
+} from "@retro-social/shared";
+import { publicApiRequest, type PublicApiResult } from "./public-api";
+
+export interface StudioStateResponse {
+  draft: {
+    draftVersion: number;
+    document: ProfileLayoutDocumentV1;
+    htmlSource: string;
+    cssSource: string;
+    editorMode: "visual" | "hybrid" | "custom_code";
+    syncTier: number;
+    diagnostics: SanitizerDiagnostic[];
+    lastSavedAt: string;
+  };
+  published: {
+    isCustomLayoutActive: boolean;
+    activeRevisionId: string | null;
+    publishedRevisionNumber: number;
+    lastPublishedAt: string | null;
+    fallbackEnforcedReason: string | null;
+  };
+  pendingRevision: {
+    id: string;
+    revisionNumber: number;
+    status: string;
+    createdAt: string;
+  } | null;
+  securityPolicyVersion: string;
+  budgets: {
+    maxHtmlBytes: number;
+    maxCssBytes: number;
+    maxSections: number;
+    maxBlocksTotal: number;
+    maxCssSelectors: number;
+    maxImages: number;
+    maxUndoHistory: number;
+  };
+  curatedFonts: CuratedStudioFont[];
+  decorativeZones: DecorativePlacementZone[];
+  protectedHostSections: Array<{ id: string; label: string; reason: string }>;
+}
+
+export interface StudioAssetItem {
+  id: string;
+  slug: string;
+  name: string;
+  assetType: string;
+  category: string;
+  aesthetic: string;
+  dominantColor: string;
+  tags: string[];
+  previewSpec: Record<string, unknown>;
+  isSeamless: boolean;
+  sourceType: string;
+  licenseSpdx: string;
+  creatorAttribution: string;
+  attributionText: string;
+  entitlementTier: string;
+  isFavorited: boolean;
+}
+
+export interface StudioMediaItem {
+  mediaId: string;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+  uploadState: string;
+  moderationState: string;
+  approvedUrl: string | null;
+  thumbUrl: string | null;
+  createdAt: string;
+}
+
+export interface StudioRevisionItem {
+  id: string;
+  revisionNumber: number;
+  status: string;
+  isActive: boolean;
+  securityPolicyVersion: string;
+  changeSummary: string;
+  moderationItemId: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+}
+
+export interface PublicUserLayoutResponse {
+  hasCustomLayout: boolean;
+  sandboxRenderUrl: string | null;
+  revisionNumber: number | null;
+  securityPolicyVersion: string;
+  contentHash?: string;
+  expiresAt?: string;
+}
+
+export function fetchStudioState(): Promise<PublicApiResult<StudioStateResponse>> {
+  return publicApiRequest<StudioStateResponse>("/profile/studio/state");
+}
+
+export function saveStudioDraft(
+  csrfToken: string,
+  payload: {
+    expectedDraftVersion: number;
+    document: ProfileLayoutDocumentV1;
+    htmlSource?: string;
+    cssSource?: string;
+    syncMode?: "visual" | "code" | "split";
+  },
+) {
+  return publicApiRequest<StudioStateResponse["draft"]>("/profile/studio/draft", {
+    method: "PUT",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function syncStudioWorkspace(
+  csrfToken: string,
+  payload: {
+    direction: "visual_to_code" | "code_to_visual";
+    document?: ProfileLayoutDocumentV1;
+    htmlSource?: string;
+    cssSource?: string;
+  },
+) {
+  return publicApiRequest<{
+    direction: string;
+    document: ProfileLayoutDocumentV1;
+    htmlSource: string;
+    cssSource: string;
+    sanitizedHtml: string;
+    sanitizedCss: string;
+    syncTier: number;
+    preservedIslandsCount?: number;
+    diagnostics: SanitizerDiagnostic[];
+    rejected: boolean;
+  }>("/profile/studio/sync", {
+    method: "POST",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function createStudioPreview(
+  csrfToken: string,
+  payload: {
+    document?: ProfileLayoutDocumentV1;
+    htmlSource?: string;
+    cssSource?: string;
+  },
+) {
+  return publicApiRequest<{
+    sandboxRenderUrl: string;
+    expiresAt: string;
+    securityPolicyVersion: string;
+    contentHash: string;
+    diagnostics: SanitizerDiagnostic[];
+    unapprovedMediaIds: string[];
+  }>("/profile/studio/preview", {
+    method: "POST",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function publishStudioLayout(
+  csrfToken: string,
+  payload: {
+    document?: ProfileLayoutDocumentV1;
+    htmlSource?: string;
+    cssSource?: string;
+    changeSummary?: string;
+  },
+) {
+  return publicApiRequest<{
+    revisionId: string;
+    revisionNumber: number;
+    moderationItemId: string;
+    moderationState: string;
+    published: boolean;
+    securityPolicyVersion: string;
+    diagnostics: SanitizerDiagnostic[];
+  }>("/profile/studio/publish", {
+    method: "POST",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function fetchStudioRevisions() {
+  return publicApiRequest<{ activeRevisionId: string | null; items: StudioRevisionItem[] }>(
+    "/profile/studio/revisions",
+  );
+}
+
+export function restoreStudioRevision(csrfToken: string, revisionId: string) {
+  return publicApiRequest<{
+    revisionId: string;
+    revisionNumber: number;
+    moderationState: string;
+    published: boolean;
+  }>(`/profile/studio/revisions/${encodeURIComponent(revisionId)}/restore`, {
+    method: "POST",
+    csrfToken,
+    body: {},
+  });
+}
+
+export function resetStudioLayoutToDefault(csrfToken: string, resetDraft = true) {
+  return publicApiRequest<{
+    isCustomLayoutActive: boolean;
+    resetDraft: boolean;
+    draftVersion: number | null;
+  }>("/profile/studio/reset-default", {
+    method: "POST",
+    csrfToken,
+    body: { resetDraft },
+  });
+}
+
+export function importStudioLayout(
+  csrfToken: string,
+  payload: { rawInput: string; applyToDraft?: boolean; expectedDraftVersion?: number },
+) {
+  return publicApiRequest<{
+    importId: string;
+    document: ProfileLayoutDocumentV1;
+    htmlSource: string;
+    cssSource: string;
+    report: SpaceHeyImportReport;
+    appliedDraft: StudioStateResponse["draft"] | null;
+  }>("/profile/studio/import", {
+    method: "POST",
+    csrfToken,
+    body: payload,
+  });
+}
+
+export function exportStudioLayout() {
+  return publicApiRequest<PortableLayoutExportV1>("/profile/studio/export");
+}
+
+export function fetchStudioAssets(params: {
+  assetType?: string;
+  aesthetic?: string;
+  q?: string;
+  favoritesOnly?: boolean;
+}) {
+  const qs = new URLSearchParams();
+  if (params.assetType) qs.set("assetType", params.assetType);
+  if (params.aesthetic) qs.set("aesthetic", params.aesthetic);
+  if (params.q) qs.set("q", params.q);
+  if (params.favoritesOnly) qs.set("favoritesOnly", "true");
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return publicApiRequest<{ items: StudioAssetItem[]; total: number }>(
+    `/profile/studio/assets${suffix}`,
+  );
+}
+
+export function toggleStudioAssetFavorite(csrfToken: string, assetId: string, favorited: boolean) {
+  return publicApiRequest<{ assetId: string; isFavorited: boolean }>(
+    `/profile/studio/assets/${encodeURIComponent(assetId)}/favorite`,
+    {
+      method: favorited ? "POST" : "DELETE",
+      csrfToken,
+      body: favorited ? {} : undefined,
+    },
+  );
+}
+
+export function fetchStudioMedia() {
+  return publicApiRequest<{ items: StudioMediaItem[] }>("/profile/studio/media");
+}
+
+export function initiateStudioMediaUpload(
+  csrfToken: string,
+  declaredMime: string,
+  declaredSizeBytes: number,
+) {
+  return publicApiRequest<{
+    mediaId: string;
+    uploadUrl: string;
+    requiredHeaders?: Record<string, string>;
+  }>("/profile/studio/media/uploads/initiate", {
+    method: "POST",
+    csrfToken,
+    body: { declaredMime, declaredSizeBytes },
+  });
+}
+
+export function completeStudioMediaUpload(csrfToken: string, mediaId: string) {
+  return publicApiRequest<{
+    mediaId: string;
+    moderationState: string;
+  }>(`/profile/studio/media/uploads/${encodeURIComponent(mediaId)}/complete`, {
+    method: "POST",
+    csrfToken,
+    body: {},
+  });
+}
+
+export function fetchPublicUserLayout(username: string) {
+  return publicApiRequest<PublicUserLayoutResponse>(
+    `/users/${encodeURIComponent(username)}/layout`,
+  );
+}
