@@ -18,7 +18,7 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 
 | Tag | Meaning |
 |---|---|
-| **P1B ✓** | Implemented in Phase 1B migrations (`0000` + forward corrective `0001`) |
+| **P1B ✓** | Implemented in Phase 1B migrations (`0000` + forward corrective `0001` & `0002`) |
 | **P1** | Phase 1 (schema ready; behaviour later milestones) |
 | **P2+** | Designed; implement with safety/social phases |
 
@@ -32,6 +32,7 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 |---|---|
 | `0000_famous_mongoose.sql` | Initial Phase 1B 26-table foundation (preserved unmodified) |
 | `0001_phase1b_rev1_hardening.sql` | Phase 1B Revision 1 forward corrective hardening: age-state consistency & fail-closed defaults, canonical SHA-256 token digests, primary-email uniqueness, email-verification target binding, credential/session/token/MFA/staff-invite lifecycle CHECKs, audit/security/outbox structural & size CHECKs, and safe upgrade of legacy `0000` rows |
+| `0002_phase1b_rev2_hardening.sql` | Phase 1B Revision 2 final targeted hardening (`REV1-01`, `REV1-05`): null-safe boolean & exact-key `age_restrictions` CHECK, policy CHECK rejecting permissive flags for minors/underage/unresolved/unverified-adult/manual-locked accounts, `failed`/`manual_review` eligibility CHECK, `verified_assurance_record_id` composite FK to `age_assurance_records(id,user_id,status)`, and bounded format CHECKs on `request_id`, `source_context`, `ip`, `country_approx`, and `idempotency_key` |
 
 ### Identity & Foundation Tables (26)
 
@@ -46,7 +47,7 @@ PostgreSQL 16 + Drizzle ORM. UUID PKs (`gen_random_uuid()` / `defaultRandom()`).
 | `account_tokens` | Unified email verify / password recovery / account recovery (SHA-256 hashed, single-use atomic consumption, immutable `target_email_id` + `target_email_normalized` binding for `email_verification`, lifecycle CHECKs) |
 | `mfa_factors` | MFA enrollment foundation (`secret_encrypted` + `key_version` pairing CHECK, timestamp CHECKs) |
 | `mfa_recovery_codes` | Canonical SHA-256 hashed recovery codes only + `used_at` CHECK |
-| `user_age_state` | DOB (`>= 1900-01-01`) + eligibility (`eligible_16_plus`, `rejected_underage`, `unresolved`) + band (`underage`, `minor_16_17`, `adult`, `unknown`) + cross-field consistency CHECK + confidence (`0..100`) + fail-closed `age_restrictions` JSON default & CHECK |
+| `user_age_state` | DOB (`>= 1900-01-01`) + eligibility (`eligible_16_plus`, `rejected_underage`, `unresolved`) + band (`underage`, `minor_16_17`, `adult`, `unknown`) + cross-field & assurance consistency CHECKs + `verified_assurance_record_id` composite FK to `age_assurance_records(id,user_id,status)` + confidence (`0..100`) + null-safe boolean exact-key & fail-closed policy CHECKs on `age_restrictions` |
 | `age_assurance_records` | Assurance attempt history (`status` CHECK, `confidence` `0..100` CHECK, bounded object `evidence_meta`) |
 | `legal_policies` | Policy type/version catalogue |
 | `legal_consent_records` | Acceptances / withdrawal / supersession |

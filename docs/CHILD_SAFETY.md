@@ -15,27 +15,32 @@ Separate fields — never collapse into one mutable flag; enforced by cross-fiel
 | `age_eligibility` | `eligible_16_plus` \| `rejected_underage` \| `unresolved` |
 | `age_band` | `underage` \| `minor_16_17` \| `adult` \| `unknown` — cached projection reconciled against DOB + explicit evaluation date |
 | `age_assurance_status` | `self_declared` \| `pending_vendor` \| `verified` \| `failed` \| `manual_review` |
-| `age_assurance_confidence` | `NULL` or integer `0..100` (DB CHECK enforced; `verified` rejects low confidence `< 80`) |
-| `age_restrictions` | Explicit fail-closed JSON object (all 5 protective flags required by DB CHECK — empty `{}` is rejected and **never** treated as unrestricted) |
-| `manual_age_lock` | Boolean override forcing fail-closed protective restrictions regardless of DOB or assurance |
+| `age_assurance_confidence` | `NULL` or integer `0..100` (DB CHECK enforced; missing `NULL` confidence is handled explicitly without inventing vendor scores and does **not** unlock `allowAdultCapabilities`; `verified` rejects low confidence `< 80`) |
+| `verified_assurance_record_id` | Nullable UUID backed by composite FK `(verified_assurance_record_id, user_id, age_assurance_status) -> age_assurance_records(id, user_id, status) ON DELETE RESTRICT ON UPDATE RESTRICT` (required iff `age_assurance_status = 'verified'`) |
+| `age_restrictions` | Explicit fail-closed JSON object — DB CHECK validates exact 5 keys, boolean type on every key (`COALESCE(jsonb_typeof(...),'') = 'boolean'`), and policy CHECK rejects any permissive flag whenever `manual_age_lock = true`, `age_eligibility <> 'eligible_16_plus'`, `age_band <> 'adult'`, or `age_assurance_status <> 'verified'` |
+| `manual_age_lock` | Boolean override forcing fail-closed protective restrictions at both DB and application levels regardless of DOB or assurance |
 
 ### Cross-Field Consistency Invariants (DB-Enforced)
 
 - `age_eligibility = 'rejected_underage'` **requires** `age_band = 'underage'`
-- `age_eligibility = 'unresolved'` **requires** `age_band = 'unknown'` (used on `failed` or `manual_review` assurance)
+- `age_eligibility = 'unresolved'` **requires** `age_band = 'unknown'`
 - `age_eligibility = 'eligible_16_plus'` **requires** `age_band IN ('minor_16_17', 'adult')`
+- `age_assurance_status IN ('failed', 'manual_review')` **cannot** pair with `age_eligibility = 'eligible_16_plus'` (`user_age_state_assurance_consistency_chk`)
+- `age_assurance_status = 'verified'` **requires** a matching `'verified'` row in `age_assurance_records` belonging to the exact same `user_id` (`user_age_state_verified_record_chk` + `user_age_state_verified_assurance_fk`)
+- Direct DB writes cannot set any permissive flag for minors, underage accounts, unresolved accounts, unverified adults, or `manual_age_lock = true` (`user_age_state_restrictions_policy_chk`)
 - `age_assurance_records.status` constrained to `pending | verified | failed | manual_review | revoked` with `confidence` `0..100` and bounded `evidence_meta` (`<= 16 KB`).
 
-### Authoritative Deterministic Calculation & Birthday Transitions
+### Authoritative Deterministic Calculation, Effective Permissions & Birthday Transitions
 
 - Age calculation (`calculateAgeYears` / `evaluateAgeState`) ALWAYS accepts an explicit UTC evaluation date (`asOfDate`) — **never** relies on a time-dependent SQL CHECK constraint or stale cached `age_band`.
+- **Effective permissions (`computeEffectiveAgePermissions`):** Never blindly trusts stored restriction flags or cached bands; recomputes age + assurance eligibility on `asOfDate` and intersects policy bounds with validated stored booleans so stored state can only further restrict, never escalate. `allowUnsolicitedAdultMessages` remains `false` by default even for verified adults until `MSG-ADULT-MINOR` is approved.
 - **Leap-year birthdays (Feb 29):** In non-leap years, the conservative child-safety anniversary occurs on **March 1** (a user born `2008-02-29` remains 17 on `2026-02-28` and turns 18 on `2026-03-01`; in leap year `2024`, turns 16 on `2024-02-29`).
-- **Reconciliation (`reconcileAgeState`):** Scheduled jobs and login flows recompute `age_band` against current UTC date so stale `minor_16_17` bands transition cleanly on the 18th birthday — **without** automatically unlocking unrestricted adult capabilities for unverified self-declared accounts.
+- **Reconciliation (`reconcileAgeState`):** Detects drift across `ageEligibility`, `ageBand`, `ageAssuranceStatus`, `verifiedAssuranceRecordId`, `manualAgeLock`, stored `ageRestrictions`, and `reconciledAt` so stale projections reconcile cleanly without unlocking adult capabilities for unverified accounts.
 
-### Controlled DOB Modification (`prepareControlledDobCorrection`)
+### Controlled DOB Modification (`validateDobCorrectionInput` vs `prepareControlledDobCorrection`)
 
 - Users cannot freely change DOB after creation/verification to bypass minor protections.
-- Staff DOB corrections require an authorized `actorUserId`, an explicit audit `reason` (`>= 8` chars), valid calendar DOB, and automatically transition the account to `manual_review` + `manualAgeLock = true` unless backed by verified assurance.
+- Input validation (`validateDobCorrectionInput`) is strictly separated from RBAC actor authorization: `prepareControlledDobCorrection` requires a `DobCorrectionAuthorizationProof` produced by future Phase 1C/1D authentication + RBAC authorization (`permission: "age.dob.correct"`), never fabricates missing confidence scores, and defaults unverified corrections to `manual_review` + `manualAgeLock = true`.
 - Suspected misrepresentation → risk queue + protective defaults until resolved.
 
 ### Fail-Closed Defaults & Unverified Claims

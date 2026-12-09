@@ -7,10 +7,11 @@ Related: `PHASE_1A_SECURITY_REVIEW.md`, `PHASE_1B_EXTERNAL_AUDIT_RESPONSE.md` (`
 
 ## Enforced CI Gate (`pnpm security:audit`)
 
-- Runs `pnpm audit --json` and fails closed on scanner errors or malformed JSON output.
-- Fails CI immediately on **any unapproved `high` or `critical` advisory**.
-- Fails CI immediately when **any baseline exception expires** (`today > expiresAt`).
-- Every exception must be listed individually in `security/dependency-audit-baseline.json` with justification, scope, remediation milestone, and expiration date.
+- Executes BOTH `pnpm audit --json --prod` and `pnpm audit --json` (full workspace) to establish authoritative `prod` vs `dev` scope for every advisory.
+- Strictly validates process exit codes (`0` or `1` only), signals, and JSON schema (rejects `null`, arrays, registry error payloads, and malformed advisory entries).
+- Validates real calendar ISO dates for `expiresAt` (rejects impossible dates such as `2026-02-30`) and rejects duplicate baseline exceptions.
+- Enforces approved exception **severity** and **scope**: fails closed on any `high -> critical` escalation, any `dev`-only exception affecting production dependencies, any unapproved `high`/`critical` advisory, or any expired exception (`today > expiresAt`).
+- Every exception must be listed individually in `security/dependency-audit-baseline.json` with justification, scope, severity, remediation milestone, and calendar expiration date.
 
 ## Gates (owner-mandated)
 
@@ -85,3 +86,4 @@ Do **not** suppress advisories broadly. Re-run `pnpm security:audit` after any d
 |---|---|
 | 2026-12-09 | Register created at Phase 1B start; owner remediation gates recorded |
 | 2026-12-09 | Phase 1B Revision 1 (`P1B-10`): remediated all 3 dev criticals (Vitest/Tinypool), Vite high, and all 4 PostCSS advisories (22 → 4 total advisories; 0 critical, 1 tracked expiring high for Zod); enforced fail-closed CI gate `scripts/check-dependency-audit.mjs` |
+| 2026-12-09 | Phase 1B Final Targeted Hardening (`REV1-02`): hardened `scripts/check-dependency-audit.mjs` with strict plain-object/advisory schema validation, real calendar expiration validation, duplicate exception detection, exact severity enforcement (`high -> critical` fails closed), dual `--prod` + full audit scope enforcement, and strict process exit/signal validation |
