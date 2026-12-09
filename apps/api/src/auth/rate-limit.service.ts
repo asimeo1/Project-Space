@@ -139,6 +139,9 @@ export class AuthRateLimitService {
 
     let rawResult: unknown;
     try {
+      if (this.redis.status === "wait") {
+        await this.redis.connect();
+      }
       rawResult = await this.redis.eval(
         SLIDING_WINDOW_LUA,
         1,

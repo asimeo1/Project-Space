@@ -27,10 +27,12 @@ describe("AuthRateLimitService (real Redis integration)", () => {
   beforeAll(async () => {
     prefix = `ps:rl:test:${randomUUID().slice(0, 8)}`;
     redis = new Redis(REDIS_URL, {
+      lazyConnect: true,
       maxRetriesPerRequest: 1,
       enableOfflineQueue: false,
       connectTimeout: 5_000,
     });
+    await redis.connect();
     const pong = await redis.ping();
     expect(pong).toBe("PONG");
   });
@@ -100,6 +102,7 @@ describe("AuthRateLimitService (real Redis integration)", () => {
 
   it("fails closed during Redis outage and recovers once reconnected", async () => {
     const deadRedis = new Redis("redis://127.0.0.1:6399", {
+      lazyConnect: true,
       maxRetriesPerRequest: 0,
       enableOfflineQueue: false,
       connectTimeout: 500,
