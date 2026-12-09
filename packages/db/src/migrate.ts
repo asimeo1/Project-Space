@@ -3,6 +3,7 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { verifyConnectedDatabaseIdentity, type VerifyIdentityOptions } from "./db-guard.js";
 import * as schema from "./schema/index.js";
 
 const { Pool } = pg;
@@ -11,7 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const MIGRATIONS_FOLDER = path.resolve(here, "../migrations");
 
 /**
- * Stable application-specific PostgreSQL session advisory lock keys (P1B-03).
+ * Stable application-specific PostgreSQL session advisory lock keys (P1B-03, REV1-04).
  * ASCII hex: "RSDB" (0x52534442) and "MIGR" (0x4d494752).
  */
 export const MIGRATION_ADVISORY_LOCK_KEY_1 = 0x52534442;
@@ -21,10 +22,15 @@ export class MigrationLockTimeoutError extends Error {
   readonly code = "MIGRATION_LOCK_TIMEOUT";
   constructor(timeoutMs: number) {
     super(
-      `Could not acquire PostgreSQL migration advisory lock within ${timeoutMs}ms; another migration runner holds the lock`,
+      `Could not acquire PostgreSQL migration advisory lock within ${timeoutMs}ms; another migration or reset runner holds the lock`,
     );
     this.name = "MigrationLockTimeoutError";
   }
+}
+
+export interface MigrationIdentityExpectation extends VerifyIdentityOptions {
+  expectedDatabase: string;
+  allowedRolePattern: RegExp;
 }
 
 export interface ApplyMigrationsOptions {
@@ -34,6 +40,8 @@ export interface ApplyMigrationsOptions {
   pollIntervalMs?: number;
   /** Override migrations directory (primarily for failure/recovery tests). */
   migrationsFolder?: string;
+  /** Optional live PostgreSQL identity verification executed on the pinned client BEFORE DDL. */
+  verifyIdentity?: MigrationIdentityExpectation;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -41,22 +49,72 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * Apply committed migrations under a pinned PostgreSQL session advisory lock (P1B-03).
+ * Acquire the migration/reset session advisory lock on an already-pinned `PoolClient`.
+ * Uses bounded polling via `pg_try_advisory_lock` and throws `MigrationLockTimeoutError` on timeout.
+ */
+export async function acquireMigrationAdvisoryLock(
+  client: pg.PoolClient,
+  options: Pick<ApplyMigrationsOptions, "lockTimeoutMs" | "pollIntervalMs"> = {},
+): Promise<void> {
+  const lockTimeoutMs = options.lockTimeoutMs ?? 30_000;
+  const pollIntervalMs = Math.max(10, options.pollIntervalMs ?? 100);
+  const deadline = Date.now() + lockTimeoutMs;
+
+  while (true) {
+    const res = await client.query<{ acquired: boolean }>(
+      `SELECT pg_try_advisory_lock($1::int, $2::int) AS acquired`,
+      [MIGRATION_ADVISORY_LOCK_KEY_1, MIGRATION_ADVISORY_LOCK_KEY_2],
+    );
+    if (res.rows[0]?.acquired === true) {
+      return;
+    }
+    if (Date.now() >= deadline) {
+      throw new MigrationLockTimeoutError(lockTimeoutMs);
+    }
+    await sleep(Math.min(pollIntervalMs, Math.max(1, deadline - Date.now())));
+  }
+}
+
+/**
+ * Best-effort release of the migration/reset session advisory lock on the pinned `PoolClient`.
+ */
+export async function releaseMigrationAdvisoryLock(client: pg.PoolClient): Promise<void> {
+  try {
+    await client.query(`SELECT pg_advisory_unlock($1::int, $2::int)`, [
+      MIGRATION_ADVISORY_LOCK_KEY_1,
+      MIGRATION_ADVISORY_LOCK_KEY_2,
+    ]);
+  } catch {
+    // Disconnecting the pinned session also causes PostgreSQL to release session advisory locks.
+  }
+}
+
+/**
+ * Apply migrations directly on an ALREADY-LOCKED pinned `PoolClient` without opening a second
+ * connection or attempting to reacquire the advisory lock (prevents lock-reacquisition deadlocks
+ * during coordinated reset-and-rebuild operations).
+ */
+export async function applyMigrationsOnLockedClient(
+  client: pg.PoolClient,
+  migrationsFolder: string = MIGRATIONS_FOLDER,
+): Promise<void> {
+  const db = drizzle(client, { schema });
+  await migrate(db, { migrationsFolder });
+}
+
+/**
+ * Apply committed migrations under a pinned PostgreSQL session advisory lock (P1B-03, REV1-04).
  *
- * - Acquires one dedicated PoolClient so lock acquisition, migration DDL, and unlock
- *   all execute on the exact same PostgreSQL backend session.
- * - Uses bounded waiting via pg_try_advisory_lock and throws MigrationLockTimeoutError
- *   on contention timeout.
- * - Always releases the lock in finally; abrupt process termination also causes
- *   PostgreSQL to automatically release session advisory locks on disconnect.
+ * - Acquires one dedicated PoolClient inside try/finally so pool cleanup ALWAYS runs even if
+ *   `pool.connect()` fails.
+ * - Optionally verifies live PostgreSQL connected identity on the pinned client BEFORE DDL.
+ * - Executes lock acquisition, migration DDL, and unlock on the exact same backend session.
  * - Intended for CLI / CI — never automatic production app startup.
  */
 export async function applyMigrations(
   connectionString: string,
   options: ApplyMigrationsOptions = {},
 ): Promise<void> {
-  const lockTimeoutMs = options.lockTimeoutMs ?? 30_000;
-  const pollIntervalMs = Math.max(10, options.pollIntervalMs ?? 100);
   const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
 
   const pool = new Pool({
@@ -67,41 +125,32 @@ export async function applyMigrations(
     connectionTimeoutMillis: 10_000,
   });
 
-  const client = await pool.connect();
+  let client: pg.PoolClient | undefined;
   let lockAcquired = false;
 
   try {
-    const deadline = Date.now() + lockTimeoutMs;
-    while (!lockAcquired) {
-      const res = await client.query<{ acquired: boolean }>(
-        `SELECT pg_try_advisory_lock($1::int, $2::int) AS acquired`,
-        [MIGRATION_ADVISORY_LOCK_KEY_1, MIGRATION_ADVISORY_LOCK_KEY_2],
+    client = await pool.connect();
+
+    if (options.verifyIdentity) {
+      await verifyConnectedDatabaseIdentity(
+        client,
+        options.verifyIdentity.expectedDatabase,
+        options.verifyIdentity.allowedRolePattern,
+        { allowSuperuser: options.verifyIdentity.allowSuperuser },
       );
-      if (res.rows[0]?.acquired === true) {
-        lockAcquired = true;
-        break;
-      }
-      if (Date.now() >= deadline) {
-        throw new MigrationLockTimeoutError(lockTimeoutMs);
-      }
-      await sleep(Math.min(pollIntervalMs, Math.max(1, deadline - Date.now())));
     }
 
-    // Bind Drizzle directly to the pinned PoolClient that owns the advisory lock.
-    const db = drizzle(client, { schema });
-    await migrate(db, { migrationsFolder });
+    await acquireMigrationAdvisoryLock(client, options);
+    lockAcquired = true;
+
+    await applyMigrationsOnLockedClient(client, migrationsFolder);
   } finally {
-    if (lockAcquired) {
-      try {
-        await client.query(`SELECT pg_advisory_unlock($1::int, $2::int)`, [
-          MIGRATION_ADVISORY_LOCK_KEY_1,
-          MIGRATION_ADVISORY_LOCK_KEY_2,
-        ]);
-      } catch {
-        // Session termination below also releases any held advisory lock; do not mask migration error.
-      }
+    if (client && lockAcquired) {
+      await releaseMigrationAdvisoryLock(client);
     }
-    client.release(true);
+    if (client) {
+      client.release(true);
+    }
     await pool.end();
   }
 }

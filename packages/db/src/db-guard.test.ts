@@ -139,6 +139,36 @@ describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
         DISPOSABLE_TEST_ROLE_RE,
       ),
     ).rejects.toThrow(/not authorized/i);
+
+    // REV1-04: Superuser connection rejected by default even when DB name and role match
+    const superuserQueryable = {
+      query: async <R extends Record<string, unknown>>() => ({
+        rows: [
+          {
+            db_name: "retrosocial_test",
+            role_name: "retrosocial_test",
+            is_superuser: "on",
+          } as unknown as R,
+        ],
+      }),
+    };
+
+    await expect(
+      verifyConnectedDatabaseIdentity(
+        superuserQueryable,
+        "retrosocial_test",
+        DISPOSABLE_TEST_ROLE_RE,
+      ),
+    ).rejects.toThrow(/superuser/i);
+
+    await expect(
+      verifyConnectedDatabaseIdentity(
+        superuserQueryable,
+        "retrosocial_test",
+        DISPOSABLE_TEST_ROLE_RE,
+        { allowSuperuser: true },
+      ),
+    ).resolves.toMatchObject({ database: "retrosocial_test", isSuperuser: true });
   });
 
   it("enforces fail-closed environment and target checks for development seed (P1B-05)", () => {
@@ -177,11 +207,31 @@ describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
     ).toThrow(/protected database/i);
   });
 
-  it("rejects malformed or non-postgres URLs in parsePostgresUrl", () => {
+  it("rejects malformed, multi-host, or parameter-overriding PostgreSQL URLs in parsePostgresUrl (REV1-04)", () => {
     expect(() => parsePostgresUrl("mysql://user:pw@127.0.0.1:3306/retrosocial_test")).toThrow(
       /protocol/i,
     );
     expect(() => parsePostgresUrl("postgres://user:pw@127.0.0.1:5433/")).toThrow(/database name/i);
     expect(() => parsePostgresUrl("not a url")).toThrow(/Invalid PostgreSQL/i);
+
+    // Disallowed libpq / node-postgres override query parameters MUST be rejected
+    const overrideUrls = [
+      "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?host=prod.internal",
+      "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?dbname=retrosocial_prod",
+      "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?user=postgres",
+      "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?options=-c%20search_path=evil",
+      "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?service=prod",
+      "postgres://retrosocial_test:pw@127.0.0.1,10.0.0.1:5433/retrosocial_test",
+    ];
+    for (const bad of overrideUrls) {
+      expect(() => parsePostgresUrl(bad), `Should reject ${bad}`).toThrow();
+    }
+
+    // Safe allowlisted query parameters succeed
+    expect(
+      parsePostgresUrl(
+        "postgres://retrosocial_test:pw@127.0.0.1:5433/retrosocial_test?sslmode=disable&connect_timeout=5&application_name=retro-test",
+      ).database,
+    ).toBe("retrosocial_test");
   });
 });

@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * Fail-closed dependency vulnerability audit gate (P1B-10).
+ * Fail-closed dependency vulnerability audit gate (P1B-10, REV1-02).
  *
- * - Runs `pnpm audit --json` (or accepts parsed JSON via `evaluateDependencyAudit` for tests).
- * - Treats scanner execution errors or malformed JSON output as hard failures.
- * - Requires every accepted high/critical advisory to appear individually in
- *   `security/dependency-audit-baseline.json` with justification, scope, remediation milestone,
- *   and a non-expired ISO expiration date.
- * - Fails CI on ANY newly introduced high or critical advisory outside approved exceptions.
- * - Fails CI on ANY expired exception.
+ * - Executes BOTH `pnpm audit --json --prod` (production dependency graph) and
+ *   `pnpm audit --json` (full workspace dependency graph) to reliably determine
+ *   whether each advisory affects production or development-only dependencies.
+ * - Strictly validates scanner exit state, signals, and JSON schema (rejects null,
+ *   arrays, registry error payloads, and malformed advisory entries).
+ * - Validates real calendar ISO dates for `expiresAt`, detects duplicate exceptions,
+ *   and enforces declared exception `severity` AND `scope` (`prod` vs `dev`).
+ * - Fails CI on ANY unapproved high/critical advisory, ANY high->critical escalation,
+ *   ANY dev-only exception impacting production, ANY expired exception, or ANY scanner error.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -18,8 +20,86 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_BASELINE_PATH = path.join(REPO_ROOT, "security", "dependency-audit-baseline.json");
 
+const RECOGNIZED_SEVERITIES = new Set(["info", "low", "moderate", "high", "critical"]);
 const BLOCKING_SEVERITIES = new Set(["high", "critical"]);
+const SEVERITY_RANK = {
+  info: 0,
+  low: 1,
+  moderate: 2,
+  high: 3,
+  critical: 4,
+};
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Strictly validate an ISO YYYY-MM-DD date string against real calendar rules
+ * (rejects impossible dates such as 2026-02-29 or 2026-02-30).
+ */
+export function assertValidCalendarIsoDate(value, label = "date") {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw new Error(`Invalid ${label} "${String(value)}" (expected YYYY-MM-DD)`);
+  }
+  const [yearStr, monthStr, dayStr] = value.split("-");
+  const year = Number.parseInt(yearStr, 10);
+  const month = Number.parseInt(monthStr, 10);
+  const day = Number.parseInt(dayStr, 10);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    Number.isNaN(dt.getTime()) ||
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() + 1 !== month ||
+    dt.getUTCDate() !== day
+  ) {
+    throw new Error(`Invalid calendar ${label} "${value}" (non-existent calendar date)`);
+  }
+}
+
+function validateNormalizedAdvisory(entry, key) {
+  if (!isPlainObject(entry)) {
+    throw new Error(`Malformed advisory entry "${key}": expected plain object`);
+  }
+  const rawId = entry.github_advisory_id ?? entry.id;
+  const advisoryId =
+    typeof rawId === "string"
+      ? rawId.trim()
+      : typeof rawId === "number" && Number.isFinite(rawId)
+        ? String(rawId)
+        : "";
+  if (!advisoryId) {
+    throw new Error(`Malformed advisory entry "${key}": missing required advisory identifier`);
+  }
+
+  const moduleName = typeof entry.module_name === "string" ? entry.module_name.trim() : "";
+  if (!moduleName) {
+    throw new Error(
+      `Malformed advisory entry "${advisoryId}": missing required string field "module_name"`,
+    );
+  }
+
+  const severity = typeof entry.severity === "string" ? entry.severity.trim().toLowerCase() : "";
+  if (!RECOGNIZED_SEVERITIES.has(severity)) {
+    throw new Error(
+      `Malformed advisory entry "${advisoryId}" (${moduleName}): unrecognized severity "${String(entry.severity)}"`,
+    );
+  }
+
+  return {
+    advisoryId,
+    moduleName,
+    severity,
+    title: typeof entry.title === "string" ? entry.title : "",
+    vulnerableVersions:
+      typeof entry.vulnerable_versions === "string" ? entry.vulnerable_versions : "",
+    patchedVersions: typeof entry.patched_versions === "string" ? entry.patched_versions : "",
+  };
+}
+
+/**
+ * Strictly parse and validate `pnpm audit --json` stdout payload.
+ */
 export function parseAuditJson(rawOutput) {
   if (typeof rawOutput !== "string" || !rawOutput.trim()) {
     throw new Error("Dependency audit produced empty output");
@@ -32,17 +112,65 @@ export function parseAuditJson(rawOutput) {
       `Dependency audit output is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (!parsed || typeof parsed !== "object" || typeof parsed.advisories !== "object") {
-    throw new Error("Dependency audit JSON is missing required `advisories` object");
+  if (!isPlainObject(parsed)) {
+    throw new Error("Dependency audit JSON root must be a plain object");
   }
+  if (parsed.error !== undefined && parsed.error !== null) {
+    throw new Error(
+      `Dependency audit scanner returned error payload: ${JSON.stringify(parsed.error)}`,
+    );
+  }
+  if (!isPlainObject(parsed.advisories)) {
+    throw new Error(
+      "Dependency audit JSON is missing required plain object `advisories` (null and arrays are rejected)",
+    );
+  }
+
+  for (const [key, entry] of Object.entries(parsed.advisories)) {
+    validateNormalizedAdvisory(entry, key);
+  }
+
   return parsed;
 }
 
+/**
+ * Validate `spawnSync("pnpm", ["audit", ...])` execution result before parsing stdout.
+ * pnpm audit returns 0 when clean, 1 when advisories exist; any other exit code, signal,
+ * or spawn error is treated as a hard scanner failure.
+ */
+export function validateAuditProcessResult(res, label = "pnpm audit") {
+  if (!res || typeof res !== "object") {
+    throw new Error(`${label} returned invalid process result`);
+  }
+  if (res.error) {
+    throw new Error(`Failed to invoke ${label}: ${res.error.message}`);
+  }
+  if (res.signal) {
+    throw new Error(`${label} terminated abnormally by signal ${res.signal}`);
+  }
+  if (res.status !== 0 && res.status !== 1) {
+    throw new Error(
+      `${label} exited with unexpected status ${String(res.status)}: ${(res.stderr ?? "").trim()}`,
+    );
+  }
+  if (typeof res.stdout !== "string" || !res.stdout.trim()) {
+    throw new Error(`${label} exited with status ${res.status} and empty stdout`);
+  }
+  return parseAuditJson(res.stdout);
+}
+
 export function validateBaselineSchema(baseline) {
-  if (!baseline || typeof baseline !== "object" || !Array.isArray(baseline.exceptions)) {
+  if (!isPlainObject(baseline) || !Array.isArray(baseline.exceptions)) {
     throw new Error("Invalid dependency audit baseline: expected `{ exceptions: [...] }`");
   }
+
+  const seenAdvisoryIds = new Set();
+  const seenPairs = new Set();
+
   for (const ex of baseline.exceptions) {
+    if (!isPlainObject(ex)) {
+      throw new Error("Invalid dependency audit baseline: each exception must be a plain object");
+    }
     for (const field of [
       "advisoryId",
       "package",
@@ -58,24 +186,59 @@ export function validateBaselineSchema(baseline) {
         );
       }
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(ex.expiresAt)) {
-      throw new Error(
-        `Baseline exception "${ex.advisoryId}" has invalid expiresAt "${ex.expiresAt}" (expected YYYY-MM-DD)`,
-      );
-    }
+
+    assertValidCalendarIsoDate(ex.expiresAt, `baseline expiresAt for "${ex.advisoryId}"`);
+
     if (ex.scope !== "prod" && ex.scope !== "dev") {
       throw new Error(
         `Baseline exception "${ex.advisoryId}" has invalid scope "${ex.scope}" (expected "prod" or "dev")`,
       );
     }
+
+    const sev = ex.severity.trim().toLowerCase();
+    if (!BLOCKING_SEVERITIES.has(sev)) {
+      throw new Error(
+        `Baseline exception "${ex.advisoryId}" has invalid severity "${ex.severity}" (expected "high" or "critical")`,
+      );
+    }
+
+    const idKey = ex.advisoryId.trim();
+    const pairKey = `${idKey}::${ex.package.trim()}`;
+    if (seenAdvisoryIds.has(idKey) || seenPairs.has(pairKey)) {
+      throw new Error(`Duplicate baseline exception detected for advisory "${idKey}"`);
+    }
+    seenAdvisoryIds.add(idKey);
+    seenPairs.add(pairKey);
   }
+}
+
+function collectNormalizedAdvisories(auditJson) {
+  if (!isPlainObject(auditJson) || !isPlainObject(auditJson.advisories)) {
+    throw new Error("Audit payload must contain a valid plain-object `advisories` collection");
+  }
+  return Object.entries(auditJson.advisories).map(([key, entry]) =>
+    validateNormalizedAdvisory(entry, key),
+  );
 }
 
 /**
  * Evaluate parsed `pnpm audit --json` output against an explicit expiring baseline.
+ *
+ * When `prodAuditJson` (from `pnpm audit --json --prod`) is supplied, advisories present
+ * in `prodAuditJson` have authoritative scope `"prod"` while advisories present ONLY in
+ * the full audit have scope `"dev"`. If `prodAuditJson` is omitted, advisories fail closed
+ * as `"prod"` so a `"dev"`-only exception cannot pass without positive production-audit proof.
  */
-export function evaluateDependencyAudit(auditJson, baseline, nowDate = new Date()) {
+export function evaluateDependencyAudit(
+  fullAuditJson,
+  baseline,
+  nowDate = new Date(),
+  prodAuditJson = undefined,
+) {
   validateBaselineSchema(baseline);
+  if (Number.isNaN(nowDate.getTime())) {
+    throw new Error("Invalid evaluation Date passed to evaluateDependencyAudit");
+  }
   const todayIso = nowDate.toISOString().slice(0, 10);
 
   const expiredExceptions = [];
@@ -85,50 +248,99 @@ export function evaluateDependencyAudit(auditJson, baseline, nowDate = new Date(
     if (todayIso > ex.expiresAt) {
       expiredExceptions.push(ex);
     }
-    exceptionById.set(ex.advisoryId, ex);
+    exceptionById.set(ex.advisoryId.trim(), {
+      ...ex,
+      advisoryId: ex.advisoryId.trim(),
+      package: ex.package.trim(),
+      severity: ex.severity.trim().toLowerCase(),
+    });
   }
 
-  const advisories = Object.values(auditJson.advisories ?? {});
+  const fullAdvisories = collectNormalizedAdvisories(fullAuditJson);
+  const prodKeySet =
+    prodAuditJson !== undefined
+      ? new Set(
+          collectNormalizedAdvisories(prodAuditJson).map((a) => `${a.advisoryId}::${a.moduleName}`),
+        )
+      : null;
+
+  // Ensure any advisory appearing in prodAuditJson is also evaluated even if missing from fullAuditJson.
+  const combinedMap = new Map();
+  for (const adv of fullAdvisories) {
+    combinedMap.set(`${adv.advisoryId}::${adv.moduleName}`, adv);
+  }
+  if (prodAuditJson !== undefined) {
+    for (const adv of collectNormalizedAdvisories(prodAuditJson)) {
+      const k = `${adv.advisoryId}::${adv.moduleName}`;
+      if (!combinedMap.has(k)) {
+        combinedMap.set(k, adv);
+      }
+    }
+  }
+
   const unapprovedBlocking = [];
   const approvedBlocking = [];
   const nonBlocking = [];
 
-  for (const adv of advisories) {
-    const severity = String(adv.severity ?? "").toLowerCase();
-    const advisoryId = String(adv.github_advisory_id ?? adv.id ?? "");
-    const moduleName = String(adv.module_name ?? "unknown");
+  for (const adv of combinedMap.values()) {
+    const key = `${adv.advisoryId}::${adv.moduleName}`;
+    // Fail closed to "prod" if no separate production audit was provided.
+    const effectiveScope = prodKeySet === null ? "prod" : prodKeySet.has(key) ? "prod" : "dev";
 
-    if (!BLOCKING_SEVERITIES.has(severity)) {
-      nonBlocking.push({ advisoryId, moduleName, severity });
+    if (!BLOCKING_SEVERITIES.has(adv.severity)) {
+      nonBlocking.push({ ...adv, effectiveScope });
       continue;
     }
 
-    const exception = exceptionById.get(advisoryId);
-    if (!exception || exception.package !== moduleName) {
+    const exception = exceptionById.get(adv.advisoryId);
+    if (!exception || exception.package !== adv.moduleName) {
       unapprovedBlocking.push({
-        advisoryId,
-        moduleName,
-        severity,
-        title: adv.title ?? "",
-        vulnerableVersions: adv.vulnerable_versions ?? "",
-        patchedVersions: adv.patched_versions ?? "",
+        ...adv,
+        effectiveScope,
+        reason: "no_approved_exception",
       });
-    } else {
-      approvedBlocking.push({
-        advisoryId,
-        moduleName,
-        severity,
-        expiresAt: exception.expiresAt,
-        remediationMilestone: exception.remediationMilestone,
-      });
+      continue;
     }
+
+    // Fail closed if advisory severity escalated above (or differs from) the approved exception severity.
+    if (
+      SEVERITY_RANK[adv.severity] > SEVERITY_RANK[exception.severity] ||
+      adv.severity !== exception.severity
+    ) {
+      unapprovedBlocking.push({
+        ...adv,
+        effectiveScope,
+        reason: `severity_mismatch: detected ${adv.severity}, approved ${exception.severity}`,
+      });
+      continue;
+    }
+
+    // Fail closed if a dev-only exception impacts production dependencies.
+    if (exception.scope === "dev" && effectiveScope === "prod") {
+      unapprovedBlocking.push({
+        ...adv,
+        effectiveScope,
+        reason: "scope_mismatch: dev-only exception cannot cover production dependency",
+      });
+      continue;
+    }
+
+    approvedBlocking.push({
+      advisoryId: adv.advisoryId,
+      moduleName: adv.moduleName,
+      severity: adv.severity,
+      effectiveScope,
+      approvedScope: exception.scope,
+      expiresAt: exception.expiresAt,
+      remediationMilestone: exception.remediationMilestone,
+    });
   }
 
   const ok = expiredExceptions.length === 0 && unapprovedBlocking.length === 0;
   return {
     ok,
     todayIso,
-    totalAdvisories: advisories.length,
+    totalAdvisories: combinedMap.size,
     approvedBlocking,
     unapprovedBlocking,
     expiredExceptions,
@@ -136,29 +348,24 @@ export function evaluateDependencyAudit(auditJson, baseline, nowDate = new Date(
   };
 }
 
-function runPnpmAuditJson() {
-  const res = spawnSync("pnpm", ["audit", "--json"], {
+function runPnpmAuditJson(prodOnly) {
+  const args = prodOnly ? ["audit", "--json", "--prod"] : ["audit", "--json"];
+  const label = `pnpm ${args.join(" ")}`;
+  const res = spawnSync("pnpm", args, {
     cwd: REPO_ROOT,
     encoding: "utf8",
     maxBuffer: 10 * 1024 * 1024,
   });
 
-  if (res.error) {
-    throw new Error(`Failed to invoke pnpm audit: ${res.error.message}`);
-  }
-  // Note: pnpm audit exits non-zero when advisories exist, while still emitting JSON on stdout.
-  // If stdout is empty or malformed JSON, parseAuditJson throws and fails closed.
-  if (!res.stdout || !res.stdout.trim()) {
-    throw new Error(`pnpm audit exited with status ${res.status} and empty stdout: ${res.stderr}`);
-  }
-  return parseAuditJson(res.stdout);
+  return validateAuditProcessResult(res, label);
 }
 
 function main() {
   const baselinePath = process.env.DEPENDENCY_AUDIT_BASELINE_PATH ?? DEFAULT_BASELINE_PATH;
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
-  const auditJson = runPnpmAuditJson();
-  const report = evaluateDependencyAudit(auditJson, baseline);
+  const prodAuditJson = runPnpmAuditJson(true);
+  const fullAuditJson = runPnpmAuditJson(false);
+  const report = evaluateDependencyAudit(fullAuditJson, baseline, new Date(), prodAuditJson);
 
   console.log(
     `Dependency audit gate (${report.todayIso}): total=${report.totalAdvisories}, approved_high_critical=${report.approvedBlocking.length}, unapproved_high_critical=${report.unapprovedBlocking.length}, expired_exceptions=${report.expiredExceptions.length}, moderate_or_low=${report.nonBlockingCount}`,
@@ -175,7 +382,7 @@ function main() {
     console.error("FAIL: Unapproved HIGH or CRITICAL advisories detected:");
     for (const adv of report.unapprovedBlocking) {
       console.error(
-        `  - [${adv.severity.toUpperCase()}] ${adv.advisoryId} ${adv.moduleName} (${adv.vulnerableVersions} -> ${adv.patchedVersions}): ${adv.title}`,
+        `  - [${adv.severity.toUpperCase()} | ${adv.effectiveScope}] ${adv.advisoryId} ${adv.moduleName} (${adv.vulnerableVersions} -> ${adv.patchedVersions}) [${adv.reason}]: ${adv.title}`,
       );
     }
   }
@@ -185,7 +392,7 @@ function main() {
   }
 
   console.log(
-    "PASS: All high/critical advisories are within approved non-expired baseline exceptions.",
+    "PASS: All high/critical advisories match approved non-expired severity- and scope-verified baseline exceptions.",
   );
 }
 

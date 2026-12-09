@@ -31,5 +31,13 @@ export const auditLogs = pgTable(
       "audit_logs_meta_chk",
       sql`jsonb_typeof(${t.meta}) = 'object' and octet_length(${t.meta}::text) <= 16384`,
     ),
+    check(
+      "audit_logs_request_id_chk",
+      sql`${t.requestId} is null or ${t.requestId} ~ '^[A-Za-z0-9._:-]{1,128}$'`,
+    ),
+    check(
+      "audit_logs_source_context_chk",
+      sql`${t.sourceContext} is null or ${t.sourceContext} ~ '^[a-z0-9][a-z0-9._:/-]{0,127}$'`,
+    ),
   ],
 );

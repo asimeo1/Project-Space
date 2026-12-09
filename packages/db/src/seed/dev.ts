@@ -83,7 +83,10 @@ export async function seedDevelopment(
   });
 
   try {
-    await verifyConnectedDatabaseIdentity(pool, target.database, allowedRolePattern);
+    // Disposable test targets require non-superuser; local Docker dev bootstrap role may be superuser.
+    await verifyConnectedDatabaseIdentity(pool, target.database, allowedRolePattern, {
+      allowSuperuser: env.APP_ENV?.trim() === "local",
+    });
 
     const now = new Date();
     const seededAgeState = evaluateAgeState({

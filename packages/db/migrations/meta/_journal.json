@@ -15,6 +15,13 @@
       "when": 1796792699673,
       "tag": "0001_phase1b_rev1_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796796867521,
+      "tag": "0002_phase1b_rev2_hardening",
+      "breakpoints": true
     }
   ]
 }

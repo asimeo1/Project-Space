@@ -12,14 +12,23 @@ import {
   inspectRoleAttributes,
   provisionDatabaseRoles,
 } from "./roles.js";
-import { users } from "./schema/users.js";
+import { users, userEmails } from "./schema/users.js";
 import { credentials } from "./schema/credentials.js";
+import { sessions } from "./schema/sessions.js";
 import { mfaFactors } from "./schema/mfa.js";
-import { recordAuditLog } from "./events.js";
+import { userAgeState } from "./schema/age.js";
+import { hashTokenSha256 } from "./crypto-format.js";
+import { enqueueOutboxEvent, recordAuditLog, recordSecurityEvent } from "./events.js";
 
 const { Pool } = pg;
 
-const LOCAL_TEST_ROLE_PASSWORD = "local_test_role_password_only_123";
+const DISTINCT_TEST_PASSWORDS = {
+  migrator: "local_test_migrator_pw_only_1234",
+  apiRuntime: "local_test_api_runtime_pw_only_1234",
+  workerRuntime: "local_test_worker_pw_only_1234",
+  opsReadonly: "local_test_ops_readonly_pw_1234",
+  testRunner: "local_test_runner_pw_only_1234",
+} as const;
 
 function getPgErrorCode(err: unknown): string | undefined {
   if (typeof err === "object" && err !== null) {
@@ -39,7 +48,7 @@ async function expectInsufficientPrivilege(promise: Promise<unknown>, desc: stri
   }
 }
 
-describe("P1B-07 PostgreSQL privilege separation", () => {
+describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level least privilege", () => {
   let adminHandle: DbHandle;
   let testUrl: string;
   let apiPool: pg.Pool;
@@ -51,7 +60,8 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
     adminHandle = await createMigratedTestDb(testUrl);
 
     await provisionDatabaseRoles(testUrl, {
-      rolePassword: LOCAL_TEST_ROLE_PASSWORD,
+      rolePasswords: DISTINCT_TEST_PASSWORDS,
+      allowSharedTestPassword: false,
       includeTestRunner: true,
     });
 
@@ -59,7 +69,7 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       connectionString: buildRoleConnectionString(
         testUrl,
         DATABASE_ROLES.apiRuntime,
-        LOCAL_TEST_ROLE_PASSWORD,
+        DISTINCT_TEST_PASSWORDS.apiRuntime,
       ),
       max: 2,
       application_name: "retro-social-test-api-role",
@@ -69,7 +79,7 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       connectionString: buildRoleConnectionString(
         testUrl,
         DATABASE_ROLES.workerRuntime,
-        LOCAL_TEST_ROLE_PASSWORD,
+        DISTINCT_TEST_PASSWORDS.workerRuntime,
       ),
       max: 2,
       application_name: "retro-social-test-worker-role",
@@ -79,7 +89,7 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       connectionString: buildRoleConnectionString(
         testUrl,
         DATABASE_ROLES.opsReadonly,
-        LOCAL_TEST_ROLE_PASSWORD,
+        DISTINCT_TEST_PASSWORDS.opsReadonly,
       ),
       max: 2,
       application_name: "retro-social-test-ops-role",
@@ -95,14 +105,17 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
     await truncateAllAppTables(adminHandle);
   });
 
-  it("ensures no managed application role has superuser, createdb, createrole, or bypassrls", async () => {
+  it("enforces NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOREPLICATION, NOBYPASSRLS, NOINHERIT and zero inherited memberships on all managed roles", async () => {
     const attrs = await inspectRoleAttributes(testUrl);
     expect(attrs.length).toBeGreaterThanOrEqual(4);
     for (const role of attrs) {
       expect(role.rolsuper).toBe(false);
       expect(role.rolcreatedb).toBe(false);
       expect(role.rolcreaterole).toBe(false);
+      expect(role.rolreplication).toBe(false);
       expect(role.rolbypassrls).toBe(false);
+      expect(role.rolinherit).toBe(false);
+      expect(role.inheritedRoles).toEqual([]);
     }
   });
 
@@ -132,7 +145,6 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       meta: { roleKey: "moderator" },
     });
 
-    // Allowed: API runtime can SELECT and INSERT into audit_logs
     const readRes = await apiPool.query(`SELECT id FROM public.audit_logs WHERE id = $1`, [
       logRow.id,
     ]);
@@ -142,7 +154,6 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       `INSERT INTO public.audit_logs (category, outcome, meta) VALUES ('staff.audit.read', 'success', '{}'::jsonb)`,
     );
 
-    // Prohibited: API runtime cannot run DDL (CREATE TABLE / ALTER TABLE)
     await expectInsufficientPrivilege(
       apiPool.query(`CREATE TABLE public.unauthorized_ddl_test (id int)`),
       "api CREATE TABLE",
@@ -151,8 +162,6 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       apiPool.query(`ALTER TABLE public.users ADD COLUMN unauthorized_col text`),
       "api ALTER TABLE",
     );
-
-    // Prohibited: API runtime cannot UPDATE or DELETE privileged audit_logs
     await expectInsufficientPrivilege(
       apiPool.query(`UPDATE public.audit_logs SET outcome = 'failure' WHERE id = $1`, [logRow.id]),
       "api UPDATE audit_logs",
@@ -163,7 +172,7 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
     );
   });
 
-  it("blocks retro_worker_runtime from reading credentials, MFA secrets, or audit_logs and from DDL", async () => {
+  it("enforces strict table and column-level limits on retro_worker_runtime (no session token digests, identity PII, DOB mutation, or secrets)", async () => {
     const [u] = await adminHandle.db
       .insert(users)
       .values({
@@ -173,6 +182,13 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
         accountStatus: "active",
       })
       .returning();
+
+    await adminHandle.db.insert(userEmails).values({
+      userId: u!.id,
+      email: "worker.test@example.test",
+      emailNormalized: "worker.test@example.test",
+      isPrimary: true,
+    });
 
     await adminHandle.db.insert(credentials).values({
       userId: u!.id,
@@ -187,15 +203,58 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       keyVersion: "v1",
     });
 
-    // Allowed: worker can query outbox_events and insert security_events
-    const outboxRes = await workerPool.query(`SELECT id FROM public.outbox_events LIMIT 1`);
-    expect(outboxRes.rowCount).toBe(0);
+    const now = new Date();
+    await adminHandle.db.insert(sessions).values({
+      userId: u!.id,
+      tokenHash: hashTokenSha256("worker-cannot-read-this-token"),
+      createdAt: now,
+      lastSeenAt: now,
+      idleExpiresAt: new Date(now.getTime() + 3600_000),
+      absoluteExpiresAt: new Date(now.getTime() + 86400_000),
+      ip: "203.0.113.10",
+    });
 
+    await adminHandle.db.insert(userAgeState).values({
+      userId: u!.id,
+      dateOfBirth: "2000-01-01",
+      ageEligibility: "eligible_16_plus",
+      ageBand: "adult",
+      ageAssuranceStatus: "self_declared",
+    });
+
+    // Allowed: worker can query non-sensitive columns on sessions/users/outbox and insert security_events
+    expect(
+      (await workerPool.query(`SELECT id, idle_expires_at, revoked_at FROM public.sessions`))
+        .rowCount,
+    ).toBe(1);
+    expect((await workerPool.query(`SELECT id, account_status FROM public.users`)).rowCount).toBe(
+      1,
+    );
     await workerPool.query(
       `INSERT INTO public.security_events (category, outcome, meta) VALUES ('worker.job.checked', 'success', '{}'::jsonb)`,
     );
+    await workerPool.query(
+      `UPDATE public.user_age_state SET reconciled_at = NOW() WHERE user_id = $1`,
+      [u!.id],
+    );
 
-    // Prohibited: worker has ZERO access to credentials, mfa_factors, mfa_recovery_codes, audit_logs
+    // Prohibited (REV1-03): worker CANNOT read session token digests, IPs, user PII, emails, credentials, MFA, or audit logs
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT token_hash FROM public.sessions`),
+      "worker SELECT sessions.token_hash",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT ip FROM public.sessions`),
+      "worker SELECT sessions.ip",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT username, display_name FROM public.users`),
+      "worker SELECT users PII",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM public.user_emails`),
+      "worker SELECT user_emails",
+    );
     await expectInsufficientPrivilege(
       workerPool.query(`SELECT * FROM public.credentials`),
       "worker SELECT credentials",
@@ -212,20 +271,79 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       workerPool.query(`SELECT * FROM public.audit_logs`),
       "worker SELECT audit_logs",
     );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM public.security_events`),
+      "worker SELECT security_events",
+    );
 
-    // Prohibited: worker cannot run DDL
+    // Prohibited (REV1-03): worker CANNOT mutate date_of_birth or manual_age_lock or run DDL
+    await expectInsufficientPrivilege(
+      workerPool.query(
+        `UPDATE public.user_age_state SET date_of_birth = '1990-01-01' WHERE user_id = $1`,
+        [u!.id],
+      ),
+      "worker UPDATE user_age_state.date_of_birth",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(
+        `UPDATE public.user_age_state SET manual_age_lock = false WHERE user_id = $1`,
+        [u!.id],
+      ),
+      "worker UPDATE user_age_state.manual_age_lock",
+    );
     await expectInsufficientPrivilege(
       workerPool.query(`CREATE TABLE public.worker_ddl_forbidden (id int)`),
       "worker CREATE TABLE",
     );
   });
 
-  it("restricts retro_ops_readonly to non-secret read-only access and blocks all writes/secret reads", async () => {
-    // Allowed: ops can read audit_logs
-    const auditRes = await opsPool.query(`SELECT id FROM public.audit_logs LIMIT 1`);
-    expect(auditRes.rowCount).toBe(0);
+  it("restricts retro_ops_readonly to non-PII operational metadata and blocks audit/security/user/payload reads and all writes", async () => {
+    const [u] = await adminHandle.db
+      .insert(users)
+      .values({
+        username: "ops_hidden_user",
+        usernameNormalized: "ops_hidden_user",
+        displayName: "Ops Hidden",
+        accountStatus: "active",
+      })
+      .returning();
 
-    // Prohibited: ops cannot read credentials, sessions, or user_age_state (DOB)
+    await recordSecurityEvent(adminHandle.db, {
+      category: "auth.login.failed",
+      userId: u!.id,
+      outcome: "failure",
+      ip: "203.0.113.55",
+      meta: {},
+    });
+    await enqueueOutboxEvent(adminHandle.db, {
+      eventType: "user.registered",
+      payload: { userId: u!.id },
+    });
+
+    // Allowed: ops can read non-PII metadata and non-payload outbox status columns
+    const outboxStatus = await opsPool.query(
+      `SELECT id, event_type, status, attempt_count FROM public.outbox_events`,
+    );
+    expect(outboxStatus.rowCount).toBe(1);
+    expect((await opsPool.query(`SELECT id, key FROM public.roles`)).rowCount).toBe(0);
+
+    // Prohibited (REV1-03): ops CANNOT read audit_logs, security_events, users, credentials, sessions, DOB, or outbox payloads
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM public.audit_logs`),
+      "ops SELECT audit_logs",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM public.security_events`),
+      "ops SELECT security_events",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM public.users`),
+      "ops SELECT users",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT payload FROM public.outbox_events`),
+      "ops SELECT outbox_events.payload",
+    );
     await expectInsufficientPrivilege(
       opsPool.query(`SELECT * FROM public.credentials`),
       "ops SELECT credentials",
@@ -238,13 +356,42 @@ describe("P1B-07 PostgreSQL privilege separation", () => {
       opsPool.query(`SELECT * FROM public.user_age_state`),
       "ops SELECT user_age_state",
     );
-
-    // Prohibited: ops cannot write to audit_logs
     await expectInsufficientPrivilege(
-      opsPool.query(
-        `INSERT INTO public.audit_logs (category, outcome, meta) VALUES ('ops.write.attempt', 'denied', '{}'::jsonb)`,
-      ),
-      "ops INSERT audit_logs",
+      opsPool.query(`INSERT INTO public.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
+      "ops INSERT platform_settings",
     );
+  });
+
+  it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {
+    // Grant an extraneous stale privilege to retro_ops_readonly and verify re-provisioning revokes it
+    await adminHandle.pool.query(
+      `GRANT SELECT ON public.audit_logs TO "${DATABASE_ROLES.opsReadonly}"`,
+    );
+    expect((await opsPool.query(`SELECT id FROM public.audit_logs`)).rowCount).toBe(0);
+
+    await provisionDatabaseRoles(testUrl, {
+      rolePasswords: DISTINCT_TEST_PASSWORDS,
+      allowSharedTestPassword: false,
+      includeTestRunner: true,
+    });
+
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT id FROM public.audit_logs`),
+      "ops SELECT audit_logs after stale grant cleanup",
+    );
+
+    // Temporarily elevate a managed role with CREATEROLE; provisionDatabaseRoles MUST fail closed
+    await adminHandle.pool.query(`ALTER ROLE "${DATABASE_ROLES.opsReadonly}" CREATEROLE`);
+    try {
+      await expect(
+        provisionDatabaseRoles(testUrl, {
+          rolePasswords: DISTINCT_TEST_PASSWORDS,
+          allowSharedTestPassword: false,
+          includeTestRunner: true,
+        }),
+      ).rejects.toThrow(/unexpected elevated privileges/i);
+    } finally {
+      await adminHandle.pool.query(`ALTER ROLE "${DATABASE_ROLES.opsReadonly}" NOCREATEROLE`);
+    }
   });
 });

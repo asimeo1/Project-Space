@@ -4,7 +4,16 @@ import {
   assertStoredPasswordRepresentation,
   hashTokenSha256,
 } from "./crypto-format.js";
-import { formatSafeOutboxError, MAX_AUDIT_META_BYTES, validateSafeJsonObject } from "./events.js";
+import {
+  formatSafeOutboxError,
+  MAX_AUDIT_META_BYTES,
+  validateOptionalCountryApprox,
+  validateOptionalIdempotencyKey,
+  validateOptionalIpAddress,
+  validateOptionalRequestId,
+  validateOptionalSourceContext,
+  validateSafeJsonObject,
+} from "./events.js";
 
 describe("P1B-06 & P1B-09 crypto format and metadata/outbox validation", () => {
   it("validates canonical 64-char lowercase hex SHA-256 token digests", () => {
@@ -90,5 +99,31 @@ describe("P1B-06 & P1B-09 crypto format and metadata/outbox validation", () => {
     const safe = formatSafeOutboxError(err);
     expect(safe).not.toContain("TopSecret123");
     expect(safe.length).toBeLessThanOrEqual(2000);
+  });
+
+  it("validates free-form audit/security/outbox fields strictly to limit sensitive-data exposure (REV1-05)", () => {
+    expect(validateOptionalRequestId("req_01J-abc:123")).toBe("req_01J-abc:123");
+    expect(() => validateOptionalRequestId("Authorization: Bearer secret")).toThrow(/requestId/i);
+    expect(() => validateOptionalRequestId("a".repeat(129))).toThrow(/requestId/i);
+
+    expect(validateOptionalSourceContext("api.admin/roles:v1")).toBe("api.admin/roles:v1");
+    expect(() =>
+      validateOptionalSourceContext("https://user:pass@example.com/reset?token=abc"),
+    ).toThrow(/sourceContext/i);
+    expect(() => validateOptionalSourceContext("User submitted password=123")).toThrow(
+      /sourceContext/i,
+    );
+
+    expect(validateOptionalIpAddress("203.0.113.42")).toBe("203.0.113.42");
+    expect(validateOptionalIpAddress("2001:db8::1")).toBe("2001:db8::1");
+    expect(() => validateOptionalIpAddress("203.0.113.42, X-Forwarded-For: evil")).toThrow(/IP/i);
+
+    expect(validateOptionalCountryApprox("US")).toBe("US");
+    expect(() => validateOptionalCountryApprox("United States")).toThrow(/countryApprox/i);
+
+    expect(validateOptionalIdempotencyKey("user.registered:12345")).toBe("user.registered:12345");
+    expect(() => validateOptionalIdempotencyKey("has spaces and ?query=secret")).toThrow(
+      /idempotencyKey/i,
+    );
   });
 });

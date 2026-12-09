@@ -37,5 +37,17 @@ export const securityEvents = pgTable(
       "security_events_meta_chk",
       sql`jsonb_typeof(${t.meta}) = 'object' and octet_length(${t.meta}::text) <= 16384`,
     ),
+    check(
+      "security_events_request_id_chk",
+      sql`${t.requestId} is null or ${t.requestId} ~ '^[A-Za-z0-9._:-]{1,128}$'`,
+    ),
+    check(
+      "security_events_ip_chk",
+      sql`${t.ip} is null or (length(${t.ip}) <= 64 and ${t.ip} ~ '^[0-9A-Fa-f:.]{2,64}$')`,
+    ),
+    check(
+      "security_events_country_approx_chk",
+      sql`${t.countryApprox} is null or ${t.countryApprox} ~ '^[A-Z]{2}$'`,
+    ),
   ],
 );

@@ -60,5 +60,9 @@ export const outboxEvents = pgTable(
       "outbox_events_last_error_len_chk",
       sql`${t.lastError} is null or length(${t.lastError}) <= 2000`,
     ),
+    check(
+      "outbox_events_idempotency_key_chk",
+      sql`${t.idempotencyKey} is null or ${t.idempotencyKey} ~ '^[A-Za-z0-9._:-]{1,128}$'`,
+    ),
   ],
 );

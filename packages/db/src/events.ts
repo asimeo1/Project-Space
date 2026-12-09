@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import type { Database } from "./client.js";
 import type { Tx } from "./tx.js";
 import { auditLogs } from "./schema/audit.js";
@@ -11,16 +12,33 @@ export const MAX_AUDIT_META_BYTES = 16_384;
 export const MAX_OUTBOX_PAYLOAD_BYTES = 65_536;
 export const MAX_NESTING_DEPTH = 6;
 export const MAX_SAFE_ERROR_LENGTH = 2_000;
+export const MAX_FREE_FORM_ID_LENGTH = 128;
 
 export const NAMESPACED_IDENTIFIER_RE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+export const SAFE_REQUEST_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+export const SAFE_SOURCE_CONTEXT_RE = /^[a-z0-9][a-z0-9._:/-]{0,127}$/;
+export const SAFE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+export const ISO_COUNTRY_ALPHA2_RE = /^[A-Z]{2}$/;
 
 export type EventOutcome = "success" | "failure" | "denied" | "error";
 
 const ALLOWED_OUTCOMES = new Set<EventOutcome>(["success", "failure", "denied", "error"]);
 
 /**
- * Keys that must never appear inside audit metadata, security event metadata, or outbox payloads.
- * Checked case-insensitively after stripping separators (`_`, `-`).
+ * PRELIMINARY DEFENSIVE LAYER ONLY (REV1-05):
+ *
+ * Generic key-fragment and regex pattern checks below are a baseline safety net —
+ * they are NOT comprehensive secret detection and CANNOT catch arbitrary opaque secrets,
+ * custom PII formats, or high-entropy values stored under innocuous keys.
+ *
+ * Mandatory architectural rules for Phase 1C+ callers:
+ * 1. Future authentication, recovery, and MFA events MUST define strict, allowlisted
+ *    event-specific payload/metadata schemas rather than arbitrary `Record<string, unknown>`.
+ * 2. Privileged event writers (`recordAuditLog`, `recordSecurityEvent`) must NEVER accept
+ *    arbitrary user-controlled metadata objects.
+ * 3. Direct database `INSERT`s bypass these application writers and are NOT equivalent to
+ *    validated event-writing contracts (PostgreSQL CHECK constraints enforce structural bounds
+ *    and safe free-form formats, not semantic allowlists).
  */
 const PROHIBITED_KEY_FRAGMENTS = [
   "password",
@@ -49,7 +67,7 @@ const PROHIBITED_KEY_FRAGMENTS = [
 
 const EXACT_PROHIBITED_KEYS = new Set(["token", "dob", "jwt", "hash"]);
 
-/** Value patterns that indicate leaked credentials or raw secrets. */
+/** Value patterns that indicate leaked credentials or raw secrets (preliminary defense only). */
 const PROHIBITED_VALUE_PATTERNS: Array<{ name: string; re: RegExp }> = [
   { name: "Argon2 PHC hash", re: /\$argon2(?:id|i|d)\$/i },
   { name: "PEM private key", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
@@ -63,6 +81,14 @@ const PROHIBITED_VALUE_PATTERNS: Array<{ name: string; re: RegExp }> = [
 
 function normalizeKeyForCheck(key: string): string {
   return key.toLowerCase().replaceAll(/[_-]/g, "");
+}
+
+function assertNoProhibitedStringPattern(value: string, label: string): void {
+  for (const pattern of PROHIBITED_VALUE_PATTERNS) {
+    if (pattern.re.test(value)) {
+      throw new Error(`Prohibited sensitive value (${pattern.name}) rejected in ${label}`);
+    }
+  }
 }
 
 function inspectValue(value: unknown, path: string, depth: number): void {
@@ -80,13 +106,7 @@ function inspectValue(value: unknown, path: string, depth: number): void {
   }
 
   if (typeof value === "string") {
-    for (const pattern of PROHIBITED_VALUE_PATTERNS) {
-      if (pattern.re.test(value)) {
-        throw new Error(
-          `Prohibited sensitive value (${pattern.name}) rejected in metadata/payload at "${path}"`,
-        );
-      }
-    }
+    assertNoProhibitedStringPattern(value, `metadata/payload at "${path}"`);
     return;
   }
 
@@ -115,8 +135,11 @@ function inspectValue(value: unknown, path: string, depth: number): void {
 }
 
 /**
- * Validate that a JSON object is safe for audit/security/outbox storage:
- * plain JSON object, bounded UTF-8 byte size, bounded nesting depth, and zero sensitive keys/values.
+ * Preliminary defensive validator for JSON objects stored in audit/security/outbox records:
+ * enforces plain JSON object, bounded UTF-8 byte size, bounded nesting depth, and rejects
+ * obvious sensitive key fragments and credential-shaped strings.
+ *
+ * Does NOT replace event-specific allowlisted contracts in Phase 1C+.
  */
 export function validateSafeJsonObject(
   input: Record<string, unknown>,
@@ -138,6 +161,79 @@ export function validateSafeJsonObject(
   }
 
   return input;
+}
+
+/**
+ * Validate optional `requestId` so free-form headers, URLs, query strings, or secrets
+ * cannot be persisted into correlation columns.
+ */
+export function validateOptionalRequestId(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (!SAFE_REQUEST_ID_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid requestId: must match ${SAFE_REQUEST_ID_RE} (1..${MAX_FREE_FORM_ID_LENGTH} safe identifier characters)`,
+    );
+  }
+  assertNoProhibitedStringPattern(trimmed, "requestId");
+  return trimmed;
+}
+
+/**
+ * Validate optional `sourceContext` as a bounded structured subsystem identifier
+ * (e.g. "api.admin.roles" or "worker.age.reconcile"), never arbitrary prose, URLs, or headers.
+ */
+export function validateOptionalSourceContext(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (!SAFE_SOURCE_CONTEXT_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid sourceContext: must match ${SAFE_SOURCE_CONTEXT_RE} (bounded lowercase structured identifier)`,
+    );
+  }
+  assertNoProhibitedStringPattern(trimmed, "sourceContext");
+  return trimmed;
+}
+
+/**
+ * Validate optional IP address strictly using Node's `net.isIP` (IPv4 or IPv6 only).
+ */
+export function validateOptionalIpAddress(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length > 64 || isIP(trimmed) === 0) {
+    throw new Error("Invalid security event IP address: expected strict IPv4 or IPv6 literal");
+  }
+  return trimmed;
+}
+
+/**
+ * Validate optional approximate country code as ISO 3166-1 alpha-2 uppercase (e.g. "US", "GB", "ZZ").
+ */
+export function validateOptionalCountryApprox(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (!ISO_COUNTRY_ALPHA2_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid countryApprox "${trimmed}": expected 2-letter uppercase ISO 3166-1 alpha-2 code`,
+    );
+  }
+  return trimmed;
+}
+
+/**
+ * Validate optional outbox `idempotencyKey` as a bounded safe identifier.
+ */
+export function validateOptionalIdempotencyKey(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (!SAFE_IDEMPOTENCY_KEY_RE.test(trimmed)) {
+    throw new Error(
+      `Invalid idempotencyKey: must match ${SAFE_IDEMPOTENCY_KEY_RE} (1..${MAX_FREE_FORM_ID_LENGTH} safe identifier characters)`,
+    );
+  }
+  assertNoProhibitedStringPattern(trimmed, "idempotencyKey");
+  return trimmed;
 }
 
 /**
@@ -179,10 +275,14 @@ export interface AuditLogInput {
 
 /**
  * Validated write contract for privileged `audit_logs`.
+ * Callers must NEVER pass arbitrary user-controlled metadata blobs; future privileged actions
+ * must use event-specific allowlisted metadata schemas.
  */
 export async function recordAuditLog(db: DbOrTx, input: AuditLogInput): Promise<{ id: string }> {
   assertNamespacedIdentifier(input.category, "audit category");
   assertOutcome(input.outcome);
+  const requestId = validateOptionalRequestId(input.requestId);
+  const sourceContext = validateOptionalSourceContext(input.sourceContext);
   const safeMeta = validateSafeJsonObject(input.meta ?? {}, MAX_AUDIT_META_BYTES, "audit meta");
 
   const rows = await db
@@ -191,10 +291,10 @@ export async function recordAuditLog(db: DbOrTx, input: AuditLogInput): Promise<
       category: input.category,
       actorUserId: input.actorUserId ?? null,
       targetUserId: input.targetUserId ?? null,
-      requestId: input.requestId ?? null,
+      requestId,
       outcome: input.outcome,
       meta: safeMeta,
-      sourceContext: input.sourceContext ?? null,
+      sourceContext,
     })
     .returning({ id: auditLogs.id });
 
@@ -214,6 +314,8 @@ export interface SecurityEventInput {
 
 /**
  * Validated write contract for `security_events`.
+ * Callers must NEVER pass arbitrary user-controlled metadata blobs; future auth, recovery,
+ * and MFA events must use explicit allowlisted event-specific schemas.
  */
 export async function recordSecurityEvent(
   db: DbOrTx,
@@ -221,6 +323,9 @@ export async function recordSecurityEvent(
 ): Promise<{ id: string }> {
   assertNamespacedIdentifier(input.category, "security event category");
   assertOutcome(input.outcome);
+  const requestId = validateOptionalRequestId(input.requestId);
+  const ip = validateOptionalIpAddress(input.ip);
+  const countryApprox = validateOptionalCountryApprox(input.countryApprox);
   const safeMeta = validateSafeJsonObject(
     input.meta ?? {},
     MAX_AUDIT_META_BYTES,
@@ -233,10 +338,10 @@ export async function recordSecurityEvent(
       category: input.category,
       userId: input.userId ?? null,
       sessionId: input.sessionId ?? null,
-      requestId: input.requestId ?? null,
+      requestId,
       outcome: input.outcome,
-      ip: input.ip ?? null,
-      countryApprox: input.countryApprox ?? null,
+      ip,
+      countryApprox,
       meta: safeMeta,
     })
     .returning({ id: securityEvents.id });
@@ -265,6 +370,7 @@ export async function enqueueOutboxEvent(
   if (!Number.isInteger(payloadVersion) || payloadVersion < 1) {
     throw new Error(`Invalid outbox payloadVersion "${payloadVersion}": must be positive integer`);
   }
+  const idempotencyKey = validateOptionalIdempotencyKey(input.idempotencyKey);
   const safePayload = validateSafeJsonObject(
     input.payload,
     MAX_OUTBOX_PAYLOAD_BYTES,
@@ -281,7 +387,7 @@ export async function enqueueOutboxEvent(
       payload: safePayload,
       status: "pending",
       attemptCount: 0,
-      idempotencyKey: input.idempotencyKey ?? null,
+      idempotencyKey,
     })
     .returning({ id: outboxEvents.id, eventId: outboxEvents.eventId });
 

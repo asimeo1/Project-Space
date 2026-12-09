@@ -24,6 +24,7 @@ import { permissions, rolePermissions, roles, staffInvites, userRoles } from "./
 import { ageAssuranceRecords, userAgeState } from "./schema/age.js";
 import { outboxEvents } from "./schema/outbox.js";
 import { auditLogs } from "./schema/audit.js";
+import { securityEvents } from "./schema/security.js";
 import { seedDevelopment, SYNTHETIC_DISABLED_CREDENTIAL } from "./seed/dev.js";
 
 interface PgErrorInfo {
@@ -61,19 +62,25 @@ async function expectPgError(
   expectedCode: string,
   expectedConstraint?: string,
 ): Promise<void> {
+  let caught: unknown = undefined;
+  let threw = false;
   try {
     await promise;
+  } catch (err) {
+    threw = true;
+    caught = err;
+  }
+  if (!threw) {
     expect.unreachable(
       `Expected PostgreSQL error ${expectedCode} (${expectedConstraint ?? "any"})`,
     );
-  } catch (err) {
-    const info = getPgError(err);
-    expect(info.code, `Expected SQLSTATE ${expectedCode}, got ${JSON.stringify(info)}`).toBe(
-      expectedCode,
-    );
-    if (expectedConstraint) {
-      expect(info.constraint).toBe(expectedConstraint);
-    }
+  }
+  const info = getPgError(caught);
+  expect(info.code, `Expected SQLSTATE ${expectedCode}, got ${JSON.stringify(info)}`).toBe(
+    expectedCode,
+  );
+  if (expectedConstraint) {
+    expect(info.constraint).toBe(expectedConstraint);
   }
 }
 
@@ -662,7 +669,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
         dateOfBirth: "2000-01-01",
         ageEligibility: "eligible_16_plus",
         ageBand: "adult",
-        ageAssuranceStatus: "verified",
+        ageAssuranceStatus: "self_declared",
         ageAssuranceConfidence: 150,
       }),
       "23514",
@@ -678,6 +685,157 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       }),
       "23514",
       "age_assurance_records_status_chk",
+    );
+
+    // REV1-01: Non-boolean values inside age_restrictions JSONB rejected directly by PostgreSQL
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
+         VALUES ($1, '2000-01-01', 'eligible_16_plus', 'adult', 'self_declared',
+           '{"allowPublicShowcase":"false","allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":false}'::jsonb)`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_restrictions_obj_chk",
+    );
+
+    // REV1-01: Extra unapproved keys inside age_restrictions rejected directly by PostgreSQL
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
+         VALUES ($1, '2000-01-01', 'eligible_16_plus', 'adult', 'self_declared',
+           '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":false,"bypassSafety":true}'::jsonb)`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_restrictions_obj_chk",
+    );
+
+    // REV1-01: Direct DB write CANNOT create permissive minor_16_17 restriction state
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
+         VALUES ($1, '2010-01-01', 'eligible_16_plus', 'minor_16_17', 'self_declared',
+           '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_restrictions_policy_chk",
+    );
+
+    // REV1-01: Direct DB write CANNOT create permissive unverified adult restriction state
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, age_restrictions)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'self_declared',
+           '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_restrictions_policy_chk",
+    );
+
+    // REV1-01: Failed or manual_review assurance CANNOT be marked eligible_16_plus
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'failed')`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_assurance_consistency_chk",
+    );
+
+    // REV1-01: Verified status WITHOUT verified_assurance_record_id rejected by DB CHECK
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', NULL)`,
+        [u2!.id],
+      ),
+      "23514",
+      "user_age_state_verified_record_chk",
+    );
+
+    // REV1-01: Verified status referencing a pending record or another user's verified record rejected by composite FK
+    const [pendingRec] = await handle.db
+      .insert(ageAssuranceRecords)
+      .values({ userId: u2!.id, status: "pending", confidence: 90 })
+      .returning();
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2)`,
+        [u2!.id, pendingRec!.id],
+      ),
+      "23503",
+      "user_age_state_verified_assurance_fk",
+    );
+
+    const [otherUserVerifiedRec] = await handle.db
+      .insert(ageAssuranceRecords)
+      .values({ userId: u1!.id, status: "verified", confidence: 98 })
+      .returning();
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2)`,
+        [u2!.id, otherUserVerifiedRec!.id],
+      ),
+      "23503",
+      "user_age_state_verified_assurance_fk",
+    );
+
+    // REV1-01: Verified adult WITH manual_age_lock = true CANNOT hold permissive flags
+    const [ownVerifiedRec] = await handle.db
+      .insert(ageAssuranceRecords)
+      .values({ userId: u2!.id, status: "verified", confidence: 96 })
+      .returning();
+    await expectPgError(
+      handle.pool.query(
+        `INSERT INTO public.user_age_state
+           (user_id, date_of_birth, age_eligibility, age_band, age_assurance_status, verified_assurance_record_id, manual_age_lock, age_restrictions)
+         VALUES ($1, '1995-01-01', 'eligible_16_plus', 'adult', 'verified', $2, true,
+           '{"allowPublicShowcase":false,"allowSearchIndexing":false,"allowUnsolicitedAdultMessages":false,"allowPublicSocialHandles":false,"allowAdultCapabilities":true}'::jsonb)`,
+        [u2!.id, ownVerifiedRec!.id],
+      ),
+      "23514",
+      "user_age_state_restrictions_policy_chk",
+    );
+
+    // Valid verified adult backed by own verified record succeeds, and revoking that record without downgrading user_age_state is blocked by FK
+    await handle.db.insert(userAgeState).values({
+      userId: u2!.id,
+      dateOfBirth: "1995-01-01",
+      ageEligibility: "eligible_16_plus",
+      ageBand: "adult",
+      ageAssuranceStatus: "verified",
+      ageAssuranceConfidence: 96,
+      verifiedAssuranceRecordId: ownVerifiedRec!.id,
+      manualAgeLock: false,
+      ageRestrictions: {
+        allowPublicShowcase: false,
+        allowSearchIndexing: false,
+        allowUnsolicitedAdultMessages: false,
+        allowPublicSocialHandles: false,
+        allowAdultCapabilities: true,
+      },
+    });
+    await expectPgError(
+      handle.db
+        .update(ageAssuranceRecords)
+        .set({ status: "revoked" })
+        .where(eq(ageAssuranceRecords.id, ownVerifiedRec!.id)),
+      "23503",
+      "user_age_state_verified_assurance_fk",
     );
   });
 
@@ -763,8 +921,42 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       outcome: "success",
       meta: { roleKey: "moderator" },
       requestId: "req_123",
+      sourceContext: "api.admin.roles",
     });
     expect(await handle.db.select().from(auditLogs)).toHaveLength(1);
+
+    // REV1-05: DB-level CHECK constraints reject malformed free-form requestId/sourceContext/ip/countryApprox/idempotencyKey
+    await expectPgError(
+      handle.db.insert(auditLogs).values({
+        category: "staff.role.assign",
+        outcome: "success",
+        sourceContext: "https://user:pass@evil.test/?token=abc",
+      }),
+      "23514",
+      "audit_logs_source_context_chk",
+    );
+
+    await expectPgError(
+      handle.db.insert(securityEvents).values({
+        category: "auth.login.failed",
+        outcome: "failure",
+        countryApprox: "NOT_ISO",
+      }),
+      "23514",
+      "security_events_country_approx_chk",
+    );
+
+    await expectPgError(
+      handle.db.insert(outboxEvents).values({
+        eventId: crypto.randomUUID(),
+        eventType: "user.created",
+        payloadVersion: 1,
+        payload: { userId: u!.id },
+        idempotencyKey: "bad key with spaces",
+      }),
+      "23514",
+      "outbox_events_idempotency_key_chk",
+    );
 
     // Atomic state + outbox transaction rollback: neither user nor outbox event persists
     await expect(

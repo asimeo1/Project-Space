@@ -9,6 +9,7 @@ import {
   MIGRATION_ADVISORY_LOCK_KEY_2,
   MigrationLockTimeoutError,
 } from "./migrate.js";
+import { resetTestDatabase } from "./reset-test-db.js";
 import { requireDisposableTestDatabaseUrl } from "./test-utils.js";
 
 const { Pool } = pg;
@@ -43,7 +44,7 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(2);
+      expect(migs.rows[0]?.n).toBe(3);
     } finally {
       await verifyPool.end();
     }
@@ -108,6 +109,54 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
       await expect(applyMigrations(testUrl, { lockTimeoutMs: 500 })).resolves.toBeUndefined();
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("coordinates concurrent resetTestDatabase and applyMigrations without races or deadlocks (REV1-04)", async () => {
+    const testUrl = requireDisposableTestDatabaseUrl();
+
+    // Race two resets and three migrations simultaneously under the shared advisory lock
+    await Promise.all([
+      resetTestDatabase(testUrl, process.env, { lockTimeoutMs: 30_000 }),
+      applyMigrations(testUrl, { lockTimeoutMs: 30_000 }),
+      resetTestDatabase(testUrl, process.env, { lockTimeoutMs: 30_000 }),
+      applyMigrations(testUrl, { lockTimeoutMs: 30_000 }),
+      applyMigrations(testUrl, { lockTimeoutMs: 30_000 }),
+    ]);
+
+    const verifyPool = new Pool({ connectionString: testUrl, max: 1 });
+    try {
+      const tables = await verifyPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
+      );
+      expect(tables.rows[0]?.n).toBe(26);
+
+      const migs = await verifyPool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
+      );
+      expect(migs.rows[0]?.n).toBe(3);
+    } finally {
+      await verifyPool.end();
+    }
+
+    // Verify resetTestDatabase also respects lock contention cleanly with MigrationLockTimeoutError
+    const blockerPool = new Pool({ connectionString: testUrl, max: 1 });
+    const blockerClient = await blockerPool.connect();
+    try {
+      await blockerClient.query(`SELECT pg_try_advisory_lock($1::int, $2::int)`, [
+        MIGRATION_ADVISORY_LOCK_KEY_1,
+        MIGRATION_ADVISORY_LOCK_KEY_2,
+      ]);
+      await expect(
+        resetTestDatabase(testUrl, process.env, { lockTimeoutMs: 250, pollIntervalMs: 50 }),
+      ).rejects.toBeInstanceOf(MigrationLockTimeoutError);
+    } finally {
+      await blockerClient.query(`SELECT pg_advisory_unlock($1::int, $2::int)`, [
+        MIGRATION_ADVISORY_LOCK_KEY_1,
+        MIGRATION_ADVISORY_LOCK_KEY_2,
+      ]);
+      blockerClient.release();
+      await blockerPool.end();
     }
   });
 });

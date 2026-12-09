@@ -50,14 +50,23 @@ export function requireDisposableTestDatabaseUrl(env: NodeJS.ProcessEnv = proces
 }
 
 /**
- * Create a migrated test DB handle after validating URL, environment, and connected identity.
+ * Create a migrated test DB handle after validating URL, environment, and live connected identity
+ * (including non-superuser verification BEFORE applying test migrations).
  */
 export async function createMigratedTestDb(
   connectionString: string,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<DbHandle> {
   const target = assertDisposableTestDatabaseUrl(connectionString, env);
-  await applyMigrations(connectionString);
+
+  // Verify live PostgreSQL identity + non-superuser role on the pinned migration client BEFORE DDL.
+  await applyMigrations(connectionString, {
+    verifyIdentity: {
+      expectedDatabase: target.database,
+      allowedRolePattern: DISPOSABLE_TEST_ROLE_RE,
+      allowSuperuser: false,
+    },
+  });
 
   const handle = createDb({
     connectionString,
@@ -66,7 +75,9 @@ export async function createMigratedTestDb(
   });
 
   try {
-    await verifyConnectedDatabaseIdentity(handle.pool, target.database, DISPOSABLE_TEST_ROLE_RE);
+    await verifyConnectedDatabaseIdentity(handle.pool, target.database, DISPOSABLE_TEST_ROLE_RE, {
+      allowSuperuser: false,
+    });
     return handle;
   } catch (err) {
     await handle.close();
@@ -76,20 +87,27 @@ export async function createMigratedTestDb(
 
 /**
  * Truncate only explicitly owned `@retro-social/db` application tables.
- * Independently enforces environment and live PostgreSQL database identity checks
- * before issuing TRUNCATE, and avoids uncontrolled CASCADE.
+ * Pins a single PostgreSQL client across live identity verification AND `TRUNCATE TABLE`
+ * so verification and destructive execution always run on the exact same session.
  */
 export async function truncateAllAppTables(
   handle: DbHandle,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const expectedTarget = assertDisposableTestDatabaseUrl(env.TEST_DATABASE_URL, env);
-  await verifyConnectedDatabaseIdentity(
-    handle.pool,
-    expectedTarget.database,
-    DISPOSABLE_TEST_ROLE_RE,
-  );
 
-  const quoted = OWNED_APP_TABLES.map((t) => `"public"."${t}"`).join(", ");
-  await handle.pool.query(`TRUNCATE TABLE ${quoted} RESTART IDENTITY`);
+  const client = await handle.pool.connect();
+  try {
+    await verifyConnectedDatabaseIdentity(
+      client,
+      expectedTarget.database,
+      DISPOSABLE_TEST_ROLE_RE,
+      { allowSuperuser: false },
+    );
+
+    const quoted = OWNED_APP_TABLES.map((t) => `"public"."${t}"`).join(", ");
+    await client.query(`TRUNCATE TABLE ${quoted} RESTART IDENTITY`);
+  } finally {
+    client.release();
+  }
 }

@@ -1,9 +1,11 @@
 /**
- * Fail-closed database target & environment safety guards (P1B-01, P1B-05).
+ * Fail-closed database target & environment safety guards (P1B-01, P1B-05, REV1-04).
  *
  * - Never matches substrings across the whole connection URL.
- * - Parses PostgreSQL URLs strictly and validates protocol, host, username, and exact DB name.
+ * - Parses PostgreSQL URLs strictly and validates protocol, host, username, exact DB name,
+ *   and allowlisted query parameters (rejecting libpq/pg override options).
  * - Never exposes connection credentials or passwords in error messages.
+ * - Rejects superuser connections by default unless an explicit opt-in is passed.
  * - No unrestricted environment variable bypass is supported.
  */
 
@@ -23,6 +25,15 @@ export interface ConnectedDatabaseIdentity {
   isSuperuser: boolean;
 }
 
+export interface VerifyIdentityOptions {
+  /**
+   * Whether a PostgreSQL superuser connection is permitted for this operation.
+   * Defaults to `false` (fail closed) — destructive test operations MUST run under
+   * dedicated non-superuser roles.
+   */
+  allowSuperuser?: boolean;
+}
+
 export interface Queryable {
   query: <R extends Record<string, unknown> = Record<string, unknown>>(
     text: string,
@@ -31,6 +42,15 @@ export interface Queryable {
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+/**
+ * Strict allowlist of connection URL query parameters permitted in validated PostgreSQL URLs.
+ * Rejects libpq/node-postgres override options such as `host`, `hostaddr`, `port`, `dbname`,
+ * `database`, `user`, `password`, `options`, `service`, `passfile`, `sslkey`, etc.
+ */
+const ALLOWED_URL_QUERY_PARAMS = new Set(["sslmode", "application_name", "connect_timeout"]);
+const ALLOWED_SSLMODES = new Set(["disable", "prefer", "require", "verify-ca", "verify-full"]);
+const SAFE_APPLICATION_NAME_RE = /^[A-Za-z0-9._:-]{1,63}$/;
 
 const FORBIDDEN_DB_NAMES = new Set([
   "postgres",
@@ -76,17 +96,43 @@ export function redactPostgresUrl(rawUrl: string): string {
   }
 }
 
+function assertAllowedQueryParams(parsed: URL, redacted: string): void {
+  for (const [rawKey, rawValue] of parsed.searchParams.entries()) {
+    const key = rawKey.toLowerCase();
+    if (!ALLOWED_URL_QUERY_PARAMS.has(key)) {
+      throw new Error(
+        `Refusing database URL with disallowed connection option "${rawKey}" (target: ${redacted})`,
+      );
+    }
+    if (key === "sslmode" && !ALLOWED_SSLMODES.has(rawValue.toLowerCase())) {
+      throw new Error(`Invalid sslmode "${rawValue}" in database URL (target: ${redacted})`);
+    }
+    if (key === "connect_timeout") {
+      if (!/^\d+$/.test(rawValue) || Number.parseInt(rawValue, 10) < 1) {
+        throw new Error(
+          `Invalid connect_timeout "${rawValue}" in database URL (target: ${redacted})`,
+        );
+      }
+    }
+    if (key === "application_name" && !SAFE_APPLICATION_NAME_RE.test(rawValue)) {
+      throw new Error(`Invalid application_name option in database URL (target: ${redacted})`);
+    }
+  }
+}
+
 /**
  * Strictly parse a PostgreSQL connection URL without leaking secrets on failure.
+ * Rejects multi-host specs and any query parameter that could override validated target fields.
  */
 export function parsePostgresUrl(rawUrl: string | undefined): ParsedPostgresTarget {
   if (!rawUrl || !rawUrl.trim()) {
     throw new Error("Database connection URL is missing or empty");
   }
 
+  const trimmed = rawUrl.trim();
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(trimmed);
   } catch {
     throw new Error("Invalid PostgreSQL connection URL syntax");
   }
@@ -97,6 +143,13 @@ export function parsePostgresUrl(rawUrl: string | undefined): ParsedPostgresTarg
     );
   }
 
+  const redacted = redactPostgresUrl(trimmed);
+
+  // Reject multi-host libpq connection URLs (e.g. postgres://user:pw@host1,host2/db)
+  if (parsed.host.includes(",") || parsed.hostname.includes(",")) {
+    throw new Error(`Multi-host PostgreSQL URLs are not permitted (target: ${redacted})`);
+  }
+
   const host = parsed.hostname.toLowerCase();
   if (!host) {
     throw new Error("Database URL must specify a hostname");
@@ -105,15 +158,17 @@ export function parsePostgresUrl(rawUrl: string | undefined): ParsedPostgresTarg
   const rawPath = parsed.pathname.replace(/^\/+/, "");
   if (!rawPath || rawPath.includes("/")) {
     throw new Error(
-      `Database URL must specify a single concrete database name (target: ${redactPostgresUrl(rawUrl)})`,
+      `Database URL must specify a single concrete database name (target: ${redacted})`,
     );
   }
+
+  assertAllowedQueryParams(parsed, redacted);
 
   const database = decodeURIComponent(rawPath);
   const username = decodeURIComponent(parsed.username || "");
   const port = parsed.port ? Number.parseInt(parsed.port, 10) : 5432;
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error(`Invalid PostgreSQL port in target ${redactPostgresUrl(rawUrl)}`);
+    throw new Error(`Invalid PostgreSQL port in target ${redacted}`);
   }
 
   return {
@@ -122,7 +177,7 @@ export function parsePostgresUrl(rawUrl: string | undefined): ParsedPostgresTarg
     port,
     database,
     username,
-    redacted: redactPostgresUrl(rawUrl),
+    redacted,
   };
 }
 
@@ -160,7 +215,7 @@ function assertAllowedHost(
  *
  * - Requires explicit TEST_DATABASE_URL (callers must NOT fall back to DATABASE_URL).
  * - Requires APP_ENV === "test" and NODE_ENV !== "production".
- * - Rejects non-disposable DB names, non-loopback/unapproved hosts, and non-test roles.
+ * - Rejects non-disposable DB names, non-loopback/unapproved hosts, disallowed URL options, and non-test roles.
  * - Does NOT honor any unrestricted bypass variable.
  */
 export function assertDisposableTestDatabaseUrl(
@@ -272,13 +327,15 @@ export function assertSeedTargetDatabaseUrl(
 }
 
 /**
- * Query PostgreSQL server metadata to prove the actual connected database and role
- * match the validated URL target (guards against proxy/pooler aliases or misrouting).
+ * Query PostgreSQL server metadata to prove the actual connected database, role,
+ * and superuser status match the validated target (guards against proxy/pooler aliases
+ * and prevents accidental superuser execution).
  */
 export async function verifyConnectedDatabaseIdentity(
   queryable: Queryable,
   expectedDatabase: string,
   allowedRolePattern: RegExp,
+  options: VerifyIdentityOptions = {},
 ): Promise<ConnectedDatabaseIdentity> {
   const result = await queryable.query<{
     db_name: string;
@@ -305,9 +362,16 @@ export async function verifyConnectedDatabaseIdentity(
     );
   }
 
+  const isSuperuser = row.is_superuser === "on";
+  if (isSuperuser && options.allowSuperuser !== true) {
+    throw new Error(
+      `Refusing operation on superuser PostgreSQL connection "${row.role_name}"; use a dedicated non-superuser role`,
+    );
+  }
+
   return {
     database: row.db_name,
     user: row.role_name,
-    isSuperuser: row.is_superuser === "on",
+    isSuperuser,
   };
 }
