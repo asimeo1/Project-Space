@@ -473,6 +473,19 @@ describe("P1B-01 & P1B-05 disposable database and seed target guards", () => {
       /mandatory strict identity verification/i,
     );
 
+    // Stage B defense-in-depth: applyMigrations() refuses caller-supplied overly permissive allowedRolePattern on hosted targets
+    await expect(
+      applyMigrations(validPoolerUrl, {
+        env: validHostedEnv,
+        verifyIdentity: {
+          expectedDatabase: "postgres",
+          allowedRolePattern: /.+/,
+          allowSuperuser: false,
+          strictMigratorPrivileges: true,
+        },
+      }),
+    ).rejects.toThrow(/does not match authoritative hosted migrator pattern/i);
+
     // Live strictMigratorPrivileges checks reject elevated role attributes and memberships even if username matches
     const privilegedMock = {
       query: async <R extends Record<string, unknown>>(sql: string) => {

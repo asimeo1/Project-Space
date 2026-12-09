@@ -240,6 +240,8 @@ export async function applyMigrations(
   const env = options.env ?? process.env;
   const target = parsePostgresUrl(connectionString);
 
+  let effectiveVerifyIdentity: MigrationIdentityExpectation | undefined = options.verifyIdentity;
+
   if (isHostedMigrationTarget(target, env)) {
     const policy = resolveMigrationExecutionPolicy(connectionString, env, options.tls);
     if (
@@ -256,6 +258,18 @@ export async function applyMigrations(
         `Refusing hosted migration: verifyIdentity.expectedDatabase "${options.verifyIdentity.expectedDatabase}" does not match approved database "${policy.verifyIdentity.expectedDatabase}"`,
       );
     }
+    if (
+      options.verifyIdentity.allowedRolePattern.source !==
+        policy.verifyIdentity.allowedRolePattern.source ||
+      options.verifyIdentity.allowedRolePattern.flags !==
+        policy.verifyIdentity.allowedRolePattern.flags
+    ) {
+      throw new Error(
+        `Refusing hosted migration: verifyIdentity.allowedRolePattern "${options.verifyIdentity.allowedRolePattern}" does not match authoritative hosted migrator pattern "${policy.verifyIdentity.allowedRolePattern}"`,
+      );
+    }
+    // Enforce the authoritative resolved hosted identity policy directly rather than trusting caller-supplied options.
+    effectiveVerifyIdentity = policy.verifyIdentity;
   }
 
   const poolConfig = buildPostgresPoolConfig(
@@ -278,14 +292,14 @@ export async function applyMigrations(
   try {
     client = await pool.connect();
 
-    if (options.verifyIdentity) {
+    if (effectiveVerifyIdentity) {
       await verifyConnectedDatabaseIdentity(
         client,
-        options.verifyIdentity.expectedDatabase,
-        options.verifyIdentity.allowedRolePattern,
+        effectiveVerifyIdentity.expectedDatabase,
+        effectiveVerifyIdentity.allowedRolePattern,
         {
-          allowSuperuser: options.verifyIdentity.allowSuperuser,
-          strictMigratorPrivileges: options.verifyIdentity.strictMigratorPrivileges,
+          allowSuperuser: effectiveVerifyIdentity.allowSuperuser,
+          strictMigratorPrivileges: effectiveVerifyIdentity.strictMigratorPrivileges,
         },
       );
     }
