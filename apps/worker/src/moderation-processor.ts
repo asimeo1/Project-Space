@@ -129,24 +129,29 @@ export class ModerationJobProcessor {
     this.providers = options?.providers ?? createWorkerProviders(config);
   }
 
-  async processBatch(now: Date = new Date()): Promise<ModerationWorkerBatchResult> {
-    const nowIso = now.toISOString();
-    const leaseUntilIso = new Date(now.getTime() + this.leaseDurationMs).toISOString();
+  async processBatch(now?: Date): Promise<ModerationWorkerBatchResult> {
+    const refNow = now ?? new Date();
+    const explicitNowIso = now ? now.toISOString() : null;
+    const leaseSeconds = Math.max(1, Math.ceil(this.leaseDurationMs / 1000));
 
     // 1. Atomically claim bounded batch of queued jobs + expired stale leases (`FOR UPDATE SKIP LOCKED`)
+    //    Uses PostgreSQL `clock_timestamp()` when `now` is omitted to avoid sub-millisecond Node/DB clock skew.
     const claimClient = await this.dbHandle.pool.connect();
     let claimedJobs: ClaimedJobRow[] = [];
     try {
       await claimClient.query("BEGIN");
       const res = await claimClient.query<ClaimedJobRow>(
-        `WITH due AS (
-           SELECT id
-           FROM app.moderation_jobs
-           WHERE (status = 'queued' AND next_attempt_at <= $1::timestamptz)
-              OR (status = 'processing' AND lease_expires_at IS NOT NULL AND lease_expires_at <= $1::timestamptz)
+        `WITH ref AS (
+           SELECT COALESCE($1::timestamptz, clock_timestamp()) AS ts
+         ),
+         due AS (
+           SELECT j.id
+           FROM app.moderation_jobs j, ref
+           WHERE (j.status = 'queued' AND j.next_attempt_at <= ref.ts)
+              OR (j.status = 'processing' AND j.lease_expires_at IS NOT NULL AND j.lease_expires_at <= ref.ts)
            ORDER BY
-             CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
-             next_attempt_at ASC
+             CASE j.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END ASC,
+             j.next_attempt_at ASC
            LIMIT $2
            FOR UPDATE SKIP LOCKED
          )
@@ -154,12 +159,12 @@ export class ModerationJobProcessor {
          SET status = 'processing',
              attempt_count = j.attempt_count + 1,
              leased_by = $3,
-             lease_expires_at = $4::timestamptz,
-             updated_at = $1::timestamptz
-         FROM due
+             lease_expires_at = ref.ts + ($4::int * interval '1 second'),
+             updated_at = ref.ts
+         FROM due, ref
          WHERE j.id = due.id
          RETURNING j.id, j.item_id, j.revision_id, j.revision_number, j.job_type, j.dedupe_key, j.priority, j.policy_version, j.attempt_count, j.max_attempts`,
-        [nowIso, this.batchSize, this.workerId, leaseUntilIso],
+        [explicitNowIso, this.batchSize, this.workerId, leaseSeconds],
       );
       claimedJobs = res.rows;
       await claimClient.query("COMMIT");
@@ -177,7 +182,7 @@ export class ModerationJobProcessor {
 
     for (const job of claimedJobs) {
       try {
-        const res = await this.processSingleJob(job, now);
+        const res = await this.processSingleJob(job, refNow);
         if (res === "stale_skipped") staleSkipped += 1;
         else completed += 1;
       } catch (err) {
@@ -194,12 +199,12 @@ export class ModerationJobProcessor {
                  last_error_message = $2,
                  updated_at = $3::timestamptz
              WHERE id = $1::uuid`,
-            [job.id, message, now.toISOString()],
+            [job.id, message, refNow.toISOString()],
           );
           deadLettered += 1;
         } else {
           const backoffMs = Math.min(300_000, 1_000 * 2 ** job.attempt_count);
-          const nextAttemptIso = new Date(now.getTime() + backoffMs).toISOString();
+          const nextAttemptIso = new Date(refNow.getTime() + backoffMs).toISOString();
           await this.dbHandle.pool.query(
             `UPDATE app.moderation_jobs
              SET status = 'queued',
@@ -210,7 +215,7 @@ export class ModerationJobProcessor {
                  last_error_message = $3,
                  updated_at = $4::timestamptz
              WHERE id = $1::uuid`,
-            [job.id, nextAttemptIso, message, now.toISOString()],
+            [job.id, nextAttemptIso, message, refNow.toISOString()],
           );
           retried += 1;
         }
