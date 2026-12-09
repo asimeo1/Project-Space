@@ -53,7 +53,7 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 
 | AUTH-COOKIE-HOST-ONLY | Host-only auth cookies / no shared Domain | Accepted | Host-only + __Host- in secure contexts; same-origin /api preferred | Accepted | No default Cookie Domain=.example.com |
 | AUTH-TOKEN-HASH | Session token storage | Accepted | ≥256-bit random; store hash only; separate DB id | Accepted | Mandatory hashing |
-| PUBLIC-REGISTRATION | Public registration enablement | Unset | Disabled until age-assurance/legal/defaults approved | | Synthetic accounts OK for local/restricted testing |
+| PUBLIC-REGISTRATION | Public registration enablement | Unset | Disabled everywhere by default (`PUBLIC_REGISTRATION_ENABLED=false`); rejected in both `staging` and `production` config; isolated local/test opt-in only until age-assurance/legal/defaults approved | | Synthetic accounts & isolated local registration tests OK for local/CI only |
 | LOCAL-DEV-HOSTNAMES | Dev hostnames for cookie isolation | Accepted | app.project-space.local + sandbox.project-space.local | Accepted | Ports alone insufficient |
 
 
@@ -85,6 +85,7 @@ Track product/architecture decisions. **Proposed** values are not approved. Do n
 
 | Date | Change |
 |---|---|
+| 2026-12-09 | Phase 1C Stage 1C.2: implemented registration, login, centralised account eligibility, persistent PostgreSQL sessions (`0004_phase1c2_auth_sessions.sql` local-only), and HTTP security enforcement using the provisional local defaults; hardened `PUBLIC-REGISTRATION` gate to reject `true` in both `staging` and `production`. All `Proposed` / `Unset` working defaults, provider selections, retention schedules, and production resource limits remain unconfirmed pending owner approval. |
 | 2026-12-09 | Phase 1C Stage 1C.1 Revision 1 (Targeted Security Hardening): updated `AUTH-PASSWORD-POLICY` proposed default to `15` chars min (subject to Linux Argon2id benchmarks), clarified configurable starting rate-limit thresholds, preserved all proposed product/vendor/retention items as `Proposed`/`Unset` pending owner confirmation |
 | 2026-12-09 | Phase 1C Stage 1C.1: recorded all 12 new `AUTH-*` / `ANTIBOT-PROVIDER` Proposed/Unset decisions with technical defaults alongside existing `EMAIL-PROVIDER`, `AGE-ASSURANCE-PROVIDER`, and `PUBLIC-REGISTRATION` |
 | 2026-12-09 | Register created; STACK-CORE, PAY-PROVIDER, CDN-WAF, SECURITY-HARDENING accepted |

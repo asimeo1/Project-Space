@@ -17,18 +17,24 @@ import {
   AUTH_COOKIE_SERVICE,
   AUTH_CSRF_SERVICE,
   AUTH_DB_HANDLE,
+  AUTH_ELIGIBILITY_SERVICE,
   AUTH_EMAIL_PROVIDER,
+  AUTH_LOGIN_SERVICE,
   AUTH_MFA_EVALUATOR,
   AUTH_PASSWORD_SERVICE,
   AUTH_RATE_LIMIT_SERVICE,
   AUTH_REDIS_CLIENT,
+  AUTH_REGISTRATION_SERVICE,
+  AUTH_SESSION_SERVICE,
   AUTH_TOKEN_SERVICE,
 } from "./auth.tokens.js";
-import { PasswordService } from "./password.service.js";
-import { TokenService } from "./token.service.js";
+import { AccountEligibilityService } from "./account-eligibility.service.js";
+import { AuthController } from "./auth.controller.js";
+import { AuthCsrfGuard, AuthRateLimitGuard, AuthSessionGuard } from "./auth.http.js";
 import { CookieService } from "./cookie.service.js";
 import { CsrfService } from "./csrf.service.js";
-import { AuthRateLimitService } from "./rate-limit.service.js";
+import { LoginService } from "./login.service.js";
+import { PasswordService } from "./password.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
@@ -36,13 +42,17 @@ import {
   createBreachedPasswordChecker,
   Phase1CMfaBoundaryEvaluator,
 } from "./providers/security-boundaries.js";
+import { AuthRateLimitService } from "./rate-limit.service.js";
+import { RegistrationService } from "./registration.service.js";
+import { SessionService } from "./session.service.js";
+import { TokenService } from "./token.service.js";
 
 const AUTH_OWNS_DB_HANDLE = Symbol("AUTH_OWNS_DB_HANDLE");
 
 /**
- * Phase 1C Stage 1C.1 Authentication Module:
- * Registers validated security primitives, rate-limiting foundation, and provider boundaries.
- * Intentionally exposes ZERO functional registration/login/recovery HTTP controllers in Stage 1C.1.
+ * Phase 1C Stage 1C.2 Authentication Module:
+ * Registers security primitives, centralised account eligibility, persistent PostgreSQL sessions,
+ * registration, login, HTTP security guards, and Stage 1C.2 authentication endpoints.
  *
  * Reuses the shared `AppModule` `DbHandle` when supplied so the API maintains strictly ONE
  * PostgreSQL pool with verified TLS, `search_path=app,pg_catalog`, and bounded connections.
@@ -115,10 +125,31 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       config.auth.ageAssurance,
     );
     const mfaEvaluator = new Phase1CMfaBoundaryEvaluator();
+    const eligibilityService = new AccountEligibilityService(mfaEvaluator);
+    const sessionService = new SessionService(dbHandle, tokenService, eligibilityService, config);
+    const registrationService = new RegistrationService(
+      dbHandle,
+      config,
+      passwordService,
+      rateLimitService,
+      antiBotProvider,
+      breachedPasswordChecker,
+      ageAssuranceProvider,
+    );
+    const loginService = new LoginService(
+      dbHandle,
+      config,
+      passwordService,
+      rateLimitService,
+      antiBotProvider,
+      eligibilityService,
+      sessionService,
+      csrfService,
+    );
 
     return {
       module: AuthModule,
-      controllers: [],
+      controllers: [AuthController],
       providers: [
         { provide: APP_CONFIG, useValue: config },
         { provide: AUTH_REDIS_CLIENT, useValue: redis },
@@ -134,6 +165,13 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: AUTH_BREACHED_PASSWORD_CHECKER, useValue: breachedPasswordChecker },
         { provide: AUTH_AGE_ASSURANCE_PROVIDER, useValue: ageAssuranceProvider },
         { provide: AUTH_MFA_EVALUATOR, useValue: mfaEvaluator },
+        { provide: AUTH_ELIGIBILITY_SERVICE, useValue: eligibilityService },
+        { provide: AUTH_SESSION_SERVICE, useValue: sessionService },
+        { provide: AUTH_REGISTRATION_SERVICE, useValue: registrationService },
+        { provide: AUTH_LOGIN_SERVICE, useValue: loginService },
+        AuthSessionGuard,
+        AuthCsrfGuard,
+        AuthRateLimitGuard,
       ],
       exports: [
         AUTH_REDIS_CLIENT,
@@ -148,6 +186,10 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         AUTH_BREACHED_PASSWORD_CHECKER,
         AUTH_AGE_ASSURANCE_PROVIDER,
         AUTH_MFA_EVALUATOR,
+        AUTH_ELIGIBILITY_SERVICE,
+        AUTH_SESSION_SERVICE,
+        AUTH_REGISTRATION_SERVICE,
+        AUTH_LOGIN_SERVICE,
       ],
     };
   }

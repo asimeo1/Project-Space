@@ -142,6 +142,29 @@ export class CookieService {
     return SAFE_COOKIE_VALUE_RE.test(value) ? value : null;
   }
 
+  /**
+   * Detects duplicate or mixed-prefix session cookies (cookie-smuggling / downgrade confusion).
+   */
+  hasSuspiciousSessionCookies(cookieHeader: string | string[] | undefined): boolean {
+    if (!cookieHeader) return false;
+    const rawCombined = Array.isArray(cookieHeader) ? cookieHeader.join("; ") : cookieHeader;
+    if (!rawCombined) return false;
+    if (Buffer.byteLength(rawCombined, "utf8") > MAX_COOKIE_HEADER_BYTES) {
+      return true;
+    }
+
+    let knownCount = 0;
+    for (const part of rawCombined.split(";")) {
+      const idx = part.indexOf("=");
+      if (idx === -1) continue;
+      const name = part.slice(0, idx).trim();
+      if (KNOWN_SESSION_COOKIE_NAMES.has(name)) {
+        knownCount += 1;
+      }
+    }
+    return knownCount > 1;
+  }
+
   private formatCookieHeader(value: string, maxAgeSeconds: number): string {
     const attrs = [
       `${this.descriptor.name}=${value}`,

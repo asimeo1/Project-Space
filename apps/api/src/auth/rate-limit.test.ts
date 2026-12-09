@@ -244,4 +244,103 @@ describe("AuthRateLimitService (unit)", () => {
     const globalHits = executedKeys.filter((k) => k.includes(":global_auth:global:"));
     expect(globalHits).toHaveLength(1);
   });
+
+  it("removes all temporary Redis connection listeners on repeated timeouts, handles concurrent waiters, and recovers cleanly", async () => {
+    const { EventEmitter } = await import("node:events");
+    const emitter = new EventEmitter();
+    let evalCount = 0;
+
+    const fakeRedis = Object.assign(emitter, {
+      status: "reconnecting" as string,
+      eval: async () => {
+        evalCount += 1;
+        return [1, 9, 0];
+      },
+    }) as unknown as Redis;
+
+    const svc = new AuthRateLimitService(fakeRedis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+      connectTimeoutMs: 25,
+      commandTimeoutMs: 50,
+    });
+
+    const bucket = {
+      control: "login" as const,
+      dimension: "ip" as const,
+      subject: "203.0.113.55",
+      limit: 10,
+      windowSeconds: 60,
+    };
+
+    // 1. Prolonged connection failure with repeated deadlines: listeners MUST return to 0 after every timeout.
+    for (let round = 0; round < 6; round += 1) {
+      await expect(svc.consumeSingleBucket(bucket)).rejects.toBeInstanceOf(
+        RateLimitUnavailableError,
+      );
+      expect(emitter.listenerCount("ready")).toBe(0);
+      expect(emitter.listenerCount("error")).toBe(0);
+      expect(emitter.listenerCount("end")).toBe(0);
+      expect(emitter.listenerCount("close")).toBe(0);
+    }
+
+    // 2. Concurrent requests during a stalled connection share a single waiter (max 1 listener per event)
+    // and leave 0 listeners after the shared deadline fires.
+    const concurrentFails = Array.from({ length: 8 }, () => svc.consumeSingleBucket(bucket));
+    expect(emitter.listenerCount("ready")).toBe(1);
+    expect(emitter.listenerCount("error")).toBe(1);
+    expect(emitter.listenerCount("end")).toBe(1);
+    expect(emitter.listenerCount("close")).toBe(1);
+
+    const results = await Promise.allSettled(concurrentFails);
+    for (const r of results) {
+      expect(r.status).toBe("rejected");
+      if (r.status === "rejected") {
+        expect(r.reason).toBeInstanceOf(RateLimitUnavailableError);
+      }
+    }
+    expect(emitter.listenerCount("ready")).toBe(0);
+    expect(emitter.listenerCount("error")).toBe(0);
+    expect(emitter.listenerCount("end")).toBe(0);
+    expect(emitter.listenerCount("close")).toBe(0);
+
+    // 3. Successful recovery: concurrent waiters resolve when Redis emits "ready" before deadline.
+    const recoveryCalls = Array.from({ length: 5 }, () => svc.consumeSingleBucket(bucket));
+    expect(emitter.listenerCount("ready")).toBe(1);
+    (fakeRedis as unknown as { status: string }).status = "ready";
+    emitter.emit("ready");
+
+    const recovered = await Promise.all(recoveryCalls);
+    expect(recovered.every((d) => d.allowed)).toBe(true);
+    expect(evalCount).toBe(5);
+    expect(emitter.listenerCount("ready")).toBe(0);
+    expect(emitter.listenerCount("error")).toBe(0);
+    expect(emitter.listenerCount("end")).toBe(0);
+    expect(emitter.listenerCount("close")).toBe(0);
+  });
+
+  it("peekFailedPassword reads without incrementing and fails closed on Redis outage", async () => {
+    const scriptsExecuted: string[] = [];
+    const mockRedis = {
+      eval: async (script: string) => {
+        scriptsExecuted.push(script);
+        return [0, 0, 12_000];
+      },
+    } as unknown as Redis;
+
+    const svc = new AuthRateLimitService(mockRedis, DEFAULT_LIMITS, TEST_RL_SECRET);
+    const decision = await svc.peekFailedPassword({ identifier: "alice@example.com" });
+    expect(decision.allowed).toBe(false);
+    expect(decision.control).toBe("failed_password");
+    expect(decision.retryAfterSeconds).toBe(12);
+    expect(scriptsExecuted[0]).not.toContain("ZADD");
+
+    const brokenRedis = {
+      eval: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    } as unknown as Redis;
+    const brokenSvc = new AuthRateLimitService(brokenRedis, DEFAULT_LIMITS, TEST_RL_SECRET);
+    await expect(
+      brokenSvc.peekFailedPassword({ identifier: "alice@example.com" }),
+    ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+  });
 });

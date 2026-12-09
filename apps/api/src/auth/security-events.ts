@@ -47,7 +47,7 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
     .object({
       identifierKind: shortEnum(["username", "email"]),
       sessionScope: shortEnum(["standard", "restricted_appeals"]),
-      passwordRehashed: z.boolean(),
+      credentialRehashed: z.boolean(),
     })
     .strict(),
   "auth.login.failed": z
@@ -55,6 +55,7 @@ export const AUTH_SECURITY_EVENT_SCHEMAS = {
       identifierKind: shortEnum(["username", "email", "invalid"]),
       reason: shortEnum([
         "invalid_credentials",
+        "email_unverified",
         "account_suspended",
         "account_terminated",
         "account_deleted",

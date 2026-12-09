@@ -365,8 +365,31 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(before0002.constraints.length).toBeGreaterThan(80);
       expect(before0002.indexes.length).toBeGreaterThan(50);
 
-      // 4. Upgrade forward with committed 0003_phase1bs_app_schema.sql and capture `app` snapshot
-      await applyMigrations(testUrl);
+      // 4. Upgrade forward with committed 0003_phase1bs_app_schema.sql (0000..0003) and capture `app` snapshot
+      const tmp0003Dir = mkdtempSync(path.join(os.tmpdir(), "retro-0003-only-"));
+      try {
+        mkdirSync(path.join(tmp0003Dir, "meta"), { recursive: true });
+        for (const file of [
+          "0000_famous_mongoose.sql",
+          "0001_phase1b_rev1_hardening.sql",
+          "0002_phase1b_rev2_hardening.sql",
+          "0003_phase1bs_app_schema.sql",
+        ]) {
+          cpSync(path.join(MIGRATIONS_FOLDER, file), path.join(tmp0003Dir, file));
+        }
+        const journal0003 = JSON.parse(
+          readFileSync(path.join(MIGRATIONS_FOLDER, "meta", "_journal.json"), "utf8"),
+        ) as { entries: unknown[] };
+        journal0003.entries = journal0003.entries.slice(0, 4);
+        writeFileSync(
+          path.join(tmp0003Dir, "meta", "_journal.json"),
+          JSON.stringify(journal0003, null, 2),
+        );
+
+        await applyMigrations(testUrl, { migrationsFolder: tmp0003Dir });
+      } finally {
+        rmSync(tmp0003Dir, { recursive: true, force: true });
+      }
       const after0003 = await captureCatalogueSnapshot(pool, "app");
       const leftoverPublic = await captureCatalogueSnapshot(pool, "public");
 
@@ -402,6 +425,25 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       // Migration history preserved first 3 hashes identically and appended 0003 as #4
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
+
+      // 5. Upgrade forward from approved foundation 0003 -> 0004 (Phase 1C.2 sessions metadata)
+      await applyMigrations(testUrl);
+      const after0004 = await captureCatalogueSnapshot(pool, "app");
+      expect(after0004.migrations).toHaveLength(5);
+      expect(after0004.migrations.slice(0, 4)).toEqual(after0003.migrations);
+      expect(after0004.tables).toEqual(after0003.tables);
+
+      const newSessionConstraints = after0004.constraints.map((c) => c.name);
+      expect(newSessionConstraints).toContain("sessions_scope_chk");
+      expect(newSessionConstraints).toContain("sessions_reauth_chk");
+      expect(newSessionConstraints).toContain("sessions_device_summary_chk");
+      expect(newSessionConstraints).toContain("sessions_country_approx_chk");
+
+      const newSessionIdx = after0004.indexes.find(
+        (i) => i.name === "sessions_user_active_created_idx",
+      );
+      expect(newSessionIdx).toBeDefined();
+      expect(newSessionIdx?.definition).toContain("WHERE (revoked_at IS NULL)");
     } finally {
       await pool.end();
       rmSync(tmp0002Dir, { recursive: true, force: true });

@@ -1,8 +1,8 @@
 # Authentication Specification (Phase 1C)
 
-**Status:** Stage 1C.1 Revision 1 Implemented (Architecture, Hardened Primitives, Contracts, Rate Limiting, Providers, Documentation); Stages 1C.2–1C.5 Planned & Gated  
-**Baseline:** `v0.1.0-foundation` (`5339366b68b3ad95db30b365c443fb1818399ae7`)  
-**Related:** `AUTHENTICATION_ARCHITECTURE.md`, `AUTHENTICATION_THREAT_MODEL.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `PHASE_1C1_HARDENING_REPORT.md`, `CHILD_SAFETY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`
+**Status:** Stage 1C.2 Implemented (Local Migration `0004`, Registration, Login, Centralised Eligibility, Persistent Sessions, HTTP Security Enforcement); Stages 1C.3–1C.5 Planned & Gated  
+**Baseline:** `0890de3118e7d2952479a39af7ea63ae6593e111` (Stage 1C.1 Revision 1 on `phase-1c-authentication`; foundation `v0.1.0-foundation`)  
+**Related:** `AUTHENTICATION_ARCHITECTURE.md`, `AUTHENTICATION_THREAT_MODEL.md`, `PHASE_1C_IMPLEMENTATION_PLAN.md`, `PHASE_1C1_HARDENING_REPORT.md`, `PHASE_1C2_COMPLETION_REPORT.md`, `CHILD_SAFETY.md`, `DECISION_REGISTER.md`, `API_SPECIFICATION.md`, `DATABASE_SCHEMA.md`
 
 ---
 
@@ -16,7 +16,8 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
   1. **Authentication:** Verifies identity and opaque session proof (`SessionService` / `AuthGuard`).
   2. **Eligibility & Enforcement:** Enforces `users.account_status`, `computeEffectiveAgePermissions()`, and `session_scope` (`standard` vs `restricted_appeals`).
   3. **Authorisation & MFA:** Deferred to Phase 1D RBAC & mandatory staff MFA (`Phase1CMfaBoundaryEvaluator`). In Phase 1C, `Phase1CMfaBoundaryEvaluator` **fails closed** (`blocked_unimplemented`, `mfaSatisfied: false`) for any staff account or account with an enrolled MFA factor, and `verifyChallenge()` throws `MfaVerificationNotImplementedError` — guaranteeing no placeholder can ever satisfy MFA.
-- **Public registration gate:** `PUBLIC_REGISTRATION_ENABLED` defaults to `false` and fails closed server-side (`403 REGISTRATION_DISABLED`). Production config validation rejects `PUBLIC_REGISTRATION_ENABLED=true` until legal and age-assurance policies are approved (`PUBLIC-REGISTRATION`).
+- **Public registration gate:** `PUBLIC_REGISTRATION_ENABLED` defaults to `false` and fails closed server-side (`403 REGISTRATION_DISABLED`). Both `staging` and `production` config validation reject `PUBLIC_REGISTRATION_ENABLED=true`, restricting registration testing exclusively to isolated `APP_ENV=local` environments (`PUBLIC-REGISTRATION`).
+- **Live non-local runtime identity enforcement:** `AppModule.onModuleInit()` runs `verifyApiRuntimeDatabaseIdentity()` outside `APP_ENV=local`, asserting the live connected PostgreSQL role matches `retro_api_runtime` (or Supabase tenant form) with `rolsuper=false`, `rolcreaterole=false`, `rolcreatedb=false`, `rolbypassrls=false`.
 
 ---
 
@@ -112,16 +113,32 @@ Project Space implements **first-party authentication** in NestJS (`apps/api`) b
 
 ---
 
-## 7. Stage 1C.1 Primitives vs. Stages 1C.2–1C.3 HTTP Endpoint Enforcement
+## 7. Stage 1C.2 Implemented HTTP Enforcement, Account State Transitions & Transaction Boundaries
 
-| Security Control | Implemented in Stage 1C.1 (Primitives & Config) | Required Enforcement in Stages 1C.2–1C.3 (HTTP Endpoints & Guards) |
+All Stage 1C.2 security controls are wired end-to-end via `configureApiApp()` (`apps/api/src/bootstrap.ts`), `AuthController` (`apps/api/src/auth/auth.controller.ts`), and NestJS guards/filters (`apps/api/src/auth/auth.http.ts`):
+
+| Endpoint | Guards & Security Controls | Transaction & Consistency Boundary |
 |---|---|---|
-| Password hashing, PHC bounds, semaphore & dummy recovery | `PasswordService`, `BoundedSemaphore`, `validateStoredArgon2Phc`, `warmUpDummyHash` | Wire `PasswordService` into `/register`, `/login`, `/password/reset`, `/password/change`; map `PasswordHashOverloadError` -> `503`, emit `auth.activity.suspicious` (`unsafe_stored_password_hash`) |
-| Password policy (15-char new / legacy verify) | `PasswordService.validatePasswordPolicy`, `auth.contracts.ts` DTOs | Bind NestJS Zod validation pipe (`16 KiB` body limit) to all `/v1/auth/*` POST endpoints |
-| Opaque tokens & host-only `__Host-` cookies | `TokenService`, `CookieService` (single/multi-header duplicate & mixed-cookie rejection) | Emit `Set-Cookie` on `/login` & rotation, `Clear-Cookie` on `/logout`/`/logout-all`, attach `AuthGuard` extracting session cookie |
-| CSRF & same-origin / Fetch Metadata | `CsrfService` (`verifyUnauthenticatedMutation`, `verifyAuthenticatedMutation`) | Enforce `CsrfGuard` on ALL `/v1/auth/*` mutations (`verifyUnauthenticatedMutation` on unauthenticated POSTs; `verifyAuthenticatedMutation` on cookie-authenticated writes) |
-| Trusted proxy IP & `CF-IPCountry` | `resolveTrustedClientIp`, `resolveTrustedCountryApprox` (`TRUST_CLOUDFLARE_HEADERS` opt-in) | Pass `req`, `config.trustedProxyHops`, `config.trustCloudflareHeaders` inside NestJS auth request context / rate-limit guard |
-| Redis rate limiting & global accounting | `AuthRateLimitService` (HMAC keys, single-flight connect, bounded timeouts, `RateLimitRequestScope`) | Instantiate one `RateLimitRequestScope` per incoming HTTP auth request; map denied -> `429` + `Retry-After` and `RateLimitUnavailableError` -> `503` |
-| Anti-bot, email, age-assurance & MFA boundaries | Provider interfaces + fail-closed `Unconfigured*` & `Phase1CMfaBoundaryEvaluator` | Invoke `AntiBotProvider` on register/login/forgot/resend; invoke `Phase1CMfaBoundaryEvaluator` in login pipeline (reject `blocked_unimplemented`); dispatch `outbox_events` via `apps/worker` |
-| Response security headers & open-redirect protection | `sanitizeSafeRedirectPath`, `RequestIdMiddleware` (`SAFE_REQUEST_ID_RE`) | Attach `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` across all `/v1/auth/*` routes |
-| Registration gate (`PUBLIC_REGISTRATION_ENABLED=false`) | `ServerConfig` default `false` + production fail-closed guard | Check `config.publicRegistrationEnabled` at start of `POST /v1/auth/register` -> `403 REGISTRATION_DISABLED` |
+| `POST /v1/auth/register` | Pre-parse `16 KiB` body cap, `AuthCsrfGuard("unauthenticated")`, `AuthRateLimitGuard("register")` (`global_auth` + IP before body/identifier), `PUBLIC_REGISTRATION_ENABLED && APP_ENV === "local"` gate, strict Zod validation, username/reserved/email/password/breach/anti-bot/16+ DOB checks, Argon2id hashing outside TX | Single atomic transaction (`withTransaction`) creates `users` (`pending_verification`), `user_emails` (`verified_at=null`), `credentials`, `user_age_state` (`DEFAULT_FAIL_CLOSED_AGE_RESTRICTIONS`), `privacy_settings`, 3 `legal_consent_records`, and `auth.registration.completed` (`verificationEmailQueued: false`). Concurrent duplicate username/email handled via PostgreSQL `23505` unique constraints (`409 REGISTRATION_CONFLICT`). No session created; never falsely claims verification email was sent. |
+| `POST /v1/auth/login` | Pre-parse `16 KiB` body cap, `AuthCsrfGuard("unauthenticated")`, `AuthRateLimitGuard("login")` (`global_auth` + IP), identifier rate limit, read-only `peekFailedPassword` check (by identifier & account ID) actively enforcing prior failed-password throttling without permanent lockout, safe lookup, constant-work dummy Argon2id for unknown/`synthetic_disabled`, bounded Argon2id verify outside TX | Row-level `SELECT ... FOR UPDATE` locks `app.users` and `app.credentials` inside `withTransaction`; re-verifies credential unchanged (preventing concurrent password-replacement race), evaluates live `AccountEligibilityService` (preventing mid-login suspension/termination/MFA race), applies compare-and-swap rehash (`WHERE password_hash = $old AND password_changed_at = $oldChangedAt`), rotates/revokes any pre-existing session cookie (fixation defense), inserts `app.sessions` + `auth.session.created` + `auth.login.succeeded`. |
+| `GET /v1/auth/session` | Duplicate/mixed cookie smuggling check (`auth.activity.suspicious`), authoritative PostgreSQL session + live `AccountEligibilityService` check (0ms cache staleness), atomic throttled sliding activity update | Atomic `UPDATE app.sessions SET last_seen_at = GREATEST(...), idle_expires_at = LEAST(absolute_expires_at, GREATEST(...)) WHERE id = $1 AND revoked_at IS NULL AND idle_expires_at > now AND absolute_expires_at > now AND last_seen_at <= cutoff`. Revoked/expired sessions cannot be reactivated; idle expiry cannot exceed `absolute_expires_at`. Returns session-bound `csrfToken` with `Cache-Control: no-store`. |
+| `POST /v1/auth/logout` | `AuthCsrfGuard("logout")` (same-origin always; session-bound `X-CSRF-Token` required when an active unrevoked session cookie is present) | Atomically revokes active session (`revoked_reason = 'user_logout'`) + records `auth.session.revoked` in TX; ALWAYS clears cookie (`Max-Age=0`) safely even when supplied cookie is expired, revoked, or invalid. |
+| `POST /v1/auth/logout-all` | `AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AuthRateLimitGuard("sensitive_account_change")` | Single transaction revokes all active sessions for `userId` (`revoked_reason = 'logout_all'`) + records `auth.session.revoked_all`; clears cookie immediately. |
+| `GET /v1/auth/sessions` | `AuthSessionGuard` | Authoritative query returning strictly owned active unexpired sessions (`ActiveSessionView[]`: `id`, `isCurrent`, `scope`, `deviceSummary`, `countryApprox`, timestamps) — never token digests, raw IPs, or other users' sessions. |
+| `DELETE /v1/auth/sessions/:sessionId` | `AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AuthRateLimitGuard("sensitive_account_change")`, UUID param validation | Ownership-enforced transactional revocation (`WHERE id = $target AND user_id = $authUserId AND revoked_at IS NULL`) + `auth.session.revoked`; cross-account or missing ID returns `404 SESSION_NOT_FOUND`. Clears cookie if revoking current session. |
+
+### Centralised Account Eligibility States (`AccountEligibilityService`)
+
+| State | Condition | Standard Session Allowed? | Behaviour |
+|---|---|---|---|
+| `active_eligible` | `active` + verified primary email + `eligible_16_plus` + `age_assurance_status = 'verified'` (valid supporting record & confidence >= 80) + no MFA block | **Yes** | Standard session with `effectiveAgeRestrictions` computed live |
+| `age_restricted` | `active` or `restricted` + verified email + (`minor_16_17`, `self_declared` adult, or `manualAgeLock`) OR `rejected_underage` | **Yes** for 16+ verified (`allowAdultCapabilities: false`); **No** for `rejected_underage` | Fail-closed protective restrictions; self-declared 18+ never receives adult capabilities |
+| `age_assurance_pending` | `pending_vendor` (16+ eligible) vs `unresolved` / `failed` / `manual_review` | **Yes** (fail-closed restrictions) for `pending_vendor` 16+; **No** (`403 AGE_ASSURANCE_PENDING`) for `unresolved`/`failed`/`manual_review` | Live re-evaluation on every request |
+| `pending_verification` | `account_status = 'pending_verification'` or primary email unverified | **No** (`403 EMAIL_VERIFICATION_REQUIRED`) | Cannot activate or hold standard sessions until Stage 1C.3 email verification completes |
+| `restricted` (global mute) | `account_status = 'restricted'` + verified email + 16+ eligible + no MFA block | **Yes** (`isActionRestricted: true`) | Restricts platform actions without behaving as account termination |
+| `suspended` | `account_status = 'suspended'` | **No** (`403 ACCOUNT_SUSPENDED`) | Immediate active-session rejection; `futureRestrictedAppealsEligible: true` documented for future Phase 2 appeals without granting unimplemented appeal privileges |
+| `terminated` | `account_status = 'terminated'` | **No** (`403 ACCOUNT_TERMINATED`) | Permanently denied ordinary platform access |
+| `deleted` | `account_status = 'deleted'` or `deleted_at IS NOT NULL` | **No** (`401 INVALID_CREDENTIALS`) | Indistinguishable from unknown account on login |
+| `mfa_required` | Active non-`user` staff role in `app.user_roles` OR active verified/required row in `app.mfa_factors` | **No** (`403 MFA_REQUIRED_UNAVAILABLE`) | Fail-closed via `Phase1CMfaBoundaryEvaluator` until Phase 1D implements MFA challenge verification |
+
+*Stage 1C.3 routes (`/v1/auth/email/verify`, `/v1/auth/email/resend`, `/v1/auth/password/forgot`, `/v1/auth/password/reset`, `/v1/auth/password/change`, `/v1/auth/email/change`, `/v1/auth/email/change/confirm`) remain intentionally unimplemented (`404`) until Stage 1C.3 is approved.*

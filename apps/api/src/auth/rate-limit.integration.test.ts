@@ -292,4 +292,52 @@ describe("AuthRateLimitService (real Redis integration)", () => {
     });
     expect(recovered.allowed).toBe(true);
   });
+
+  it("cleans up temporary connection listeners across repeated dead-socket deadlines and concurrent requests (Stage 1C.1 residual fix)", async () => {
+    // Use an unreachable port with retryStrategy returning a long delay so ioredis stays in
+    // "reconnecting" / "connecting" states across multiple bounded deadlines.
+    const stalledRedis = new Redis("redis://127.0.0.1:6398", {
+      lazyConnect: true,
+      maxRetriesPerRequest: 0,
+      enableOfflineQueue: false,
+      connectTimeout: 5_000,
+      retryStrategy: () => 5_000,
+    });
+    stalledRedis.on("error", () => {});
+
+    const baselineReady = stalledRedis.listenerCount("ready");
+    const baselineError = stalledRedis.listenerCount("error");
+    const baselineEnd = stalledRedis.listenerCount("end");
+    const baselineClose = stalledRedis.listenerCount("close");
+
+    try {
+      const svc = new AuthRateLimitService(stalledRedis, DEFAULT_LIMITS, TEST_RL_SECRET, {
+        keyPrefix: `${prefix}:listener-cleanup`,
+        connectTimeoutMs: 40,
+        commandTimeoutMs: 40,
+      });
+
+      // Repeat deadlines sequentially + concurrently and assert listener counts NEVER accumulate
+      for (let i = 0; i < 5; i += 1) {
+        const batch = await Promise.allSettled(
+          Array.from({ length: 4 }, () =>
+            svc.consumeSingleBucket({
+              control: "login",
+              dimension: "ip",
+              subject: "203.0.113.100",
+              limit: 10,
+              windowSeconds: 60,
+            }),
+          ),
+        );
+        expect(batch.every((r) => r.status === "rejected")).toBe(true);
+        expect(stalledRedis.listenerCount("ready")).toBe(baselineReady);
+        expect(stalledRedis.listenerCount("error")).toBe(baselineError);
+        expect(stalledRedis.listenerCount("end")).toBe(baselineEnd);
+        expect(stalledRedis.listenerCount("close")).toBe(baselineClose);
+      }
+    } finally {
+      stalledRedis.disconnect();
+    }
+  });
 });

@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(4);
+      expect(migs.rows[0]?.n).toBe(5);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -175,10 +175,10 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       await verifyPool.end();
     }
 
-    // 4. Idempotent re-run AND synthetic post-0003 (0004) app-schema migration succeed as `retro_migrator` with ZERO public access
+    // 4. Idempotent re-run AND synthetic post-0004 (0005) app-schema migration succeed as `retro_migrator` with ZERO public access
     await expect(applyMigrations(migratorUrl)).resolves.toBeUndefined();
 
-    const tmpFutureDir = mkdtempSync(path.join(os.tmpdir(), "retro-0004-future-"));
+    const tmpFutureDir = mkdtempSync(path.join(os.tmpdir(), "retro-0005-future-"));
     try {
       cpSync(MIGRATIONS_FOLDER, tmpFutureDir, { recursive: true });
       const journalPath = path.join(tmpFutureDir, "meta", "_journal.json");
@@ -186,15 +186,15 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         entries: Array<Record<string, unknown>>;
       };
       journal.entries.push({
-        idx: 4,
+        idx: 5,
         version: "7",
-        when: 1796800100000,
-        tag: "0004_synthetic_app_only_check",
+        when: 1796950100000,
+        tag: "0005_synthetic_app_only_check",
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal, null, 2));
       writeFileSync(
-        path.join(tmpFutureDir, "0004_synthetic_app_only_check.sql"),
+        path.join(tmpFutureDir, "0005_synthetic_app_only_check.sql"),
         `CREATE TABLE "app"."_phase1bs_future_mig_probe" ("id" uuid PRIMARY KEY);\n--> statement-breakpoint\nDROP TABLE "app"."_phase1bs_future_mig_probe";\n`,
       );
 
@@ -273,10 +273,10 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
     }
   });
 
-  it("switches search_path to app, pg_catalog immediately after 0003 within a single fresh 0000->0004 batch (P1BS-R1-01)", async () => {
+  it("switches search_path to app, pg_catalog immediately after 0003 within a single fresh 0000->0005 batch (P1BS-R1-01)", async () => {
     const migratorUrl = await bootstrapCleanForRestrictedMigrator(testUrl);
     const target = parsePostgresUrl(testUrl);
-    const tmpBatchDir = mkdtempSync(path.join(os.tmpdir(), "retro-0000-0004-batch-"));
+    const tmpBatchDir = mkdtempSync(path.join(os.tmpdir(), "retro-0000-0005-batch-"));
 
     try {
       cpSync(MIGRATIONS_FOLDER, tmpBatchDir, { recursive: true });
@@ -285,17 +285,17 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         entries: Array<Record<string, unknown>>;
       };
       journal.entries.push({
-        idx: 4,
+        idx: 5,
         version: "7",
-        when: 1796800200000,
-        tag: "0004_synthetic_unqualified_app_table",
+        when: 1796950000000,
+        tag: "0005_synthetic_unqualified_app_table",
         breakpoints: true,
       });
       writeFileSync(journalPath, JSON.stringify(journal, null, 2));
-      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0003 + 0004 run in ONE invocation
+      // Unqualified CREATE TABLE MUST land in `app`, NOT `public`, even though 0000..0004 + 0005 run in ONE invocation
       writeFileSync(
-        path.join(tmpBatchDir, "0004_synthetic_unqualified_app_table.sql"),
-        `CREATE TABLE "_phase1bs_unqualified_0004_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
+        path.join(tmpBatchDir, "0005_synthetic_unqualified_app_table.sql"),
+        `CREATE TABLE "_phase1bs_unqualified_0005_probe" (\n  "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n  "created_at" timestamptz NOT NULL DEFAULT now()\n);\n`,
       );
 
       await applyMigrations(migratorUrl, {
@@ -310,11 +310,11 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       await revokeTemporaryPublicPrivileges(testUrl);
 
       const verifyPool = new Pool(
-        buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-0004-batch-check" }),
+        buildPostgresPoolConfig(migratorUrl, { max: 1, applicationName: "retro-0005-batch-check" }),
       );
       try {
         const probeLoc = await verifyPool.query<{ schemaname: string; tableowner: string }>(
-          `SELECT schemaname, tableowner FROM pg_tables WHERE tablename = '_phase1bs_unqualified_0004_probe'`,
+          `SELECT schemaname, tableowner FROM pg_tables WHERE tablename = '_phase1bs_unqualified_0005_probe'`,
         );
         expect(probeLoc.rows).toEqual([{ schemaname: "app", tableowner: DATABASE_ROLES.migrator }]);
 
@@ -331,7 +331,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(5);
+        expect(migCount.rows[0]?.n).toBe(6);
       } finally {
         await verifyPool.end();
       }

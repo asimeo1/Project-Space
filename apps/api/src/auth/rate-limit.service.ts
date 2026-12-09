@@ -124,6 +124,31 @@ redis.call('PEXPIRE', key, windowMs + 1000)
 return {1, limit - current - 1, 0}
 `;
 
+/**
+ * Read-only sliding-window check (does NOT add an entry) used to enforce prior
+ * `failed_password` limits on subsequent login attempts without burning a failure slot
+ * on a legitimate retry.
+ */
+const PEEK_SLIDING_WINDOW_LUA = `
+local key = KEYS[1]
+local nowMs = tonumber(ARGV[1])
+local windowMs = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', nowMs - windowMs)
+local current = redis.call('ZCARD', key)
+if current >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local retryMs = windowMs
+  if oldest[2] then
+    retryMs = math.max(1000, windowMs - (nowMs - tonumber(oldest[2])))
+  end
+  return {0, 0, retryMs}
+end
+
+return {1, limit - current, 0}
+`;
+
 export function validateRateLimitBucket(bucket: RateLimitBucket, nowMs: number): void {
   if (!VALID_CONTROLS.has(bucket.control)) {
     throw new RateLimitConfigurationError(`Invalid rate-limit control: ${String(bucket.control)}`);
@@ -394,6 +419,114 @@ export class AuthRateLimitService {
       throw new RateLimitUnavailableError(err);
     }
 
+    return this.parseLuaDecision(rawResult, bucket, windowMs);
+  }
+
+  /**
+   * Read-only enforcement check for prior failed-password attempts (by normalized identifier
+   * and/or resolved account ID) so repeated bad passwords actively throttle subsequent login attempts
+   * without imposing permanent lockouts or prematurely consuming failure slots on valid logins.
+   */
+  async peekFailedPassword(
+    subjects: { identifier?: string; accountId?: string },
+    nowMs: number = Date.now(),
+  ): Promise<RateLimitDecision> {
+    const buckets: RateLimitBucket[] = [];
+    if (subjects.accountId) {
+      buckets.push({
+        control: "failed_password",
+        dimension: "account",
+        subject: subjects.accountId,
+        limit: this.limits.failedPasswordPerIdentifier15m,
+        windowSeconds: 900,
+      });
+    }
+    if (subjects.identifier) {
+      buckets.push({
+        control: "failed_password",
+        dimension: "identifier",
+        subject: subjects.identifier,
+        limit: this.limits.failedPasswordPerIdentifier15m,
+        windowSeconds: 900,
+      });
+    }
+    if (buckets.length === 0) {
+      throw new RateLimitConfigurationError(
+        "peekFailedPassword requires at least an accountId or identifier",
+      );
+    }
+    return this.peekBuckets(buckets, nowMs);
+  }
+
+  /**
+   * Read-only sliding-window check across an ordered list of buckets (does NOT increment counters).
+   * Used by login to enforce accumulated `failed_password` limits on subsequent attempts.
+   * Fails closed (`RateLimitUnavailableError`) on Redis outage, timeout, or malformed response.
+   */
+  async peekBuckets(
+    buckets: readonly RateLimitBucket[],
+    nowMs: number = Date.now(),
+  ): Promise<RateLimitDecision> {
+    if (buckets.length === 0) {
+      throw new RateLimitConfigurationError("At least one rate-limit bucket is required");
+    }
+    for (const bucket of buckets) {
+      validateRateLimitBucket(bucket, nowMs);
+    }
+
+    let lastDecision: RateLimitDecision | null = null;
+    for (const bucket of buckets) {
+      const decision = await this.peekSingleBucket(bucket, nowMs);
+      lastDecision = decision;
+      if (!decision.allowed) {
+        return decision;
+      }
+    }
+    return lastDecision!;
+  }
+
+  async peekSingleBucket(
+    bucket: RateLimitBucket,
+    nowMs: number = Date.now(),
+  ): Promise<RateLimitDecision> {
+    validateRateLimitBucket(bucket, nowMs);
+
+    const key = buildRateLimitRedisKey(
+      bucket.control,
+      bucket.dimension,
+      bucket.subject,
+      this.keySecret,
+      this.keyPrefix,
+    );
+    const windowMs = bucket.windowSeconds * 1000;
+
+    let rawResult: unknown;
+    try {
+      await this.ensureConnected();
+      rawResult = await withBoundedDeadline(
+        this.redis.eval(
+          PEEK_SLIDING_WINDOW_LUA,
+          1,
+          key,
+          String(nowMs),
+          String(windowMs),
+          String(bucket.limit),
+        ),
+        this.commandTimeoutMs,
+        "Redis rate-limit peek",
+      );
+    } catch (err) {
+      throw new RateLimitUnavailableError(err);
+    }
+
+    return this.parseLuaDecision(rawResult, bucket, windowMs);
+  }
+
+  private parseLuaDecision(
+    rawResult: unknown,
+    bucket: RateLimitBucket,
+    windowMs: number,
+  ): RateLimitDecision {
     if (!Array.isArray(rawResult) || rawResult.length !== 3) {
       throw new RateLimitUnavailableError(new Error("Malformed Redis rate-limit script response"));
     }
@@ -423,7 +556,6 @@ export class AuthRateLimitService {
     }
 
     const allowed = allowedFlag === 1;
-
     return {
       allowed,
       control: bucket.control,
@@ -636,8 +768,11 @@ export class AuthRateLimitService {
   }
 
   /**
-   * Single-flight lazy connection helper with bounded deadline so concurrent first requests
-   * never race `redis.connect()` and outages fail closed cleanly without hanging.
+   * Single-flight lazy connection helper with bounded deadline and deterministic listener cleanup.
+   * - Concurrent first requests share one in-flight connection promise.
+   * - Connection deadlines immediately remove all temporary event listeners (`ready`, `error`,
+   *   `end`, `close`) so repeated timeouts never accumulate listeners or leave orphaned waiters.
+   * - Outages fail closed cleanly without hanging or leaking unhandled rejections.
    */
   private async ensureConnected(): Promise<void> {
     const status = this.redis.status;
@@ -647,53 +782,7 @@ export class AuthRateLimitService {
     }
 
     if (!this.connectPromise) {
-      let rawConnect: Promise<void>;
-      if (status === "wait" || status === "close" || status === "end") {
-        if (typeof this.redis.connect !== "function") {
-          return;
-        }
-        rawConnect = this.redis.connect();
-      } else {
-        // Already in "connecting" / "connect" / "reconnecting": wait for "ready" or error/end.
-        rawConnect = new Promise<void>((resolve, reject) => {
-          const cleanup = () => {
-            this.redis.off?.("ready", onReady);
-            this.redis.off?.("error", onError);
-            this.redis.off?.("end", onEnd);
-            this.redis.off?.("close", onClose);
-          };
-          const onReady = () => {
-            cleanup();
-            resolve();
-          };
-          const onError = (err: Error) => {
-            cleanup();
-            reject(err);
-          };
-          const onEnd = () => {
-            cleanup();
-            reject(new Error("Redis connection ended before becoming ready"));
-          };
-          const onClose = () => {
-            cleanup();
-            reject(new Error("Redis connection closed before becoming ready"));
-          };
-          this.redis.once?.("ready", onReady);
-          this.redis.once?.("error", onError);
-          this.redis.once?.("end", onEnd);
-          this.redis.once?.("close", onClose);
-          if (this.redis.status === "ready") {
-            cleanup();
-            resolve();
-          }
-        });
-      }
-
-      const tracked = withBoundedDeadline(
-        rawConnect,
-        this.connectTimeoutMs,
-        "Redis rate-limit connect",
-      ).finally(() => {
+      const tracked = this.connectWithDeadline(status).finally(() => {
         if (this.connectPromise === tracked) {
           this.connectPromise = null;
         }
@@ -703,5 +792,71 @@ export class AuthRateLimitService {
     }
 
     await this.connectPromise;
+  }
+
+  private connectWithDeadline(status: Redis["status"]): Promise<void> {
+    if (status === "wait" || status === "close" || status === "end") {
+      if (typeof this.redis.connect !== "function") {
+        return Promise.resolve();
+      }
+      const rawConnect = this.redis.connect();
+      // Suppress unhandled rejection if our bounded deadline rejects before the underlying socket settles.
+      rawConnect.catch(() => {});
+      return withBoundedDeadline(rawConnect, this.connectTimeoutMs, "Redis rate-limit connect");
+    }
+
+    // Already in "connecting" / "connect" / "reconnecting": wait for "ready" or error/end/close
+    // with an integrated timer that removes ALL temporary listeners immediately on ANY exit path.
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const cleanup = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        this.redis.off?.("ready", onReady);
+        this.redis.off?.("error", onError);
+        this.redis.off?.("end", onEnd);
+        this.redis.off?.("close", onClose);
+      };
+
+      const finishResolve = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve();
+      };
+
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
+      const onReady = () => finishResolve();
+      const onError = (err: Error) => finishReject(err);
+      const onEnd = () => finishReject(new Error("Redis connection ended before becoming ready"));
+      const onClose = () =>
+        finishReject(new Error("Redis connection closed before becoming ready"));
+
+      this.redis.once?.("ready", onReady);
+      this.redis.once?.("error", onError);
+      this.redis.once?.("end", onEnd);
+      this.redis.once?.("close", onClose);
+
+      if (this.redis.status === "ready") {
+        finishResolve();
+        return;
+      }
+
+      timer = setTimeout(() => {
+        finishReject(
+          new Error(`Redis rate-limit connect timed out after ${this.connectTimeoutMs}ms`),
+        );
+      }, this.connectTimeoutMs);
+    });
   }
 }

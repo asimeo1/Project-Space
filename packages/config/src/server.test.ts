@@ -200,6 +200,16 @@ describe("loadServerConfig", () => {
         ANTIBOT_PROVIDER: "local_test",
       }),
     ).toThrow(/Unsafe staging configuration/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        PUBLIC_REGISTRATION_ENABLED: "true",
+      }),
+    ).toThrow(/PUBLIC_REGISTRATION_ENABLED/i);
   });
 
   it("requires a dedicated RATE_LIMIT_KEY_SECRET distinct from SESSION_SECRET and rejects placeholders in staging/prod without leaking", () => {

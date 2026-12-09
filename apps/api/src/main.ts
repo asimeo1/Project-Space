@@ -1,9 +1,7 @@
 import "reflect-metadata";
-import { NestFactory } from "@nestjs/core";
-import { AppModule } from "./app.module.js";
 import { loadServerConfig } from "@retro-social/config";
 import { createLogger } from "@retro-social/logger";
-import { RequestIdMiddleware } from "./request-id.middleware.js";
+import { createConfiguredApiApp } from "./bootstrap.js";
 
 async function bootstrap() {
   const config = loadServerConfig();
@@ -13,25 +11,7 @@ async function bootstrap() {
     level: config.logLevel,
   });
 
-  const app = await NestFactory.create(AppModule.forRoot(config), {
-    logger: false,
-  });
-
-  app.setGlobalPrefix("v1");
-  app.use(new RequestIdMiddleware().use.bind(new RequestIdMiddleware()));
-
-  if (config.trustedProxyHops > 0) {
-    const httpAdapter = app.getHttpAdapter();
-    const instance = httpAdapter.getInstance() as { set?: (k: string, v: unknown) => void };
-    instance.set?.("trust proxy", config.trustedProxyHops);
-  }
-
-  app.enableCors({
-    origin: config.corsOrigins.length > 0 ? config.corsOrigins : false,
-    credentials: true,
-  });
-
-  app.enableShutdownHooks();
+  const app = await createConfiguredApiApp(config);
 
   const port = Number(process.env.API_PORT ?? "3001");
   await app.listen(port, "127.0.0.1");

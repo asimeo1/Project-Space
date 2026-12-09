@@ -148,12 +148,33 @@ jobs:
           pnpm db:migrate
           pnpm test:db:integration
 
-  api-redis-integration:
-    name: API Auth Rate-Limit Integration (Redis 7.4)
+  api-auth-integration:
+    name: API Auth Integration (${{ matrix.pg_label }} + Redis 7.4)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pg_label: PostgreSQL 16.6
+            postgres_image: postgres:16.6-alpine
+          - pg_label: PostgreSQL 17.12
+            postgres_image: postgres:17.12-alpine
 
     services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_USER: retrosocial_ci
+          POSTGRES_PASSWORD: local_ci_only_change_me
+          POSTGRES_DB: retrosocial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U retrosocial_ci -d retrosocial_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
       redis:
         image: redis:7.4.1-alpine
         ports:
@@ -165,7 +186,10 @@ jobs:
           --health-retries 10
 
     env:
-      APP_ENV: local
+      APP_ENV: test
+      CI_BOOTSTRAP_DATABASE_URL: postgres://retrosocial_ci:local_ci_only_change_me@127.0.0.1:5432/retrosocial_test
+      TEST_DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
+      DATABASE_URL: postgres://retrosocial_test:local_test_only_change_me@127.0.0.1:5432/retrosocial_test
       REDIS_URL: redis://127.0.0.1:6379
 
     steps:
@@ -186,5 +210,29 @@ jobs:
       - name: Install dependencies (frozen)
         run: pnpm install --frozen-lockfile
 
-      - name: Run real Redis rate-limiting integration tests
+      - name: Bootstrap dedicated non-superuser test role in disposable CI Postgres
+        run: |
+          node -e '
+            const { Client } = require("./packages/db/node_modules/pg");
+            (async () => {
+              const client = new Client({ connectionString: process.env.CI_BOOTSTRAP_DATABASE_URL });
+              await client.connect();
+              const ver = await client.query("SELECT version()");
+              console.log("Target PostgreSQL:", ver.rows[0].version);
+              await client.query(`
+                DO $$
+                BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '\''retrosocial_test'\'') THEN
+                    CREATE ROLE retrosocial_test LOGIN CREATEROLE NOSUPERUSER NOCREATEDB PASSWORD '\''local_test_only_change_me'\'';
+                  END IF;
+                END $$;
+              `);
+              await client.query(`ALTER DATABASE retrosocial_test OWNER TO retrosocial_test`);
+              await client.query(`ALTER SCHEMA public OWNER TO retrosocial_test`);
+              await client.query(`REVOKE ALL ON SCHEMA public FROM PUBLIC`);
+              await client.end();
+            })().catch((err) => { console.error(err); process.exit(1); });
+          '
+
+      - name: Run real PostgreSQL + Redis + HTTP API authentication integration tests
         run: pnpm test:api:integration

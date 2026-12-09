@@ -24,11 +24,18 @@ export const sessions = appSchema.table(
     revokedReason: text("revoked_reason"),
     ip: text("ip"),
     userAgent: text("user_agent"),
+    sessionScope: text("session_scope").notNull().default("standard"),
+    lastReauthenticatedAt: timestamp("last_reauthenticated_at", { withTimezone: true }),
+    deviceSummary: text("device_summary"),
+    countryApprox: text("country_approx"),
   },
   (t) => [
     uniqueIndex("sessions_token_hash_uidx").on(t.tokenHash),
     index("sessions_user_id_idx").on(t.userId),
     index("sessions_user_active_idx").on(t.userId, t.revokedAt),
+    index("sessions_user_active_created_idx")
+      .on(t.userId, t.createdAt)
+      .where(sql`${t.revokedAt} is null`),
     index("sessions_idle_expires_at_idx").on(t.idleExpiresAt),
     index("sessions_absolute_expires_at_idx").on(t.absoluteExpiresAt),
     index("sessions_revoked_at_idx").on(t.revokedAt),
@@ -40,6 +47,19 @@ export const sessions = appSchema.table(
     check(
       "sessions_revocation_chk",
       sql`(${t.revokedAt} is null or ${t.revokedAt} >= ${t.createdAt}) and (${t.revokedReason} is null or ${t.revokedAt} is not null)`,
+    ),
+    check("sessions_scope_chk", sql`${t.sessionScope} in ('standard', 'restricted_appeals')`),
+    check(
+      "sessions_reauth_chk",
+      sql`${t.lastReauthenticatedAt} is null or ${t.lastReauthenticatedAt} >= ${t.createdAt}`,
+    ),
+    check(
+      "sessions_device_summary_chk",
+      sql`${t.deviceSummary} is null or (length(btrim(${t.deviceSummary})) >= 1 and length(${t.deviceSummary}) <= 128)`,
+    ),
+    check(
+      "sessions_country_approx_chk",
+      sql`${t.countryApprox} is null or ${t.countryApprox} ~ '^[A-Z]{2}$'`,
     ),
   ],
 );

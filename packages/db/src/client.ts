@@ -56,6 +56,7 @@ export function createDb(options: CreateDbOptions): DbHandle {
 
 export { checkDatabaseHealth } from "./health.js";
 export { withTransaction, type Tx } from "./tx.js";
+export { and, desc, eq, gt, isNull, lte, ne, or, sql } from "drizzle-orm";
 export {
   consumeAccountToken,
   type AccountTokenPurpose,

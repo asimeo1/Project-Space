@@ -927,10 +927,21 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       expect(healthRes.headers["x-request-id"]).toMatch(/^[A-Za-z0-9._:-]{1,128}$/);
       expect(healthRes.headers["x-request-id"]).not.toContain("invalid header");
 
-      // Stage 1C.1 MUST NOT expose functional registration, login, or password recovery routes yet
-      await request(app.getHttpServer()).post("/v1/auth/register").send({}).expect(404);
-      await request(app.getHttpServer()).post("/v1/auth/login").send({}).expect(404);
+      // Stage 1C.2 MUST NOT expose Stage 1C.3 email verification, password recovery, or email change routes yet
+      await request(app.getHttpServer()).post("/v1/auth/email/verify").send({}).expect(404);
       await request(app.getHttpServer()).post("/v1/auth/password/forgot").send({}).expect(404);
+      await request(app.getHttpServer()).post("/v1/auth/password/reset").send({}).expect(404);
+      await request(app.getHttpServer()).post("/v1/auth/email/change").send({}).expect(404);
+
+      // Stage 1C.2 GET /v1/auth/session works cleanly without an authenticated cookie
+      const sessionRes = await request(app.getHttpServer()).get("/v1/auth/session").expect(200);
+      expect(sessionRes.body).toEqual({
+        authenticated: false,
+        publicRegistrationEnabled: false,
+        csrfToken: null,
+        sessionScope: null,
+        account: null,
+      });
     } finally {
       await app.close();
     }

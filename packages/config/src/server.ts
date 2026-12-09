@@ -203,6 +203,11 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
       nonLocalFailures.push("RATE_LIMIT_KEY_SECRET must not reuse SESSION_SECRET");
     }
+    if (cfg.publicRegistrationEnabled) {
+      nonLocalFailures.push(
+        "PUBLIC_REGISTRATION_ENABLED must remain false in staging/production until age-assurance/legal approval",
+      );
+    }
     if (nonLocalFailures.length > 0 && env === "staging") {
       throw new ConfigValidationError(
         `Unsafe staging configuration:\n- ${nonLocalFailures.join("\n- ")}`,
@@ -273,12 +278,6 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     } catch {
       failures.push("DATABASE_URL is not a valid URL");
     }
-    if (cfg.publicRegistrationEnabled) {
-      failures.push(
-        "PUBLIC_REGISTRATION_ENABLED must remain false until age-assurance/legal approval",
-      );
-    }
-
     if (failures.length > 0) {
       // Never include secret values in the error message
       throw new ConfigValidationError(
