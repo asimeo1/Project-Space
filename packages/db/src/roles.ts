@@ -74,6 +74,14 @@ const API_MUTABLE_TABLES = [
   "moderation_cases",
   "moderation_reports",
   "moderation_evidence_items",
+  "moderation_filter_dictionaries",
+  "moderation_filter_rules",
+  "moderation_link_allowlist",
+  "moderation_items",
+  "moderation_item_revisions",
+  "moderation_jobs",
+  "media_objects",
+  "media_derivatives",
   "account_enforcements",
   "account_appeals",
   "account_abuse_signals",
@@ -90,6 +98,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "security_events",
   "role_assignment_history",
   "evidence_access_history",
+  "moderation_decisions",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -100,6 +109,8 @@ const OPS_READONLY_METADATA_TABLES = [
   "roles",
   "permissions",
   "role_permissions",
+  "moderation_filter_dictionaries",
+  "moderation_link_allowlist",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -545,6 +556,47 @@ export async function provisionDatabaseRoles(
         "source_context",
         "meta",
       ])}) ON "app"."audit_logs" TO ${workerIdent}`,
+    );
+    // Phase 2 Universal Moderation & Media Quarantine Worker Grants (strict least-privilege):
+    // - ZERO access to credentials, MFA secrets, user_emails, sessions.token_hash, investigation_access_grants.
+    // - Append-only INSERT+SELECT on moderation_decisions (zero UPDATE/DELETE).
+    // - Read-only on filter dictionaries, filter rules, link allowlist, platform_settings, and revisions.
+    await client.query(
+      `GRANT SELECT ON "app"."moderation_filter_dictionaries", "app"."moderation_filter_rules", "app"."moderation_link_allowlist", "app"."moderation_item_revisions", "app"."platform_settings" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."moderation_jobs", "app"."media_derivatives" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList([
+        "lifecycle_state",
+        "linked_case_id",
+        "priority",
+        "highest_severity",
+        "categories",
+        "requires_human_review",
+        "specialist_csam_escalation",
+        "last_infrastructure_failure",
+        "purged_at",
+        "updated_at",
+      ])}) ON "app"."moderation_items" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList([
+        "upload_state",
+        "detected_mime",
+        "actual_size_bytes",
+        "original_width",
+        "original_height",
+        "original_sha256",
+        "metadata_stripped",
+        "quarantine_deleted_at",
+        "approved_deleted_at",
+        "updated_at",
+      ])}) ON "app"."media_objects" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT ON "app"."moderation_decisions", "app"."moderation_cases" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

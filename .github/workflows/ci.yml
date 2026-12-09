@@ -198,6 +198,13 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      s3mock:
+        image: adobe/s3mock:3.12.0
+        env:
+          initialBuckets: approved,quarantine
+          retainFilesOnExit: "false"
+        ports:
+          - 9090:9090
 
     env:
       APP_ENV: test
@@ -208,6 +215,11 @@ jobs:
       MAILPIT_SMTP_HOST: 127.0.0.1
       MAILPIT_SMTP_PORT: "1025"
       MAILPIT_API_URL: http://127.0.0.1:8025
+      S3_ENDPOINT: http://127.0.0.1:9090
+      S3_ACCESS_KEY_ID: local_dev_only_s3
+      S3_SECRET_ACCESS_KEY: local_dev_only_s3_secret
+      S3_BUCKET_QUARANTINE: quarantine
+      S3_BUCKET_APPROVED: approved
 
     steps:
       - name: Checkout
@@ -299,6 +311,13 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      s3mock:
+        image: adobe/s3mock:3.12.0
+        env:
+          initialBuckets: approved,quarantine
+          retainFilesOnExit: "false"
+        ports:
+          - 9090:9090
 
     env:
       CI: "true"
@@ -310,6 +329,7 @@ jobs:
       LOCAL_SMTP_HOST: 127.0.0.1
       LOCAL_SMTP_PORT: "1025"
       LOCAL_MAILPIT_API_URL: http://127.0.0.1:8025
+      S3_ENDPOINT: http://127.0.0.1:9090
 
     steps:
       - name: Checkout

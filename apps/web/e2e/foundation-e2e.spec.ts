@@ -283,9 +283,12 @@ test.describe("Project Space — Phase 1G Browser-Level Foundation E2E", () => {
       }, MEMBER_USERNAME);
       expect(memberUserId).toMatch(/^[0-9a-f-]{36}$/);
 
-      // Check additional departments & mobile viewport responsiveness (375x812, zero horizontal overflow)
+      // Check additional departments (including Phase 2 Moderation Infrastructure) & mobile viewport responsiveness
       for (const route of [
         "/admin/staff",
+        "/admin/moderation",
+        "/admin/moderation/filters",
+        "/admin/moderation/media",
         "/admin/cases",
         "/admin/enforcements",
         "/admin/appeals",
@@ -295,6 +298,17 @@ test.describe("Project Space — Phase 1G Browser-Level Foundation E2E", () => {
         await staffPage.goto(route);
         await expect(staffPage.locator("main, .admin-main").first()).toBeVisible();
       }
+
+      // Exercise Phase 2 Moderation Administration UI: verify honest provider status & interactive dry-run rule tester!
+      await staffPage.goto("/admin/moderation");
+      await expect(staffPage.getByText(/Provider Configuration/i)).toBeVisible();
+      await expect(staffPage.getByText(/synthetic_local_adapter/i).first()).toBeVisible();
+
+      await staffPage.goto("/admin/moderation/filters");
+      await staffPage.getByRole("button", { name: /Run Policy Dry-Run/i }).click();
+      await expect(staffPage.getByText(/Ordinary Profanity Exempt Only/i)).toBeVisible();
+      await expect(staffPage.getByText(/bit\.ly/i).first()).toBeVisible();
+
       await staffPage.setViewportSize({ width: 375, height: 812 });
       await staffPage.goto("/admin");
       const overflowPx = await staffPage.evaluate(

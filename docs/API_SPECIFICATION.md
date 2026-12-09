@@ -162,3 +162,32 @@ Every `/v1/admin/*` route enforces `AuthSessionGuard` + `RbacPermissionGuard` (`
 8. **Security Events:** `GET /v1/admin/logs/security` (paginated, filtered by category, outcome, actor, target, date range; allowlisted metadata only).
 9. **Audit Logs:** `GET /v1/admin/logs/audit` (paginated, filtered by category, outcome, actor, target, case ref, date range; explicitly reports `database_append_only_not_cryptographically_tamper_proof` integrity model; PostgreSQL runtime role denies `UPDATE`/`DELETE`).
 10. **System Health:** `GET /v1/admin/system/health` (live PostgreSQL & Redis probes plus pending/failed outbox queue telemetry without fabricated external metrics).
+
+## Phase 2 — Universal Safety & Moderation Infrastructure (Local/CI Only)
+
+All `/v1/moderation/*`, `/v1/media/*`, and `/v1/admin/moderation/*` endpoints enforce session authentication, CSRF protection (`@CsrfMode("authenticated")`) on writes, strict Zod input validation, and fail-closed moderation state isolation.
+
+### Centralised UGC Moderation Gateway (`/v1/moderation/*`)
+
+- `POST /v1/moderation/submit` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): single server-side moderation gateway accepting all 19 extensible content types (`username`, `display_name`, `profile_bio`, `profile_interests`, `profile_custom_section`, `profile_layout_html_css`, `post`, `comment`, `private_message`, `group_message`, `blog`, `bulletin`, `forum_topic`, `forum_reply`, `group_description`, `image_upload`, `caption`, `hashtag`, `other_ugc`). Enforces active account capability restrictions, tracks content revisions (incrementing `current_revision_number`, immediately revoking public accessibility on edit, and cancelling stale queued jobs), computes privacy-minimised minor context (zero DOB/evidence exposed), and either runs synchronous assessment or enqueues an asynchronous `app.moderation_jobs` record.
+
+### Quarantined Media Upload & Controlled Access (`/v1/media/*`)
+
+- `POST /v1/media/uploads/initiate` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): checks account enforcement capabilities, hourly per-account upload limits, allowed MIME allowlist (`image/jpeg`, `image/png`, `image/webp` only; rejects SVG/HTML/GIF), and `10 MiB` cap; creates a `quarantined`/`initiated` `media_objects` row with server-generated opaque key and returns a short-lived presigned PUT URL to `bucketQuarantine`.
+- `POST /v1/media/uploads/:mediaId/complete` (`AuthSessionGuard`, `AuthCsrfGuard("authenticated")`): verifies object ownership & upload expiration, downloads bytes from `bucketQuarantine`, validates true magic bytes & `sharp` decompression/dimension limits (`<=4096×4096`, `<=25M` pixels), strips EXIF/GPS/XMP/IPTC metadata, and enqueues `media_sanitize_and_assess` in `pending_automated_assessment` (never approves unassessed uploads).
+- `GET /v1/media/:mediaId/access?variant=display|thumbnail` (`AuthSessionGuard`): enforces `lifecycle_state === "approved"`, `upload_state === "approved"`, `visibility_scope` (`public` / `friends_only` / `private` / `group_member`), and owner account suspension/termination hiding via `canAccessModeratedResource`; returns a short-lived presigned GET URL to an approved sanitized WebP derivative in `bucketApproved` (never exposes `bucketQuarantine`).
+
+### Moderation Administration Department (`/v1/admin/moderation/*`)
+
+Every route enforces `AuthSessionGuard` + `RbacPermissionGuard` (`@RequireStaffSession()`, live staff MFA, granular permission keys, and fresh MFA step-up on sensitive policy/legal-hold writes) + `AuthCsrfGuard("authenticated")` on writes:
+
+- `GET /v1/admin/moderation/overview`: real local PostgreSQL item/job/media/critical-case counts, actual completed-job avg/p95 latency, active policy summary, live S3 reachability, and honest provider configuration status distinguishing `local_synthetic_test_adapter` from `unavailable_unconfigured_fail_closed`.
+- `GET /v1/admin/moderation/items?queue=assessment|human_review|quarantined|critical|all`: paginated moderation queues.
+- `POST /v1/admin/moderation/items/:itemId/assign`: reviewer assignment with audit logging.
+- `POST /v1/admin/moderation/items/:itemId/review`: row-locked human review decisions (`approve`, `reject`, `quarantine`, `remove`, `escalate`, `mark_eligible_for_restoration`, `reassess`) with documented reason, false-positive correction metadata, automatic S3 derivative promotion on media approval, and immediate S3 derivative revocation on rejection/quarantine/removal.
+- `GET /v1/admin/moderation/jobs` & `POST /v1/admin/moderation/jobs/:jobId/retry`: async worker job inspection and dead-letter retry.
+- `GET /v1/admin/moderation/decisions` & `GET /v1/admin/moderation/audit-logs`: append-only moderation decision history and moderation audit logs.
+- `GET|POST /v1/admin/moderation/dictionaries`, `POST /v1/admin/moderation/dictionaries/:dictionaryId/rules`, `POST /v1/admin/moderation/dictionaries/:dictionaryId/activate`, `POST /v1/admin/moderation/dictionaries/:dictionaryId/rollback`, `POST /v1/admin/moderation/filters/dry-run`: versioned filter dictionary authoring, interactive dry-run testing before activation, step-up MFA activation/rollback, and DB-enforced protection against ordinary-profanity punishment rules.
+- `GET|POST /v1/admin/moderation/link-allowlist`: universal external-link allowlist management (step-up MFA + documented reason).
+- `POST /v1/admin/moderation/emergency-publish-restriction`: emergency publish kill-switch holding new UGC in `pending_human_review` (step-up MFA + documented reason).
+- `GET /v1/admin/moderation/media` & `POST /v1/admin/moderation/media/:mediaId/legal-hold`: safe metadata-only media quarantine queue (zero raw URLs or inline thumbnails for quarantined/prohibited media) and legal preservation hold toggle (step-up MFA + documented reason).

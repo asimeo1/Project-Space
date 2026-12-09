@@ -360,6 +360,28 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       opsPool.query(`INSERT INTO app.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
       "ops INSERT platform_settings",
     );
+
+    // Phase 2 append-only boundary: NEITHER api NOR worker runtime roles may UPDATE or DELETE app.moderation_decisions
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.moderation_decisions SET verdict = 'allow'`),
+      "api UPDATE moderation_decisions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.moderation_decisions`),
+      "api DELETE moderation_decisions",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`UPDATE app.moderation_decisions SET verdict = 'allow'`),
+      "worker UPDATE moderation_decisions",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`DELETE FROM app.moderation_decisions`),
+      "worker DELETE moderation_decisions",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.moderation_decisions`),
+      "ops SELECT moderation_decisions",
+    );
   });
 
   it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {

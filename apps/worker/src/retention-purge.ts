@@ -9,8 +9,17 @@ export interface RetentionPurgeOptions {
 export interface RetentionPurgeBatchResult {
   evidencePurged: number;
   abuseSignalsDeleted: number;
+  orphanedMediaPurged: number;
+  expiredMediaPurged: number;
   auditRecorded: boolean;
   batchId: string;
+}
+
+export interface RetentionMediaStorageDeleter {
+  deleteObject(input: {
+    bucket: "quarantine" | "approved";
+    objectKey: string;
+  }): Promise<{ deleted: boolean }>;
 }
 
 /**
@@ -38,7 +47,10 @@ export class RetentionPurgeWorker {
     this.batchSize = Math.min(Math.max(1, Math.trunc(raw)), 500);
   }
 
-  async processBatch(now: Date = new Date()): Promise<RetentionPurgeBatchResult> {
+  async processBatch(
+    now: Date = new Date(),
+    mediaStorage?: RetentionMediaStorageDeleter,
+  ): Promise<RetentionPurgeBatchResult> {
     const batchId = `purge-${randomUUID()}`;
     const nowIso = now.toISOString();
     const client = await this.dbHandle.pool.connect();
@@ -89,12 +101,110 @@ export class RetentionPurgeWorker {
         [nowIso, this.batchSize],
       );
 
+      // 3. Phase 2 Orphaned upload & expired non-legal-hold media reconciliation (DB + S3).
+      //    Never deletes records subject to `legal_hold = true`. Only marks `quarantine_deleted_at`
+      //    after S3 delete confirms (honest deletion reconciliation — Section 19).
+      let orphanedMediaPurged = 0;
+      let expiredMediaPurged = 0;
+
+      if (mediaStorage) {
+        const orphanRows = await client.query<{
+          id: string;
+          quarantine_object_key: string;
+          moderation_item_id: string | null;
+        }>(
+          `SELECT id, quarantine_object_key, moderation_item_id
+           FROM app.media_objects
+           WHERE upload_state = 'initiated'
+             AND legal_hold = false
+             AND upload_expires_at <= $1::timestamptz
+           ORDER BY upload_expires_at ASC
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED`,
+          [nowIso, this.batchSize],
+        );
+
+        for (const row of orphanRows.rows) {
+          const del = await mediaStorage.deleteObject({
+            bucket: "quarantine",
+            objectKey: row.quarantine_object_key,
+          });
+          if (del.deleted) {
+            await client.query(
+              `UPDATE app.media_objects
+               SET upload_state = 'purged',
+                   quarantine_deleted_at = $2::timestamptz,
+                   updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [row.id, nowIso],
+            );
+            if (row.moderation_item_id) {
+              await client.query(
+                `UPDATE app.moderation_items
+                 SET purged_at = $2::timestamptz, updated_at = $2::timestamptz
+                 WHERE id = $1::uuid AND legal_hold = false`,
+                [row.moderation_item_id, nowIso],
+              );
+            }
+            orphanedMediaPurged += 1;
+          }
+        }
+
+        const expiredMediaRows = await client.query<{
+          id: string;
+          quarantine_object_key: string;
+          moderation_item_id: string | null;
+        }>(
+          `SELECT id, quarantine_object_key, moderation_item_id
+           FROM app.media_objects
+           WHERE legal_hold = false
+             AND upload_state IN ('quarantined', 'rejected', 'removed')
+             AND retention_expires_at IS NOT NULL
+             AND retention_expires_at <= $1::timestamptz
+           ORDER BY retention_expires_at ASC
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED`,
+          [nowIso, this.batchSize],
+        );
+
+        for (const row of expiredMediaRows.rows) {
+          const del = await mediaStorage.deleteObject({
+            bucket: "quarantine",
+            objectKey: row.quarantine_object_key,
+          });
+          if (del.deleted) {
+            await client.query(
+              `UPDATE app.media_objects
+               SET upload_state = 'purged',
+                   quarantine_deleted_at = $2::timestamptz,
+                   updated_at = $2::timestamptz
+               WHERE id = $1::uuid`,
+              [row.id, nowIso],
+            );
+            if (row.moderation_item_id) {
+              await client.query(
+                `UPDATE app.moderation_items
+                 SET purged_at = $2::timestamptz, updated_at = $2::timestamptz
+                 WHERE id = $1::uuid AND legal_hold = false`,
+                [row.moderation_item_id, nowIso],
+              );
+            }
+            expiredMediaPurged += 1;
+          }
+        }
+      }
+
       const evidencePurged = purgedEvidenceRes.rows.length;
       const abuseSignalsDeleted = deletedSignalsRes.rows.length;
       let auditRecorded = false;
 
-      // 3. Record append-only audit entry whenever one or more records were purged/deleted.
-      if (evidencePurged > 0 || abuseSignalsDeleted > 0) {
+      // 4. Record append-only audit entry whenever one or more records were purged/deleted.
+      if (
+        evidencePurged > 0 ||
+        abuseSignalsDeleted > 0 ||
+        orphanedMediaPurged > 0 ||
+        expiredMediaPurged > 0
+      ) {
         await client.query(
           `INSERT INTO app.audit_logs (
              category,
@@ -117,6 +227,8 @@ export class RetentionPurgeWorker {
               batchSize: this.batchSize,
               evidencePurgedCount: evidencePurged,
               abuseSignalsDeletedCount: abuseSignalsDeleted,
+              orphanedMediaPurgedCount: orphanedMediaPurged,
+              expiredMediaPurgedCount: expiredMediaPurged,
               executedAt: nowIso,
             }),
           ],
@@ -129,6 +241,8 @@ export class RetentionPurgeWorker {
       return {
         evidencePurged,
         abuseSignalsDeleted,
+        orphanedMediaPurged,
+        expiredMediaPurged,
         auditRecorded,
         batchId,
       };

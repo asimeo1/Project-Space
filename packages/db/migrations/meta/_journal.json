@@ -64,6 +64,13 @@
       "when": 1797300000000,
       "tag": "0008_phase1g_retention_purge_and_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0009_phase2_universal_moderation",
+      "breakpoints": true
     }
   ]
 }
