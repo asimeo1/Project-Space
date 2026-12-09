@@ -18,6 +18,21 @@ describe("redactValue", () => {
   it("redacts credential-like strings", () => {
     expect(redactValue("postgres://user:pass@host/db")).toBe("[REDACTED]");
     expect(redactValue("Bearer super-secret-token")).toBe("[REDACTED]");
+    expect(redactValue("$argon2id$v=19$m=65536,t=3,p=1$c2FsdA$aGFzaA")).toBe("[REDACTED]");
+    expect(redactValue("https://app.project-space.local/verify?token=raw_secret_token_123")).toBe(
+      "[REDACTED]",
+    );
+    expect(redactValue("__Host-ps_session=raw_cookie_value_123")).toBe("[REDACTED]");
+  });
+
+  it("redacts dateOfBirth and dob keys", () => {
+    const out = redactValue({ dateOfBirth: "2006-05-01", dob: "2006-05-01", safe: "ok" }) as Record<
+      string,
+      unknown
+    >;
+    expect(out.dateOfBirth).toBe("[REDACTED]");
+    expect(out.dob).toBe("[REDACTED]");
+    expect(out.safe).toBe("ok");
   });
 
   it("logger does not emit raw secrets", () => {

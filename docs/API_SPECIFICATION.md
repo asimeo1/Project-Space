@@ -14,18 +14,28 @@ Base path: `/v1`. JSON. OpenAPI generated from NestJS decorators; this doc track
 | Pagination | Cursor or page/limit; never unbounded lists |
 | Admin | `/v1/admin/*` + granular permission keys + audit; no public admin register |
 
-## Phase 1 — Identity
+## Phase 1 — Identity (Phase 1C Reviewed Surface; Stages 1C.2–1C.3)
 
-- `POST /v1/auth/register`
-- `POST /v1/auth/login`
-- `POST /v1/auth/logout`
-- `POST /v1/auth/verify-email`
-- `POST /v1/auth/password/forgot`
-- `POST /v1/auth/password/reset`
-- `GET /v1/auth/sessions`
-- `DELETE /v1/auth/sessions/:id`
-- `POST /v1/auth/mfa/setup` / `verify` / recovery redeem (staff mandatory)
+All `/v1/auth/*` endpoints enforce: `16 KiB` JSON body size cap, strict `.strict()` Zod request validation, `Cache-Control: no-store`, `Pragma: no-cache`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, Problem+JSON errors `{ code, message, requestId, retryAfterSeconds?, details? }`, Redis rate limiting (fail-closed `503` on outage), and same-origin + HMAC CSRF verification on cookie-authenticated writes.
+
+- `POST /v1/auth/register` (gated fail-closed by `PUBLIC_REGISTRATION_ENABLED=false`)
+- `POST /v1/auth/login` (10-step pipeline; username or email identifier; generic `INVALID_CREDENTIALS`)
+- `POST /v1/auth/logout` (revoke current session, clear cookie)
+- `POST /v1/auth/logout-all` (revoke all user sessions, clear cookie)
+- `GET /v1/auth/session` (current auth status, safe account summary, eligibility flags, session-bound CSRF token)
+- `GET /v1/auth/sessions` (active session inventory — device summary, timestamps, approx country)
+- `DELETE /v1/auth/sessions/:sessionId` (revoke specific owned session)
+- `POST /v1/auth/email/verify` (POST-only confirmation defeating link scanners)
+- `POST /v1/auth/email/resend` (rate-limited generic resend)
+- `POST /v1/auth/password/forgot` (rate-limited generic recovery request)
+- `POST /v1/auth/password/reset` (POST-only atomic consume, password replace, all-session revoke, no auto-login)
+- `POST /v1/auth/password/change` (step-up recent auth + current password, rotate current & revoke other sessions)
+- `POST /v1/auth/email/change` (step-up + current password, create pending non-primary email, notify both addresses)
+- `POST /v1/auth/email/change/confirm` (POST-only atomic consume, swap primary verified email)
+- `POST /v1/auth/mfa/setup` / `verify` / recovery redeem (Phase 1D — staff mandatory)
 - Owner bootstrap: **CLI only** — not an HTTP public endpoint
+
+*(Stage 1C.1 establishes contracts, primitives, rate limiting, and provider boundaries only; functional HTTP routes land in Stages 1C.2 and 1C.3 after review.)*
 
 ## Phase 2 — Safety
 

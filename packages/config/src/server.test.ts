@@ -139,4 +139,56 @@ describe("loadServerConfig", () => {
       }),
     ).toThrow();
   });
+
+  it("rejects local/test anti-bot, email, and age-assurance adapters in staging and production", () => {
+    const validProdEnv = {
+      ...localEnv,
+      APP_ENV: "production",
+      SESSION_SECRET: "a".repeat(48),
+      COOKIE_SECURE: "true",
+      PUBLIC_ORIGIN: "https://www.example.com",
+      SANDBOX_ORIGIN: "https://sandbox.example.net",
+      CORS_ORIGINS: "https://www.example.com",
+      DATABASE_URL:
+        "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+      REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+      S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
+      S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
+    };
+
+    expect(() => loadServerConfig({ ...validProdEnv, ANTIBOT_PROVIDER: "local_test" })).toThrow(
+      /ANTIBOT_PROVIDER=local_test/i,
+    );
+
+    expect(() =>
+      loadServerConfig({ ...validProdEnv, AGE_ASSURANCE_PROVIDER: "local_test_stub" }),
+    ).toThrow(/AGE_ASSURANCE_PROVIDER=local_test_stub/i);
+
+    expect(() => loadServerConfig({ ...validProdEnv, EMAIL_PROVIDER: "local_mailpit" })).toThrow(
+      /EMAIL_PROVIDER=local_mailpit/i,
+    );
+
+    expect(() => loadServerConfig({ ...validProdEnv, COOKIE_SAMESITE: "none" })).toThrow(
+      /SameSite=None/i,
+    );
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        ANTIBOT_PROVIDER: "local_test",
+      }),
+    ).toThrow(/Unsafe staging configuration/i);
+  });
+
+  it("enforces Argon2id memory/time floor and session TTL ordering", () => {
+    expect(() => loadServerConfig({ ...localEnv, ARGON2_MEMORY_KIB: "4096" })).toThrow();
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        SESSION_IDLE_TTL_SECONDS: "86400",
+        SESSION_ABSOLUTE_TTL_SECONDS: "3600",
+      }),
+    ).toThrow();
+  });
 });

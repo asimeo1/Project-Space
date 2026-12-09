@@ -143,3 +143,11 @@ Document key IDs for: MFA secrets, message bodies, evidence blobs. Rotate-capabl
 ## Deletion behaviour
 
 User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ lawful erasure. Audit/security retention separate. Uncontrolled cascading deletes of security/audit rows are avoided.
+
+## Phase 1C Schema Reuse & Planned Forward Migration (`0004`)
+
+- **Stage 1C.1:** **Zero** database migrations; reuses the approved 26-table `app` schema (`0000`–`0003`) and `retro_api_runtime` / `retro_worker_runtime` / `retro_ops_readonly` role boundaries unmodified.
+- **Planned Stage 1C.2 local-only forward migration (`0004_phase1c_auth_enhancements.sql`, never applied to hosted Supabase without explicit owner approval):**
+  - `app.sessions`: add `session_scope` (`'standard' | 'restricted_appeals'`, default `'standard'`), `last_reauthenticated_at`, `country_approx` (`^[A-Z]{2}$` CHECK), and `device_summary` (`<= 128` chars).
+  - `app.account_tokens`: extend `account_tokens_purpose_chk` and `account_tokens_email_binding_chk` to support `'email_change_verification'` strictly isolated from `'email_verification'` and `'password_recovery'`.
+  - Expired-session cleanup boundary: keep `retro_worker_runtime` completely blind to `sessions.token_hash` via either a `retro_migrator`-owned scoped `SECURITY DEFINER` purge function or narrow expired-row cleanup path.
