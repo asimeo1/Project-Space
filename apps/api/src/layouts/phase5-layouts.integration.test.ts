@@ -259,12 +259,30 @@ describe("Phase 5 Asset Library, Community Layouts & Revocation API integration"
     expect(detail.body.slug).toBe(firstBg.slug);
     expect(detail.body.versions.length).toBeGreaterThanOrEqual(1);
 
+    const [firstBgRow] = await adminDb.pool
+      .query<{ storage_key: string | null; thumbnail_storage_key: string | null }>(
+        `SELECT storage_key, thumbnail_storage_key FROM app.profile_layout_assets WHERE slug = $1`,
+        [firstBg.slug],
+      )
+      .then((r) => r.rows);
+    const firstBgThumbKey = firstBgRow?.thumbnail_storage_key ?? firstBgRow?.storage_key;
+    expect(firstBgThumbKey).toBeTruthy();
+    const probeWebp = Buffer.from(
+      "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+      "base64",
+    );
+    await fetch(`${S3_ENDPOINT}/approved/${firstBgThumbKey}`, {
+      method: "PUT",
+      headers: { "Content-Type": "image/webp" },
+      body: probeWebp,
+    });
+
     const fileRes = await request(app.getHttpServer())
       .get(`/v1/studio/assets/${encodeURIComponent(firstBg.slug)}/file?variant=thumb`)
       .expect(200);
     expect(fileRes.headers["x-content-type-options"]).toBe("nosniff");
     expect(fileRes.headers["content-type"]).toContain("image/");
-    expect(fileRes.body.length).toBeGreaterThan(10);
+    expect(fileRes.body.length).toBe(probeWebp.length);
   });
 
   it("discovers 12 Official Launch Layouts, mints sandbox preview, serves View Source, and executes One-Click Apply with backup + deduplicated counts", async () => {
