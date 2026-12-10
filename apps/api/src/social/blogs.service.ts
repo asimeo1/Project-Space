@@ -30,6 +30,7 @@ import {
 } from "@retro-social/db/client";
 import { extractHashtags, sanitizeBlogHtml } from "@retro-social/moderation";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
 import { RbacService } from "../rbac/rbac.service.js";
@@ -1538,6 +1539,18 @@ export class BlogsService {
           SET kudos_count = kudos_count + 1, updated_at = ${now.toISOString()}::timestamptz
           WHERE id = ${blog.id}::uuid
         `);
+        if (blog.author.id !== session.userId) {
+          await enqueueProgressionEventSafe(tx, {
+            userId: blog.author.id,
+            actorUserId: session.userId,
+            eventType: "received_kudos",
+            sourceEntityType: "blog_kudos",
+            sourceEntityId: inserted[0]!.id,
+            idempotencyKey: `kudos:${blog.id}:${session.userId}`,
+            metadata: { blogId: blog.id },
+            occurredAt: now,
+          });
+        }
 
         // Real-time velocity anomaly check (>20 kudos by same user in 5 minutes -> record fraud signal)
         const velocityRes = await tx.execute(sql`

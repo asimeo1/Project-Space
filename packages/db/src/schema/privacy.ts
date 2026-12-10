@@ -62,6 +62,12 @@ export const privacySettings = appSchema.table(
       .default("friends_only"),
     typingIndicatorsEnabled: boolean("typing_indicators_enabled").notNull().default(true),
     readReceiptsEnabled: boolean("read_receipts_enabled").notNull().default(false),
+    progressionVisibility: text("progression_visibility")
+      .$type<ProfileVisibilityLevel>()
+      .notNull()
+      .default("friends_only"),
+    leaderboardOptIn: boolean("leaderboard_opt_in").notNull().default(false),
+    showAchievementsOnProfile: boolean("show_achievements_on_profile").notNull().default(true),
     flags: jsonb("flags").notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

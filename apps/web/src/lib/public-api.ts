@@ -172,6 +172,35 @@ export interface PublicProfileResponse {
     hasPendingAvatar: boolean;
     hasPendingBanner: boolean;
   } | null;
+  progression?: {
+    visible: boolean;
+    totalXp: number;
+    currentLevel: number;
+    levelFloorXp: number;
+    nextLevelXp: number;
+    remainingXp: number;
+    progressPercent: number;
+    achievementsEarnedCount: number;
+    rank: {
+      rankKey: string;
+      name: string;
+      unlockSummary: string;
+      colorHex: string;
+      artworkUrl: string | null;
+      featuredBadgeSlots: number;
+    } | null;
+    featuredAchievements: Array<{
+      id: string;
+      slug: string;
+      name: string;
+      description: string;
+      rarityTier: string;
+      category: string;
+      position: number;
+      artworkUrl: string | null;
+      earnedAt: string;
+    }>;
+  } | null;
   futureSlots: Record<string, { available: boolean; plannedPhase: string; label: string }>;
 }
 
@@ -194,6 +223,9 @@ export interface PrivacySettingsDto {
   communityInvitePolicy?: "everyone" | "friends_only" | "none";
   readReceiptsEnabled?: boolean;
   typingIndicatorsEnabled?: boolean;
+  progressionVisibility?: "public" | "members_only" | "friends_only" | "private";
+  leaderboardOptIn?: boolean;
+  showAchievementsOnProfile?: boolean;
   agePolicyBounds: {
     isMinorOrUnverified: boolean;
     allowPublicShowcase: boolean;

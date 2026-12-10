@@ -27,6 +27,8 @@ export type PublicNavKey =
   | "profile"
   | "friends"
   | "notifications"
+  | "progression"
+  | "achievements"
   | "tags"
   | "login"
   | "register"
@@ -150,6 +152,8 @@ export function PublicShell({
               </span>
               <div className="retro-topbar-links">
                 <Link href="/feed">Feed</Link>
+                <Link href="/progression">Progression</Link>
+                <Link href="/achievements">Achievements</Link>
                 <Link href="/notifications">Notifications</Link>
                 <Link href={`/u/${encodeURIComponent(session.account.username)}`}>My Profile</Link>
                 <Link href="/profile/edit">Edit Profile</Link>

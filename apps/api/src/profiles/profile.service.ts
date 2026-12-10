@@ -75,11 +75,46 @@ export interface UpdatePrivacyInput {
   communityInvitePolicy?: "everyone" | "friends_only" | "none";
   typingIndicatorsEnabled?: boolean;
   readReceiptsEnabled?: boolean;
+  progressionVisibility?: "public" | "members_only" | "friends_only" | "private";
+  leaderboardOptIn?: boolean;
+  showAchievementsOnProfile?: boolean;
 }
 
 const ONLINE_THRESHOLD_MS = 10 * 60 * 1000; // 10 minutes
 
 export class ProfileService {
+  private progressionProfileProvider:
+    | ((
+        viewerUserId: string | null,
+        targetUserId: string,
+        isFriendWithViewer: boolean,
+      ) => Promise<unknown | null>)
+    | null = null;
+
+  setProgressionProfileProvider(
+    provider: (
+      viewerUserId: string | null,
+      targetUserId: string,
+      isFriendWithViewer: boolean,
+    ) => Promise<unknown | null>,
+  ): void {
+    this.progressionProfileProvider = provider;
+  }
+
+  private progressionEventHook:
+    | ((evt: {
+        userId: string;
+        eventType: string;
+        sourceEntityType: string;
+        sourceEntityId: string;
+        idempotencyKey: string;
+      }) => Promise<void> | void)
+    | null = null;
+
+  setProgressionEventHook(fn: NonNullable<ProfileService["progressionEventHook"]>): void {
+    this.progressionEventHook = fn;
+  }
+
   private contactEligibilityEvaluator:
     | ((
         viewerUserId: string | null,
@@ -433,6 +468,13 @@ export class ProfileService {
               restrictionReasonCode: null,
             }),
       },
+      progression: this.progressionProfileProvider
+        ? await this.progressionProfileProvider(
+            viewerUserId,
+            userRow.id,
+            friendRequestStatus === "friends",
+          )
+        : null,
       ownerModerationStatus,
       futureSlots: {
         profileCustomization: {
@@ -961,6 +1003,18 @@ export class ProfileService {
       input.typingIndicatorsEnabled ?? existingPriv?.typingIndicatorsEnabled ?? true;
     const readReceiptsEnabled =
       input.readReceiptsEnabled ?? existingPriv?.readReceiptsEnabled ?? false;
+    const progressionVisibility =
+      input.progressionVisibility ?? existingPriv?.progressionVisibility ?? "public";
+    const requestedLeaderboardOptIn =
+      input.leaderboardOptIn ?? existingPriv?.leaderboardOptIn ?? false;
+    const clampedLeaderboardOptIn =
+      requestedLeaderboardOptIn &&
+      canOptInPublicAdultFeatures &&
+      !current.isMinorOrUnverified &&
+      clampedVisibility === "public" &&
+      progressionVisibility === "public";
+    const showAchievementsOnProfile =
+      input.showAchievementsOnProfile ?? existingPriv?.showAchievementsOnProfile ?? true;
 
     await withTransaction(this.dbHandle.db, async (tx) => {
       await tx
@@ -986,6 +1040,9 @@ export class ProfileService {
           communityInvitePolicy: clampedCommunityInvite,
           typingIndicatorsEnabled: typingEnabled,
           readReceiptsEnabled,
+          progressionVisibility,
+          leaderboardOptIn: clampedLeaderboardOptIn,
+          showAchievementsOnProfile,
           updatedAt: now,
         })
         .onConflictDoUpdate({
@@ -1009,6 +1066,9 @@ export class ProfileService {
             communityInvitePolicy: clampedCommunityInvite,
             typingIndicatorsEnabled: typingEnabled,
             readReceiptsEnabled,
+            progressionVisibility,
+            leaderboardOptIn: clampedLeaderboardOptIn,
+            showAchievementsOnProfile,
             updatedAt: now,
           },
         });

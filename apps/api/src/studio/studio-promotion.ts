@@ -1,5 +1,6 @@
 import { profileLayoutRevisions, profileLayouts } from "@retro-social/db";
 import { eq, sql } from "@retro-social/db/client";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ModerationLifecycleState } from "@retro-social/moderation";
 import { CURRENT_SECURITY_POLICY_VERSION } from "@retro-social/shared";
 
@@ -190,6 +191,15 @@ export async function applyStudioLayoutModerationOutcomeInTx(
           AND source_kind = 'published'
           AND revoked_at IS NULL
       `);
+
+      await enqueueProgressionEventSafe(tx, {
+        userId: rev.user_id,
+        eventType: "studio_first_publish",
+        sourceEntityType: "profile_layout",
+        sourceEntityId: rev.user_id,
+        idempotencyKey: `studio_first_publish:${rev.user_id}`,
+        occurredAt: params.now,
+      });
 
       return { promoted: true, deactivated: false };
     }

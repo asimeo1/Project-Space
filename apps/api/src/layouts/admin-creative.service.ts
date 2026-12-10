@@ -33,6 +33,7 @@ import {
   type ProfileLayoutDocumentV1,
 } from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { restoreModerationReversedXpInTx } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import type { LiveAuthorizationSnapshot } from "../rbac/rbac.service.js";
 import { StudioAssetsService } from "../studio/studio-assets.service.js";
@@ -786,6 +787,15 @@ export class AdminCreativeService {
             updatedAt: now,
           })
           .where(eq(communityLayouts.id, layoutId));
+
+        if (input.decision === "restore") {
+          await restoreModerationReversedXpInTx(tx, {
+            sourceEntityType: "community_layout",
+            sourceEntityId: layoutId,
+            reasonText: "XP restored following moderation restoration of community layout",
+            now,
+          });
+        }
 
         // P5-CLS-06: Synchronize linked moderation_item + record human moderation_decision atomically
         if (rev.moderationItemId) {

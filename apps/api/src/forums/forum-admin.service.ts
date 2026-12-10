@@ -23,6 +23,7 @@ import {
   type DbHandle,
 } from "@retro-social/db/client";
 import { RbacService, type RbacRequestContext } from "../rbac/rbac.service.js";
+import { restoreModerationReversedXpInTx } from "../progression/progression-hooks.js";
 
 export interface ForumAdminActor {
   userId: string;
@@ -442,6 +443,12 @@ export class ForumAdminService {
           .set({ status: "published", updatedAt: now })
           .where(eq(forumTopics.id, topicId));
         await this.removalService.recalculateForumStatsInTx(tx, topic.forumId, now);
+        await restoreModerationReversedXpInTx(tx, {
+          sourceEntityType: "forum_topic",
+          sourceEntityId: topicId,
+          reasonText: "XP restored following moderation restoration of forum topic",
+          now,
+        });
       }
 
       await tx.insert(forumModerationActions).values({
@@ -768,6 +775,12 @@ export class ForumAdminService {
           .update(forumReplies)
           .set({ status: "published", updatedAt: now })
           .where(eq(forumReplies.id, replyId));
+        await restoreModerationReversedXpInTx(tx, {
+          sourceEntityType: "forum_reply",
+          sourceEntityId: replyId,
+          reasonText: "XP restored following moderation restoration of forum reply",
+          now,
+        });
       }
 
       await tx.insert(forumModerationActions).values({

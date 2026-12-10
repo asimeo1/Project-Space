@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ContactPanel } from "../../../components/ContactPanel";
 import { ProfileAvatar } from "../../../components/ProfileAvatar";
 import { PublicShell } from "../../../components/PublicShell";
+import { progressionArtworkSrc } from "../../../lib/phase9-api";
 import { RetroIcon } from "../../../components/RetroIcon";
 import { authApiRequest, type AuthSessionResponse } from "../../../lib/auth-api";
 import {
@@ -305,10 +306,116 @@ export default function StandardProfilePage() {
                 </div>
               </section>
 
+              {/* Host-Controlled Progression & Featured Achievements Panel (strictly outside custom layout sandbox iframe) */}
+              {profile.progression && profile.progression.visible && (
+                <section
+                  className="retro-panel"
+                  aria-label="Member Progression and Achievements"
+                  data-testid="host-profile-progression-panel"
+                >
+                  <div className="retro-panel-header">
+                    Level {profile.progression.currentLevel} &middot;{" "}
+                    {profile.progression.rank?.name ?? "Member"}
+                  </div>
+                  <div className="retro-panel-body" style={{ fontSize: "11.5px" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "10px",
+                        alignItems: "center",
+                        marginBottom: "8px",
+                      }}
+                    >
+                      {profile.progression.rank?.artworkUrl && (
+                        <img
+                          src={progressionArtworkSrc(profile.progression.rank.artworkUrl) ?? ""}
+                          alt={`${profile.progression.rank.name} rank emblem`}
+                          width={44}
+                          height={44}
+                          style={{
+                            imageRendering: "pixelated",
+                            border: "1px solid #8a9bb5",
+                            background: "#ffffff",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontWeight: 700,
+                            color: profile.progression.rank?.colorHex ?? "#1e3a6e",
+                          }}
+                        >
+                          {profile.progression.rank?.name ?? "Newcomer"}
+                        </div>
+                        <div>
+                          {profile.progression.totalXp.toLocaleString()} XP &middot;{" "}
+                          {profile.progression.achievementsEarnedCount} achievements
+                        </div>
+                        <div
+                          style={{
+                            marginTop: "4px",
+                            height: "8px",
+                            border: "1px solid #5c76a0",
+                            background: "#ffffff",
+                          }}
+                        >
+                          <div
+                            style={{
+                              height: "100%",
+                              width: `${Math.min(100, profile.progression.progressPercent)}%`,
+                              background: profile.progression.rank?.colorHex ?? "#2f5aa0",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {profile.progression.featuredAchievements.length > 0 && (
+                      <div style={{ borderTop: "1px solid #dce4f0", paddingTop: "8px" }}>
+                        <div style={{ fontWeight: 700, marginBottom: "6px" }}>Featured Medals</div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                          {profile.progression.featuredAchievements.map((badge) => (
+                            <Link
+                              key={badge.id}
+                              href={`/achievements/${encodeURIComponent(badge.slug)}`}
+                              title={`${badge.name} (${badge.rarityTier})`}
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "5px",
+                                border: "1px solid #b5c4db",
+                                background: "#f7faff",
+                                padding: "3px 6px",
+                                textDecoration: "none",
+                                color: "#1c2d4a",
+                                fontSize: "11px",
+                              }}
+                            >
+                              {badge.artworkUrl && (
+                                <img
+                                  src={progressionArtworkSrc(badge.artworkUrl) ?? ""}
+                                  alt=""
+                                  width={20}
+                                  height={20}
+                                  style={{ imageRendering: "pixelated" }}
+                                />
+                              )}
+                              <span>{badge.name}</span>
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
               {/* Honest Phase 5 & Phase 10 Sidebar Slots */}
               <section className="retro-panel" aria-label="Upcoming Profile Features">
                 <div className="retro-panel-header">
-                  <RetroIcon name="music" size={14} /> Profile Audio &amp; Badges
+                  <RetroIcon name="music" size={14} /> Profile Audio &amp; Supporter Slots
                 </div>
                 <div className="retro-panel-body" style={{ fontSize: "11.5px" }}>
                   <p style={{ margin: "0 0 6px" }}>

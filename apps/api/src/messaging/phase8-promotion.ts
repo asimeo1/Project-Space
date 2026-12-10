@@ -15,6 +15,7 @@ import {
 } from "@retro-social/db";
 import { and, desc, eq, inArray, sql } from "@retro-social/db/client";
 import type { ModerationLifecycleState } from "@retro-social/moderation";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type TxDb = any;
@@ -276,6 +277,22 @@ export async function applyPhase8ModerationOutcomeInTx(
             inArray(communities.status, ["pending_moderation", "active"]),
           ),
         );
+
+      const [commOwner] = await tx
+        .select({ ownerUserId: communities.ownerUserId })
+        .from(communities)
+        .where(eq(communities.id, commRev.communityId))
+        .limit(1);
+      if (commOwner?.ownerUserId) {
+        await enqueueProgressionEventSafe(tx, {
+          userId: commOwner.ownerUserId,
+          eventType: "community_created",
+          sourceEntityType: "community",
+          sourceEntityId: commRev.communityId,
+          idempotencyKey: `community_created:${commRev.communityId}`,
+          occurredAt: now,
+        });
+      }
     } else if (
       targetState === "rejected" ||
       targetState === "quarantined" ||
@@ -317,6 +334,16 @@ export async function applyPhase8ModerationOutcomeInTx(
           updatedAt: now,
         })
         .where(eq(communityAnnouncements.id, ann.id));
+
+      await enqueueProgressionEventSafe(tx, {
+        userId: ann.authorUserId,
+        eventType: "community_announcement_created",
+        sourceEntityType: "community_announcement",
+        sourceEntityId: ann.id,
+        idempotencyKey: `community_announcement_created:${ann.id}`,
+        metadata: { charLength: ann.bodyText.length },
+        occurredAt: now,
+      });
     } else if (
       targetState === "rejected" ||
       targetState === "quarantined" ||

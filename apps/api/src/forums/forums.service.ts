@@ -1,3 +1,4 @@
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import {
   BadRequestException,
   ConflictException,
@@ -1348,7 +1349,35 @@ export class ForumsService {
             .update(forumPolls)
             .set({ status: "active", updatedAt: pubNow })
             .where(eq(forumPolls.id, created.pollId));
+          await enqueueProgressionEventSafe(tx, {
+            userId: created.topic.authorUserId,
+            eventType: "forum.topic_approved",
+            sourceEntityType: "forum_poll",
+            sourceEntityId: created.pollId,
+            idempotencyKey: `forum_poll:${created.pollId}`,
+            occurredAt: pubNow,
+          });
         }
+        const [boardScope] = await tx
+          .select({ scopeType: forums.scopeType })
+          .from(forums)
+          .where(eq(forums.id, created.topic.forumId))
+          .limit(1);
+        await enqueueProgressionEventSafe(tx, {
+          userId: created.topic.authorUserId,
+          eventType:
+            boardScope?.scopeType === "community"
+              ? "community.discussion_topic_approved"
+              : "forum.topic_approved",
+          sourceEntityType: "forum_topic",
+          sourceEntityId: created.topic.id,
+          idempotencyKey: `forum_topic:${created.topic.id}`,
+          metadata: {
+            charLength: rendered.plainText.length,
+            scopeType: boardScope?.scopeType ?? "global",
+          },
+          occurredAt: pubNow,
+        });
         await this.removalService.recalculateForumStatsInTx(tx, board.id, pubNow);
       } else if (modRes.lifecycleState === "rejected" || modRes.lifecycleState === "quarantined") {
         finalStatus = modRes.lifecycleState;
@@ -2223,6 +2252,21 @@ export class ForumsService {
             })
             .onConflictDoNothing();
         }
+        await enqueueProgressionEventSafe(tx, {
+          userId: created.reply.authorUserId,
+          eventType:
+            created.board.scopeType === "community"
+              ? "community.discussion_reply_approved"
+              : "forum.reply_meaningful",
+          sourceEntityType: "forum_reply",
+          sourceEntityId: created.reply.id,
+          idempotencyKey: `forum_reply:${created.reply.id}`,
+          metadata: {
+            charLength: rendered.plainText.length,
+            scopeType: created.board.scopeType,
+          },
+          occurredAt: pubNow,
+        });
 
         await tx
           .update(forumTopics)

@@ -296,3 +296,27 @@ All authenticated writes enforce `AuthSessionGuard`, `AuthCsrfGuard("authenticat
 - `GET /v1/admin/content/overview`, `POST /v1/admin/content/posts/:id/moderate`, `POST /v1/admin/content/comments/:id/moderate`, `PATCH /v1/admin/content/hashtags/:id`
 - `GET /v1/admin/bulletins`, `POST /v1/admin/bulletins/:id/moderate`
 - 13-View Blogs Admin: `GET /v1/admin/blogs/overview`, `GET /v1/admin/blogs/list`, `POST /v1/admin/blogs/:id/review`, `GET /v1/admin/blogs/quality-assessments`, `GET|POST /v1/admin/blogs/quality-configs` (Step-Up MFA), `GET|POST /v1/admin/blogs/ranking-configs` (Step-Up MFA), `GET /v1/admin/blogs/fraud-signals`, `POST /v1/admin/blogs/fraud-signals/:id/resolve` (Step-Up MFA), `GET|POST|DELETE /v1/admin/blogs/featured`, `GET|PATCH /v1/admin/blogs/categories`, `GET /v1/admin/blogs/analytics`.
+
+## Phase 9 — Trust, XP, Levels, Ranks, Achievements & Leaderboards (Local/CI Only)
+
+Zero client-controlled XP award endpoints exist. All authenticated writes enforce `AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, and server-authoritative validation.
+
+### Member Progression, Achievements & Leaderboards (`/v1/progression/*`, `/v1/achievements/*`, `/v1/leaderboards/*`)
+- `GET /v1/progression/me`, `GET /v1/progression/me/ledger`, `GET /v1/progression/me/eligibility`
+- `PATCH /v1/progression/me/privacy` (adult age band required for `leaderboardOptIn: true`, returns `403` for minors/unverified)
+- `PUT /v1/progression/me/featured-achievements` (enforces ownership -> `403` on unearned IDs, and rank slot cap `<= 8`)
+- `GET /v1/progression/artwork/:slug` (streams deterministic 64×64 lossless CC0-1.0 PNG with `X-Content-Type-Options: nosniff`)
+- `GET /v1/achievements?tab=all|mine|recent|in_progress|locked|hidden&category=&rarity=&q=`, `GET /v1/achievements/:slug` (masks unearned hidden medals; returns `observedCompletionRatePercent: null` when `<100` active users)
+- `GET /v1/leaderboards`, `GET /v1/leaderboards/:boardKey?q=&page=&limit=&snapshotId=` (7 live boards with live bidirectional block, minor, suspension, and privacy re-filtering)
+
+### 16-View Progression Administration (`/v1/admin/progression/*`)
+- Strictly gated by deny-by-default `progression.*` RBAC permissions, live staff MFA, CSRF, and fresh Step-Up MFA on mutations; forbids self-award and self-grant (`403`); caps manual XP adjustments at `[-5000, +5000]`; records dual `audit_logs` + append-only `progression_admin_actions`:
+- `GET /v1/admin/progression/overview`, `GET /v1/admin/progression/users`, `GET /v1/admin/progression/ledger`, `GET /v1/admin/progression/holds`
+- `GET /v1/admin/progression/rules`, `POST /v1/admin/progression/rules/versions`
+- `GET /v1/admin/progression/levels`, `POST /v1/admin/progression/levels/versions` (non-regressive grandfathering)
+- `GET /v1/admin/progression/ranks`, `POST /v1/admin/progression/ranks/:rankId`
+- `GET /v1/admin/progression/unlocks`, `POST /v1/admin/progression/unlocks/:unlockKey`
+- `GET /v1/admin/progression/achievements`, `POST /v1/admin/progression/achievements/grant`, `POST /v1/admin/progression/achievements/revoke`, `POST /v1/admin/progression/achievements/:achievementId`, `GET /v1/admin/progression/artwork`
+- `GET /v1/admin/progression/leaderboards`, `POST /v1/admin/progression/leaderboards/:boardKey/refresh`, `POST /v1/admin/progression/leaderboards/exclude`
+- `GET /v1/admin/progression/fraud`, `POST /v1/admin/progression/fraud/:signalId/resolve`
+- `POST /v1/admin/progression/adjustments`, `GET /v1/admin/progression/reconciliation`, `POST /v1/admin/progression/reconciliation/run`, `GET /v1/admin/progression/audit`.

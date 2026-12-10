@@ -37,6 +37,7 @@ import {
   type ProfileLayoutDocumentV1,
 } from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
 import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
@@ -747,6 +748,18 @@ export class CommunityLayoutsService {
               updated_at = ${now.toISOString()}::timestamptz
           WHERE id = ${layout.id}::uuid
         `);
+        if (layout.creator_user_id) {
+          await enqueueProgressionEventSafe(tx, {
+            userId: layout.creator_user_id,
+            actorUserId: actorSession.userId,
+            eventType: "layout.qualified_adoption",
+            sourceEntityType: "community_layout_application",
+            sourceEntityId: insertedApp[0]!.id,
+            idempotencyKey: `layout_adopted:${layout.id}:${actorSession.userId}`,
+            metadata: { layoutId: layout.id },
+            occurredAt: now,
+          });
+        }
       }
 
       await recordAuditLog(tx, {

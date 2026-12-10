@@ -118,6 +118,20 @@ import { BlogsController } from "../social/blogs.controller.js";
 import { BlogsService } from "../social/blogs.service.js";
 import { BulletinsNotificationsController } from "../social/bulletins-notifications.controller.js";
 import { BulletinsNotificationsService } from "../social/bulletins-notifications.service.js";
+import { AchievementsService } from "../progression/achievements.service.js";
+import { LeaderboardsService } from "../progression/leaderboards.service.js";
+import { ProgressionAdminController } from "../progression/progression-admin.controller.js";
+import { ProgressionAdminService } from "../progression/progression-admin.service.js";
+import { ProgressionController } from "../progression/progression.controller.js";
+import { ProgressionLedgerService } from "../progression/progression-ledger.service.js";
+import {
+  ACHIEVEMENTS_SERVICE,
+  LEADERBOARDS_SERVICE,
+  PROGRESSION_ADMIN_SERVICE,
+  PROGRESSION_LEDGER_SERVICE,
+  TRUST_ELIGIBILITY_SERVICE,
+} from "../progression/progression.tokens.js";
+import { TrustEligibilityService } from "../progression/trust-eligibility.service.js";
 import { ContentVisibilityPolicyService } from "../social/content-visibility.service.js";
 import { RemovalPropagationService } from "../social/removal-propagation.service.js";
 import { SocialAdminController } from "../social/social-admin.controller.js";
@@ -521,6 +535,33 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       securityRevocationService,
     );
 
+    const progressionLedgerService = new ProgressionLedgerService(dbHandle);
+    const trustEligibilityService = new TrustEligibilityService(
+      dbHandle,
+      config,
+      enforcementService,
+      progressionLedgerService,
+    );
+    const achievementsService = new AchievementsService(dbHandle, progressionLedgerService);
+    const leaderboardsService = new LeaderboardsService(dbHandle, progressionLedgerService);
+    const progressionAdminService = new ProgressionAdminService(
+      dbHandle,
+      rbacService,
+      progressionLedgerService,
+      achievementsService,
+      leaderboardsService,
+    );
+
+    communitiesService.setTrustEligibilityEvaluator((uid, now) =>
+      trustEligibilityService.evaluateFeature(uid, "community.create", now),
+    );
+    profileService.setProgressionProfileProvider((viewerId, targetId, isFriend) =>
+      achievementsService.getPublicProfileProgression(viewerId, targetId, isFriend),
+    );
+    studioAssetsService.setAchievementEntitlementChecker((uid, assetSlug) =>
+      achievementsService.isUserEntitledToAchievementAsset(uid, assetSlug),
+    );
+
     return {
       module: AuthModule,
       controllers: [
@@ -551,6 +592,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         CommunitiesController,
         MessagingAdminController,
         CommunitiesAdminController,
+        ProgressionController,
+        ProgressionAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -620,6 +663,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: COMMUNITIES_SERVICE, useFactory: () => communitiesService },
         { provide: MESSAGING_ADMIN_SERVICE, useFactory: () => messagingAdminService },
         { provide: COMMUNITIES_ADMIN_SERVICE, useFactory: () => communitiesAdminService },
+        { provide: PROGRESSION_LEDGER_SERVICE, useFactory: () => progressionLedgerService },
+        { provide: TRUST_ELIGIBILITY_SERVICE, useFactory: () => trustEligibilityService },
+        { provide: ACHIEVEMENTS_SERVICE, useFactory: () => achievementsService },
+        { provide: LEADERBOARDS_SERVICE, useFactory: () => leaderboardsService },
+        { provide: PROGRESSION_ADMIN_SERVICE, useFactory: () => progressionAdminService },
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -683,6 +731,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         COMMUNITIES_SERVICE,
         MESSAGING_ADMIN_SERVICE,
         COMMUNITIES_ADMIN_SERVICE,
+        PROGRESSION_LEDGER_SERVICE,
+        TRUST_ELIGIBILITY_SERVICE,
+        ACHIEVEMENTS_SERVICE,
+        LEADERBOARDS_SERVICE,
+        PROGRESSION_ADMIN_SERVICE,
       ],
     };
   }

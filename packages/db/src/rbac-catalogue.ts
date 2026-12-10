@@ -404,6 +404,51 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     key: "communities.official.create",
     description: "Create official platform-curated communities",
   },
+  {
+    key: "progression.overview.read",
+    description:
+      "Read Phase 9 progression overview, analytics, and community eligibility inspector",
+  },
+  {
+    key: "progression.ledger.read",
+    description: "Inspect canonical append-only XP ledger entries and progression history",
+  },
+  {
+    key: "progression.config.manage",
+    description: "Publish versioned XP rules, level curves, ranks, and feature unlock policies",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.achievements.manage",
+    description: "Create, edit, disable, retire, or schedule achievements and badge artwork",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.achievements.grant",
+    description: "Grant special achievements or revoke fraudulently earned achievements (audited)",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.leaderboards.manage",
+    description: "Rebuild leaderboard snapshots and manage account exclusions",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.fraud.review",
+    description:
+      "Inspect confidential progression fraud signals and resolve held suspicious awards",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.adjustments.create",
+    description: "Create audited compensating XP ledger reversals and administrative adjustments",
+    requiresStepUp: true,
+  },
+  {
+    key: "progression.audit.read",
+    description:
+      "Inspect immutable progression configuration history and administrative audit logs",
+  },
   { key: "audit.read", description: "Inspect privileged administrative audit logs" },
 ] as const;
 
@@ -504,6 +549,10 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.analytics.read",
       "communities.audit.read",
       "communities.official.create",
+      "progression.overview.read",
+      "progression.ledger.read",
+      "progression.leaderboards.manage",
+      "progression.audit.read",
       "audit.read",
     ],
   },
@@ -563,6 +612,13 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.abuse.read",
       "communities.analytics.read",
       "communities.audit.read",
+      "progression.overview.read",
+      "progression.ledger.read",
+      "progression.achievements.grant",
+      "progression.leaderboards.manage",
+      "progression.fraud.review",
+      "progression.adjustments.create",
+      "progression.audit.read",
       "audit.read",
     ],
   },
@@ -597,6 +653,7 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.review",
       "communities.moderate",
       "communities.roles.inspect",
+      "progression.overview.read",
     ],
   },
   {
@@ -604,7 +661,12 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
     name: "Support Agent",
     description:
       "Account support with basic lookup, session revocation, and non-privileged profile help (proposed default).",
-    permissions: ["users.lookup.basic", "users.edit.limited", "users.sessions.revoke"],
+    permissions: [
+      "users.lookup.basic",
+      "users.edit.limited",
+      "users.sessions.revoke",
+      "progression.ledger.read",
+    ],
   },
   {
     key: ROLE_KEYS.businessAnalyst,
@@ -619,6 +681,7 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "forums.analytics.read",
       "communities.overview.read",
       "communities.analytics.read",
+      "progression.overview.read",
     ],
   },
   {
@@ -645,6 +708,8 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.overview.read",
       "communities.categories.manage",
       "communities.official.create",
+      "progression.overview.read",
+      "progression.achievements.manage",
     ],
   },
   {

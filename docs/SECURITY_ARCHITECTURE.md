@@ -107,3 +107,10 @@ Production config validation **must reject** `local_dev_only_*` secrets and publ
 - **Enforcement Bypass Prevention:** `ScheduledPublicationWorker` and `ModerationJobProcessor` re-check `AccountEnforcementService` and `users.account_status` inside transactions before publishing scheduled or queued items (`schedule_blocked_enforcement`).
 - **Notification & Reading Privacy:** `app.notifications.safe_summary` never stores content body text and revalidates live visibility/blocks on read; `app.blog_reading_aggregates` stores coarse completion buckets only with zero per-user reading history.
 - **Worker Least-Privilege Boundary:** `retro_worker_runtime` has zero SQL privileges on private `app.post_drafts` and `app.blog_drafts`.
+
+## Phase 9 Progression, Anti-Farming & Host-Controlled Anti-Forgery Boundaries
+
+- **Server-Authoritative Append-Only Ledger:** Zero client XP award endpoints exist. `retro_api_runtime` has `INSERT, SELECT` ONLY on `app.xp_ledger` and `app.progression_admin_actions`.
+- **Private Messaging & Safety Isolation:** `FORBIDDEN_PROGRESSION_SOURCES` excludes private messages and moderation reports from XP/achievements; `retro_worker_runtime` retains explicit `REVOKE ALL` on `app.message_bodies` and `app.message_drafts`.
+- **Profile Sandbox Anti-Forgery:** `/u/[username]` renders the member's rank emblem, level, XP bar, and featured achievement showcase in the host Next.js shell strictly outside `public-custom-layout-iframe` (`sandbox=""`).
+- **Minor & Block Safety on Leaderboards:** Minors and unverified accounts are blocked from leaderboard opt-in (`403`); both snapshot generation and live query-time reads enforce `age_band = 'adult'`, `leaderboard_opt_in = true`, `progression_visibility = 'public'`, and bidirectional `user_blocks` exclusion. See [`PROGRESSION_THREAT_MODEL.md`](PROGRESSION_THREAT_MODEL.md).

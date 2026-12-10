@@ -242,6 +242,9 @@ export default function ProfileEditPage() {
         communityInvitePolicy: privacy.communityInvitePolicy,
         readReceiptsEnabled: privacy.readReceiptsEnabled,
         typingIndicatorsEnabled: privacy.typingIndicatorsEnabled,
+        progressionVisibility: privacy.progressionVisibility,
+        leaderboardOptIn: privacy.leaderboardOptIn,
+        showAchievementsOnProfile: privacy.showAchievementsOnProfile,
       },
     });
 
@@ -897,6 +900,74 @@ export default function ProfileEditPage() {
                         }
                       />
                       <span>Show Typing Indicators in Instant Messenger</span>
+                    </label>
+                  </div>
+
+                  <div
+                    style={{
+                      marginTop: "12px",
+                      marginBottom: "12px",
+                      paddingTop: "10px",
+                      borderTop: "1px solid #d2dceb",
+                    }}
+                  >
+                    <h3 style={{ margin: "0 0 8px", fontSize: "12px" }}>
+                      Progression, Achievements &amp; Leaderboards
+                    </h3>
+                    <div className="retro-form-row">
+                      <label className="retro-label" htmlFor="edit-progression-visibility">
+                        Progression Panel Visibility
+                      </label>
+                      <select
+                        id="edit-progression-visibility"
+                        className="retro-input"
+                        value={privacy.progressionVisibility ?? "public"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            progressionVisibility: e.target
+                              .value as PrivacySettingsDto["progressionVisibility"],
+                          })
+                        }
+                      >
+                        <option value="public">Public</option>
+                        <option value="members_only">Signed-in members only</option>
+                        <option value="friends_only">Friends only</option>
+                        <option value="private">Private (only me)</option>
+                      </select>
+                    </div>
+                    <label
+                      style={{
+                        display: "flex",
+                        gap: "6px",
+                        alignItems: "center",
+                        marginBottom: "6px",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={privacy.showAchievementsOnProfile !== false}
+                        onChange={(e) =>
+                          setPrivacy({ ...privacy, showAchievementsOnProfile: e.target.checked })
+                        }
+                      />
+                      <span>Display my featured achievements on my public profile</span>
+                    </label>
+                    <label style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(privacy.leaderboardOptIn)}
+                        disabled={privacy.agePolicyBounds.isMinorOrUnverified}
+                        onChange={(e) =>
+                          setPrivacy({ ...privacy, leaderboardOptIn: e.target.checked })
+                        }
+                      />
+                      <span>
+                        Opt in to public Community Leaderboards
+                        {privacy.agePolicyBounds.isMinorOrUnverified
+                          ? " (adult age verification required)"
+                          : ""}
+                      </span>
                     </label>
                   </div>
 

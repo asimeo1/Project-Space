@@ -33,6 +33,7 @@ import {
   type LiveAuthorizationSnapshot,
   type RbacRequestContext,
 } from "../rbac/rbac.service.js";
+import { restoreModerationReversedXpInTx } from "../progression/progression-hooks.js";
 import { RemovalPropagationService } from "./removal-propagation.service.js";
 import { isAuthorAdultVerifiedInTx, syncHashtagsInTx } from "./social-promotion.js";
 
@@ -299,6 +300,12 @@ export class SocialAdminService {
               isPublicEligible,
             );
           }
+          await restoreModerationReversedXpInTx(tx, {
+            sourceEntityType: "post",
+            sourceEntityId: input.targetId,
+            reasonText: "XP restored following moderation restoration of post",
+            now,
+          });
         } else {
           const [prev] = await tx
             .select({
@@ -334,6 +341,12 @@ export class SocialAdminService {
               );
             }
           }
+          await restoreModerationReversedXpInTx(tx, {
+            sourceEntityType: "comment",
+            sourceEntityId: input.targetId,
+            reasonText: "XP restored following moderation restoration of comment",
+            now,
+          });
         }
       } else {
         await this.removalPropagation.propagateRemovalInTx(tx, {
@@ -470,6 +483,12 @@ export class SocialAdminService {
           .update(bulletins)
           .set({ status: "published", updatedAt: now })
           .where(eq(bulletins.id, bulletinId));
+        await restoreModerationReversedXpInTx(tx, {
+          sourceEntityType: "bulletin",
+          sourceEntityId: bulletinId,
+          reasonText: "XP restored following moderation restoration of bulletin",
+          now,
+        });
       } else if (input.action === "expire") {
         await tx
           .update(bulletins)

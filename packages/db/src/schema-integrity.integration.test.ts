@@ -429,7 +429,7 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       // 5. Upgrade forward from approved foundation 0003 -> 0004..0015 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4 + 5 + 6)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(20);
+      expect(afterLatest.migrations).toHaveLength(21);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -437,6 +437,8 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "account_abuse_signals",
           "account_appeals",
           "account_enforcements",
+          "achievement_artwork_assets",
+          "achievement_definitions",
           "asset_collection_items",
           "asset_collections",
           "asset_versions",
@@ -556,6 +558,22 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "messaging_admin_actions",
           "messaging_config",
           "realtime_outbox_events",
+          "feature_unlock_rules",
+          "leaderboard_definitions",
+          "leaderboard_snapshot_entries",
+          "leaderboard_snapshots",
+          "progression_admin_actions",
+          "progression_events",
+          "progression_fraud_signals",
+          "progression_level_configs",
+          "progression_rank_configs",
+          "user_achievement_progress",
+          "user_achievements",
+          "user_featured_achievements",
+          "user_progression_state",
+          "xp_event_rules",
+          "xp_ledger",
+          "xp_rule_versions",
         ].sort(),
       );
 
