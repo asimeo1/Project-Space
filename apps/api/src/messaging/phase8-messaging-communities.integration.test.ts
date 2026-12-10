@@ -6,14 +6,18 @@ import { io, type Socket } from "socket.io-client";
 import type Redis from "ioredis";
 import { loadServerConfig, type ServerConfig } from "@retro-social/config";
 import {
+  auditLogs,
   communityCategories,
   communityConfig,
   evidenceAccessHistory,
   investigationAccessGrants,
   legalPolicies,
   messageBodies,
+  messages,
   messagingAdminActions,
   messagingConfig,
+  moderationCases,
+  moderationReports,
   roles,
   seedPhase7ForumCatalogue,
   userRoles,
@@ -120,7 +124,8 @@ async function seedPoliciesRbacAndPhase8(adminDb: DbHandle): Promise<void> {
       maxImBodyChars: 4000,
       maxMailBodyChars: 16000,
       maxAttachmentsPerMessage: 4,
-      defaultRetentionDays: 365,
+      defaultRetentionDays: null,
+      messageBodyPurgeEnabled: false,
       changeReason: "Phase 8 test baseline",
     })
     .onConflictDoNothing();
@@ -762,14 +767,17 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
     expect(eligRes.body.mode).toBe("phase9_progression_required");
   });
 
-  it("16-18 & 21. Messaging & Communities Admin RBAC, Step-Up MFA + target-bound grant investigation context, audit logs", async () => {
+  it("16-18 & 21. Messaging & Communities Admin RBAC, hardened case/conversation-bound investigation lifecycle, confidentiality headers, provider errors & retention defaults", async () => {
     const alice = await registerUser("p8_inv_alice", "p8_inv_alice@example.test");
     const bob = await registerUser("p8_inv_bob", "p8_inv_bob@example.test");
+    const charlie = await registerUser("p8_inv_charlie", "p8_inv_charlie@example.test");
     const regularMod = await registerUser("p8_reg_mod", "p8_reg_mod@example.test");
+    const approver = await registerUser("p8_approver", "p8_approver@example.test");
     const tsLead = await registerUser("p8_ts_lead", "p8_ts_lead@example.test");
     await makeFriends(alice, bob);
+    await makeFriends(alice, charlie);
 
-    // Alice sends Bob a private mail
+    // Alice sends Bob a private mail (Conversation A) & Charlie an unrelated private mail (Conversation B)
     const sendRes = await request(app.getHttpServer())
       .post("/v1/messages/mail")
       .set("Origin", ORIGIN)
@@ -783,6 +791,27 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
     expect(sendRes.status).toBe(201);
     const convId = sendRes.body.conversationId as string;
     const msgId = (sendRes.body.message?.id ?? sendRes.body.messageId) as string;
+
+    // Verify fail-closed retention policy: active user message has retentionExpiresAt === null (NO 90-day auto-expiry!)
+    const [storedActiveMsg] = await adminDb.db
+      .select({ retentionExpiresAt: messages.retentionExpiresAt })
+      .from(messages)
+      .where(eq(messages.id, msgId))
+      .limit(1);
+    expect(storedActiveMsg!.retentionExpiresAt).toBeNull();
+
+    const unrelatedSend = await request(app.getHttpServer())
+      .post("/v1/messages/mail")
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("X-CSRF-Token", alice.csrf)
+      .send({
+        recipientUserId: charlie.id,
+        subject: "Unrelated Private Thread",
+        body: "Unrelated private message that MUST NOT be readable under Conversation A grant.",
+      });
+    expect(unrelatedSend.status).toBe(201);
+    const unrelatedConvId = unrelatedSend.body.conversationId as string;
 
     // 16. Non-staff Alice is denied Messaging & Communities Admin
     const aliceAdmin = await request(app.getHttpServer())
@@ -800,68 +829,234 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
       .send({ grantId: randomUUID(), reason: "Moderator trying to read private messages" });
     expect(modInspect.status).toBe(403);
 
-    // 17. T&S Lead (trust_safety_lead has investigations.conversation) WITHOUT Step-Up MFA -> denied
-    await grantStaffRole(tsLead, "trust_safety_lead", { stepUpFresh: false });
-    const [grant] = await adminDb.db
-      .insert(investigationAccessGrants)
-      .values({
+    // Seed active, closed, and unrelated moderation cases
+    const activeCaseId = randomUUID();
+    const closedCaseId = randomUUID();
+    const unrelatedCaseId = randomUUID();
+    await adminDb.db.insert(moderationCases).values([
+      {
+        id: activeCaseId,
+        caseRef: "CASE-P8-ACTIVE-001",
+        source: "user_report",
+        violationCategory: "harassment",
+        severityClass: "moderate",
+        status: "under_review",
+        priority: "high",
+        subjectUserId: alice.id,
+        summary: "Reported private mail harassment",
+        createdByUserId: approver.id,
+      },
+      {
+        id: closedCaseId,
+        caseRef: "CASE-P8-CLOSED-002",
+        source: "user_report",
+        violationCategory: "harassment",
+        severityClass: "moderate",
+        status: "closed",
+        priority: "normal",
+        subjectUserId: alice.id,
+        summary: "Previously closed case",
+        createdByUserId: approver.id,
+      },
+      {
+        id: unrelatedCaseId,
+        caseRef: "CASE-P8-UNREL-003",
+        source: "user_report",
+        violationCategory: "harassment",
+        severityClass: "moderate",
+        status: "open",
+        priority: "normal",
+        subjectUserId: charlie.id,
+        summary: "Unrelated case targeting Charlie only",
+        createdByUserId: approver.id,
+      },
+    ]);
+    await adminDb.db.insert(moderationReports).values({
+      id: randomUUID(),
+      reporterUserId: bob.id,
+      targetResourceType: "conversation",
+      targetResourceId: convId,
+      targetUserId: alice.id,
+      category: "harassment",
+      severityHint: "critical",
+      safeSummary: "Conversation A reported by Bob",
+      status: "submitted",
+      caseId: activeCaseId,
+    });
+
+    await grantStaffRole(approver, "trust_safety_lead", { stepUpFresh: true });
+    await grantStaffRole(tsLead, "trust_safety_lead", { stepUpFresh: true });
+
+    // Grant creation hardening checks:
+    // a) Self-grant forbidden (SoD)
+    const selfGrantRes = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Cookie", approver.cookie)
+      .set("X-CSRF-Token", approver.csrf)
+      .send({
+        caseRef: "CASE-P8-ACTIVE-001",
+        granteeUserId: approver.id,
+        targetUserId: alice.id,
+        targetConversationId: convId,
+        resourceScope: "private_messages",
+        purpose: "Self-grant attempt must be denied",
+        ttlMinutes: 60,
+      });
+    expect(selfGrantRes.status).toBe(403);
+
+    // b) Missing targetConversationId for private_messages rejected
+    const missingConvRes = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Cookie", approver.cookie)
+      .set("X-CSRF-Token", approver.csrf)
+      .send({
+        caseRef: "CASE-P8-ACTIVE-001",
         granteeUserId: tsLead.id,
-        grantedByUserId: tsLead.id,
         targetUserId: alice.id,
         resourceScope: "private_messages",
-        caseRef: "CASE-P8-001",
-        purpose: "Reported harassment investigation",
-        expiresAt: new Date(Date.now() + 3600_000),
-      })
-      .returning();
+        purpose: "Missing conversation binding must fail",
+        ttlMinutes: 60,
+      });
+    expect(missingConvRes.status).toBe(400);
 
+    // c) Non-existent, closed, or unrelated caseRef rejected
+    for (const badCaseRef of ["CASE-DOES-NOT-EXIST", "CASE-P8-CLOSED-002", "CASE-P8-UNREL-003"]) {
+      const badCaseRes = await request(app.getHttpServer())
+        .post("/v1/admin/rbac/investigations/grants")
+        .set("Origin", ORIGIN)
+        .set("Cookie", approver.cookie)
+        .set("X-CSRF-Token", approver.csrf)
+        .send({
+          caseRef: badCaseRef,
+          granteeUserId: tsLead.id,
+          targetUserId: alice.id,
+          targetConversationId: convId,
+          resourceScope: "private_messages",
+          purpose: "Testing invalid/closed/unrelated case rejection",
+          ttlMinutes: 60,
+        });
+      expect(badCaseRes.status, `Expected 403 for ${badCaseRef}`).toBe(403);
+    }
+
+    // d) Staff hierarchy: non-super_admin cannot create grant targeting another staff member
+    const staffTargetRes = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Cookie", approver.cookie)
+      .set("X-CSRF-Token", approver.csrf)
+      .send({
+        caseRef: "CASE-P8-ACTIVE-001",
+        granteeUserId: tsLead.id,
+        targetUserId: regularMod.id,
+        targetConversationId: convId,
+        resourceScope: "private_messages",
+        purpose: "Attempting to surveil another staff member",
+        ttlMinutes: 60,
+      });
+    expect(staffTargetRes.status).toBe(403);
+
+    // e) Valid independent approver creates case-bound + conversation-bound grant for tsLead
+    const validGrantRes = await request(app.getHttpServer())
+      .post("/v1/admin/rbac/investigations/grants")
+      .set("Origin", ORIGIN)
+      .set("Cookie", approver.cookie)
+      .set("X-CSRF-Token", approver.csrf)
+      .send({
+        caseRef: "CASE-P8-ACTIVE-001",
+        granteeUserId: tsLead.id,
+        targetUserId: alice.id,
+        targetConversationId: convId,
+        resourceScope: "private_messages",
+        purpose: "Authorized T&S review for reported Conversation A",
+        ttlMinutes: 60,
+      });
+    expect(validGrantRes.status, JSON.stringify(validGrantRes.body)).toBe(201);
+    const validGrantId = validGrantRes.body.id as string;
+
+    // 17. T&S Lead WITHOUT fresh Step-Up MFA -> denied
+    await grantStaffRole(tsLead, "trust_safety_lead", { stepUpFresh: false });
     const noStepUp = await request(app.getHttpServer())
       .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
       .set("Origin", ORIGIN)
       .set("Cookie", tsLead.cookie)
       .set("X-CSRF-Token", tsLead.csrf)
       .send({
-        grantId: grant!.id,
+        grantId: validGrantId,
         anchorMessageId: msgId,
         reason: "Testing step-up MFA enforcement",
       });
     expect(noStepUp.status).toBe(403);
 
-    // 18. With fresh Step-Up MFA + valid target-bound grant -> succeeds & writes immutable evidence_access_history
+    // Restore fresh step-up for tsLead
     await grantStaffRole(tsLead, "trust_safety_lead", { stepUpFresh: true });
-    await grantStaffRole(tsLead, "super_admin", { stepUpFresh: true });
 
-    // Wrong conversation ID with same grant must fail
-    const wrongTarget = await request(app.getHttpServer())
-      .post(`/v1/admin/messaging/investigations/conversations/${randomUUID()}/context`)
+    // Defense-in-depth: forged self-grant DB row rejected at decrypt time
+    const [forgedSelfGrant] = await adminDb.db
+      .insert(investigationAccessGrants)
+      .values({
+        granteeUserId: tsLead.id,
+        grantedByUserId: tsLead.id,
+        targetUserId: alice.id,
+        targetConversationId: convId,
+        resourceScope: "private_messages",
+        caseRef: "CASE-P8-ACTIVE-001",
+        purpose: "Forged self-grant defense-in-depth test",
+        expiresAt: new Date(Date.now() + 3600_000),
+      })
+      .returning();
+    const forgedSelfRes = await request(app.getHttpServer())
+      .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
       .set("Origin", ORIGIN)
       .set("Cookie", tsLead.cookie)
       .set("X-CSRF-Token", tsLead.csrf)
       .send({
-        grantId: grant!.id,
-        reason: "Attempting cross-conversation grant reuse",
+        grantId: forgedSelfGrant!.id,
+        reason: "Defense in depth against self-grant",
       });
-    expect([403, 404]).toContain(wrongTarget.status);
+    expect(forgedSelfRes.status).toBe(403);
 
+    // Cross-conversation reuse MUST fail (Conversation A grant used on Alice's Conversation B!)
+    const reuseUnrelatedConv = await request(app.getHttpServer())
+      .post(`/v1/admin/messaging/investigations/conversations/${unrelatedConvId}/context`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", tsLead.cookie)
+      .set("X-CSRF-Token", tsLead.csrf)
+      .send({
+        grantId: validGrantId,
+        reason: "Attempting cross-conversation grant reuse on unrelated thread",
+      });
+    expect(reuseUnrelatedConv.status).toBe(403);
+    expect(reuseUnrelatedConv.body.code).toBe("GRANT_CONVERSATION_MISMATCH");
+
+    // 18. Valid independent, case-bound, conversation-bound grant with fresh Step-Up MFA succeeds
+    //     with strict confidentiality headers & durable audit with non-null caseId
     const okInspect = await request(app.getHttpServer())
       .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
       .set("Origin", ORIGIN)
       .set("Cookie", tsLead.cookie)
       .set("X-CSRF-Token", tsLead.csrf)
       .send({
-        grantId: grant!.id,
+        grantId: validGrantId,
         anchorMessageId: msgId,
-        reason: "Authorized T&S review under CASE-P8-001",
+        reason: "Authorized T&S review under CASE-P8-ACTIVE-001",
       });
     expect(okInspect.status, JSON.stringify(okInspect.body)).toBe(200);
+    expect(okInspect.headers["cache-control"]).toContain("no-store");
+    expect(okInspect.headers["pragma"]).toBe("no-cache");
+    expect(okInspect.headers["referrer-policy"]).toBe("no-referrer");
+    expect(okInspect.headers["x-content-type-options"]).toBe("nosniff");
+    expect(okInspect.body.grant.caseId).toBe(activeCaseId);
     expect(okInspect.body.messages.length).toBe(1);
     expect(okInspect.body.messages[0].body).toContain("Evidence line alpha");
 
     const histRows = await adminDb.db
       .select()
       .from(evidenceAccessHistory)
-      .where(eq(evidenceAccessHistory.grantId, grant!.id));
+      .where(eq(evidenceAccessHistory.grantId, validGrantId));
     expect(histRows.length).toBe(1);
+    expect(histRows[0]!.caseId).toBe(activeCaseId);
 
     const adminActionRows = await adminDb.db
       .select()
@@ -869,7 +1064,82 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
       .where(eq(messagingAdminActions.targetId, convId));
     expect(adminActionRows.length).toBeGreaterThanOrEqual(1);
 
+    // Provider/key decryption failure MUST fail closed (503) & write durable failure audit (zero plaintext)
+    await adminDb.db
+      .update(messageBodies)
+      .set({ keyVersion: "missing-kms-key-v99" })
+      .where(eq(messageBodies.messageId, msgId));
+    const providerFailRes = await request(app.getHttpServer())
+      .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", tsLead.cookie)
+      .set("X-CSRF-Token", tsLead.csrf)
+      .send({
+        grantId: validGrantId,
+        anchorMessageId: msgId,
+        reason: "Testing provider failure fail-closed",
+      });
+    expect(providerFailRes.status).toBe(503);
+    expect(providerFailRes.body.code).toBe("MESSAGE_DECRYPTION_PROVIDER_ERROR");
+    const failAuditRows = await adminDb.db
+      .select()
+      .from(auditLogs)
+      .where(eq(auditLogs.category, "admin.messaging.investigation_access"));
+    expect(failAuditRows.some((r) => r.outcome === "failure")).toBe(true);
+
+    // Restore key version, then verify CONCURRENT grant revocation serializes cleanly via FOR SHARE lock
+    await adminDb.db
+      .update(messageBodies)
+      .set({ keyVersion: "v1" })
+      .where(eq(messageBodies.messageId, msgId));
+
+    const lockClient = await adminDb.pool.connect();
+    let concurrentInspectPromise: Promise<request.Response>;
+    try {
+      await lockClient.query("BEGIN");
+      await lockClient.query(
+        "SELECT id FROM app.investigation_access_grants WHERE id = $1::uuid FOR UPDATE",
+        [validGrantId],
+      );
+      // Fire inspection concurrently while grant revocation holds FOR UPDATE lock
+      concurrentInspectPromise = request(app.getHttpServer())
+        .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
+        .set("Origin", ORIGIN)
+        .set("Cookie", tsLead.cookie)
+        .set("X-CSRF-Token", tsLead.csrf)
+        .send({
+          grantId: validGrantId,
+          anchorMessageId: msgId,
+          reason: "Concurrent access racing against revocation",
+        });
+      // Give inspect request time to hit FOR SHARE wait, then revoke and commit
+      await new Promise((r) => setTimeout(r, 150));
+      await lockClient.query(
+        "UPDATE app.investigation_access_grants SET revoked_at = now(), revoked_by_user_id = $2::uuid WHERE id = $1::uuid",
+        [validGrantId, approver.id],
+      );
+      await lockClient.query("COMMIT");
+    } finally {
+      lockClient.release();
+    }
+    const concurrentInspectRes = await concurrentInspectPromise;
+    expect(concurrentInspectRes.status).toBe(403);
+    expect(JSON.stringify(concurrentInspectRes.body)).not.toContain("Evidence line alpha");
+
+    // Subsequent API access after revocation remains blocked
+    const afterRevokeRes = await request(app.getHttpServer())
+      .post(`/v1/admin/messaging/investigations/conversations/${convId}/context`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", tsLead.cookie)
+      .set("X-CSRF-Token", tsLead.csrf)
+      .send({
+        grantId: validGrantId,
+        reason: "Attempting access after grant revocation",
+      });
+    expect(afterRevokeRes.status).toBe(403);
+
     // 21. Verify Messaging Admin & Communities Admin overview + legal hold endpoints work on live DB
+    await grantStaffRole(tsLead, "super_admin", { stepUpFresh: true });
     const msgOverview = await request(app.getHttpServer())
       .get("/v1/admin/messaging/overview")
       .set("Cookie", tsLead.cookie);
@@ -885,7 +1155,7 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
         targetType: "conversation",
         targetId: convId,
         legalHold: true,
-        reason: "Preserve evidence for CASE-P8-001",
+        reason: "Preserve evidence for CASE-P8-ACTIVE-001",
       });
     expect(holdRes.status).toBe(200);
 

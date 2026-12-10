@@ -8,10 +8,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadServerConfig, type ServerConfig } from "@retro-social/config";
 import {
   auditLogs,
+  conversationParticipants,
+  conversations,
   legalPolicies,
   mfaChallenges,
   mfaFactors,
   mfaRecoveryCodes,
+  moderationCases,
   securityEvents,
   sessions,
   userRoles,
@@ -999,7 +1002,39 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
       .set("Cookie", invCookie)
       .expect(403);
 
-    // Owner issues time-boxed target-bound case grant to investigator userA for subject userB
+    // Owner issues time-boxed, active-case & conversation-bound grant to investigator userA for subject userB
+    const [phase1dCase] = await adminDb.db
+      .insert(moderationCases)
+      .values({
+        caseRef: "TS-CASE-2026-0042",
+        subjectUserId: userB.userId,
+        source: "staff_escalation",
+        violationCategory: "harassment",
+        severityClass: "critical",
+        priority: "high",
+        status: "under_review",
+        summary: "Escalated child-safety report review for case TS-CASE-2026-0042",
+        createdByUserId: ownerUserId,
+      })
+      .returning();
+    expect(phase1dCase).toBeTruthy();
+
+    const [phase1dConv] = await adminDb.db
+      .insert(conversations)
+      .values({
+        conversationType: "group_chat",
+        title: "Case 0042 Thread",
+        createdByUserId: userB.userId,
+        status: "active",
+      })
+      .returning();
+    await adminDb.db.insert(conversationParticipants).values({
+      conversationId: phase1dConv!.id,
+      userId: userB.userId,
+      role: "owner",
+      membershipStatus: "active",
+    });
+
     const createdGrant = await request(app.getHttpServer())
       .post("/v1/admin/rbac/investigations/grants")
       .set("Origin", ORIGIN)
@@ -1011,6 +1046,7 @@ describe("Phase 1D — RBAC, Secure Owner Bootstrap, Mandatory Staff MFA & Inves
         caseRef: "TS-CASE-2026-0042",
         resourceScope: "private_messages",
         targetUserId: userB.userId,
+        targetConversationId: phase1dConv!.id,
         purpose: "Escalated child-safety report review for case TS-CASE-2026-0042",
         ttlMinutes: 30,
       })

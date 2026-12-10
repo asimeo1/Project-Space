@@ -9,9 +9,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UseFilters,
   UseGuards,
 } from "@nestjs/common";
+import type { Response } from "express";
 import {
   AuthCsrfGuard,
   AuthHttpExceptionFilter,
@@ -73,9 +75,17 @@ export class MessagingAdminController {
   @CsrfMode("authenticated")
   async inspectConversationContext(
     @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: Response,
     @Param("conversationId") conversationId: string,
     @Body() body: { anchorMessageId?: string; grantId: string; reason: string },
   ) {
+    // Strict response confidentiality headers for decrypted private message context
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
     return this.adminService.inspectConversationContext(toActor(req), {
       conversationId,
       anchorMessageId: body.anchorMessageId,
@@ -125,14 +135,14 @@ export class MessagingAdminController {
     @Req() req: AuthRequest,
     @Body()
     body: {
-      maxMessageLength?: number;
-      maxSubjectLength?: number;
-      maxGroupMembers?: number;
+      maxImBodyChars?: number;
+      maxMailBodyChars?: number;
+      maxGroupParticipants?: number;
+      maxGroupInvitesPerDay?: number;
+      maxWsConnectionsPerUser?: number;
       maxAttachmentsPerMessage?: number;
-      attachmentsEnabled?: boolean;
-      groupChatsEnabled?: boolean;
-      instantMessengerEnabled?: boolean;
-      retentionDaysDefault?: number;
+      defaultRetentionDays?: number | null;
+      messageBodyPurgeEnabled?: boolean;
       reason: string;
     },
   ) {

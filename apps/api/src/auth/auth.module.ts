@@ -482,6 +482,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     profileService.setContactEligibilityEvaluator((viewerId, targetId, now) =>
       messagingPolicyService.getProfileContactEligibility(viewerId, targetId, now),
     );
+    profileService.setPrivacyUpdatedHook((evt) =>
+      realtimeBusService.publishControl({
+        type: "privacy.updated",
+        userId: evt.userId,
+        showOnlineStatus: evt.showOnlineStatus,
+        typingIndicatorsEnabled: evt.typingIndicatorsEnabled,
+      }),
+    );
     const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
     const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
     const studioAssetsService = new StudioAssetsService(

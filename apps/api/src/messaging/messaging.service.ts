@@ -56,7 +56,8 @@ export interface ActiveMessagingLimits {
   maxMailBodyChars: number;
   maxGroupParticipants: number;
   maxAttachmentsPerMessage: number;
-  defaultRetentionDays: number;
+  defaultRetentionDays: number | null;
+  messageBodyPurgeEnabled: boolean;
 }
 
 function buildDirectPairKey(userA: string, userB: string): string {
@@ -102,7 +103,8 @@ export class MessagingService {
       maxMailBodyChars: cfg?.maxMailBodyChars ?? 16000,
       maxGroupParticipants: cfg?.maxGroupParticipants ?? 25,
       maxAttachmentsPerMessage: cfg?.maxAttachmentsPerMessage ?? 4,
-      defaultRetentionDays: cfg?.defaultRetentionDays ?? 90,
+      defaultRetentionDays: cfg?.defaultRetentionDays ?? null,
+      messageBodyPurgeEnabled: cfg?.messageBodyPurgeEnabled ?? false,
     };
   }
 
@@ -1009,7 +1011,13 @@ export class MessagingService {
       now,
     );
 
-    const retentionExpiresAt = new Date(now.getTime() + limits.defaultRetentionDays * 86_400_000);
+    // Fail-closed retention: ordinary active conversations do NOT receive an automatic
+    // 90-day expiry timestamp unless an owner-approved retention schedule is explicitly
+    // enabled (`messageBodyPurgeEnabled = true` AND `defaultRetentionDays !== null`).
+    const retentionExpiresAt =
+      limits.messageBodyPurgeEnabled && limits.defaultRetentionDays !== null
+        ? new Date(now.getTime() + limits.defaultRetentionDays * 86_400_000)
+        : null;
 
     const inserted = await withTransaction(this.dbHandle.db, async (tx) => {
       const convRows = await tx.execute(

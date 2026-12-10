@@ -109,6 +109,24 @@ export class ProfileService {
   ): void {
     this.contactEligibilityEvaluator = evaluator;
   }
+
+  private privacyUpdatedHook:
+    | ((evt: {
+        userId: string;
+        showOnlineStatus?: boolean;
+        typingIndicatorsEnabled?: boolean;
+      }) => Promise<void> | void)
+    | null = null;
+
+  setPrivacyUpdatedHook(
+    hook: (evt: {
+      userId: string;
+      showOnlineStatus?: boolean;
+      typingIndicatorsEnabled?: boolean;
+    }) => Promise<void> | void,
+  ): void {
+    this.privacyUpdatedHook = hook;
+  }
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly visibilityPolicy: ProfileVisibilityPolicyService,
@@ -1013,6 +1031,15 @@ export class ProfileService {
     });
 
     const updated = await this.visibilityPolicy.getEffectivePrivacy(actorSession.userId, now);
+    if (this.privacyUpdatedHook) {
+      await Promise.resolve(
+        this.privacyUpdatedHook({
+          userId: actorSession.userId,
+          showOnlineStatus: updated.showOnlineStatus,
+          typingIndicatorsEnabled: typingEnabled,
+        }),
+      ).catch(() => {});
+    }
     return this.serializePrivacy(updated);
   }
 

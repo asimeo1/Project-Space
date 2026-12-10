@@ -51,6 +51,7 @@ const createInvestigationGrantSchema = z
     caseRef: z.string().regex(/^[A-Za-z0-9._:-]{3,64}$/),
     granteeUserId: z.string().uuid(),
     targetUserId: z.string().uuid(),
+    targetConversationId: z.string().uuid().optional(),
     resourceScope: z.enum([
       "moderation_evidence",
       "private_messages",

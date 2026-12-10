@@ -54,6 +54,10 @@ export class MessagingPolicyService {
     private readonly enforcementService: AccountEnforcementService,
   ) {}
 
+  async isBlockedBetween(userA: string, userB: string): Promise<boolean> {
+    return this.profileVisibility.isBlockedBetween(userA, userB);
+  }
+
   async assertMessagingAccountEligible(
     userId: string,
     capability: "messaging" | "groups" | "realtime_connections",

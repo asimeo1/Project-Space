@@ -1,9 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
+import type {
+  ConversationRemovedEvent,
+  MessageNewEvent,
+  MessageRemovedEvent,
+  ObservedPresenceStatus,
+  PresenceHeartbeatAck,
+  PresenceMode,
+  PresenceSelfSyncEvent,
+  PresenceSubscribeAck,
+  PresenceUpdateEvent,
+  RealtimeReadyEvent,
+  TypingUpdateEvent,
+} from "@retro-social/shared";
 import { PublicShell } from "@/components/PublicShell";
 import { authApiRequest, type AuthSessionResponse } from "@/lib/auth-api";
 import {
@@ -12,7 +24,6 @@ import {
   type ConversationMessageItem,
   type GroupInvitationItem,
 } from "@/lib/phase8-api";
-import { publicApiRequest } from "@/lib/public-api";
 
 const IM_EMOTICONS = [":)", ":(", ";)", ":D", ":P", "<3", "B)", ":wave:"];
 
@@ -21,7 +32,6 @@ interface InstantMessengerClientProps {
 }
 
 export function InstantMessengerClient({ initialConversationId }: InstantMessengerClientProps) {
-  const router = useRouter();
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [filter, setFilter] = useState<"inbox" | "requests" | "archived">("inbox");
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
@@ -34,9 +44,11 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
   const [wsState, setWsState] = useState<"disconnected" | "connecting" | "connected">(
     "disconnected",
   );
-  const [presenceMode, setPresenceMode] = useState<"online" | "away" | "invisible">("online");
-  const [typingPeers, setTypingPeers] = useState<Record<string, string>>({});
-  const [peerPresence, setPeerPresence] = useState<Record<string, string>>({});
+  const [presenceMode, setPresenceMode] = useState<PresenceMode>("online");
+  const [typingPeers, setTypingPeers] = useState<
+    Record<string, { username: string; expiresAtMs: number }>
+  >({});
+  const [peerPresence, setPeerPresence] = useState<Record<string, ObservedPresenceStatus>>({});
 
   const [draftText, setDraftText] = useState("");
   const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
@@ -66,6 +78,42 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
   const socketRef = useRef<Socket | null>(null);
   const lastSeqRef = useRef<number>(0);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const presenceModeRef = useRef<PresenceMode>("online");
+  const activeIdRef = useRef<string | null>(initialConversationId ?? null);
+  const filterRef = useRef<"inbox" | "requests" | "archived">("inbox");
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    presenceModeRef.current = presenceMode;
+  }, [presenceMode]);
+
+  useEffect(() => {
+    activeIdRef.current = activeId;
+  }, [activeId]);
+
+  useEffect(() => {
+    filterRef.current = filter;
+  }, [filter]);
+
+  // Periodically prune expired peer typing indicators (defense-in-depth if typing.stop is lost)
+  useEffect(() => {
+    const interval = setInterval(() => {
+      const nowMs = Date.now();
+      setTypingPeers((prev) => {
+        let changed = false;
+        const next: Record<string, { username: string; expiresAtMs: number }> = {};
+        for (const [uid, entry] of Object.entries(prev)) {
+          if (entry.expiresAtMs > nowMs) {
+            next[uid] = entry;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1_000);
+    return () => clearInterval(interval);
+  }, []);
 
   const loadSidebar = useCallback(async (f: "inbox" | "requests" | "archived") => {
     const [convRes, invRes] = await Promise.all([
@@ -124,11 +172,73 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
     });
   }, [filter, initialConversationId, loadSidebar, loadActiveThread]);
 
-  // Connect Socket.IO with single-use WS ticket
+  // Subscribe to peer presence whenever conversations change while socket is connected
+  const subscribeToPeersPresence = useCallback(
+    (sock: Socket | null, convs: ConversationListItem[], myUsername?: string) => {
+      if (!sock?.connected) return;
+      const peerIds = new Set<string>();
+      for (const conv of convs) {
+        for (const p of conv.participants) {
+          if (p.username !== myUsername) {
+            peerIds.add(p.userId);
+          }
+        }
+      }
+      if (peerIds.size === 0) return;
+      sock.emit(
+        "presence.subscribe",
+        { userIds: Array.from(peerIds) },
+        (ack?: PresenceSubscribeAck) => {
+          if (!ack?.ok) return;
+          setPeerPresence((prev) => {
+            const next = { ...prev };
+            for (const entry of ack.presence) {
+              next[entry.userId] = entry.status;
+            }
+            return next;
+          });
+        },
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (wsState === "connected") {
+      subscribeToPeersPresence(socketRef.current, conversations, session?.account?.username);
+    }
+  }, [wsState, conversations, session?.account?.username, subscribeToPeersPresence]);
+
+  // Keep Socket.IO room subscription strictly synchronized with activeId without tearing down the socket
+  useEffect(() => {
+    if (wsState !== "connected" || !activeId || !socketRef.current?.connected) return;
+    const sock = socketRef.current;
+    sock.emit("conversation.subscribe", { conversationId: activeId });
+    return () => {
+      if (sock.connected) {
+        sock.emit("typing.stop", { conversationId: activeId });
+        sock.emit("conversation.unsubscribe", { conversationId: activeId });
+      }
+    };
+  }, [wsState, activeId]);
+
+  // Connect Socket.IO with single-use WS ticket (stable across presence changes & thread switches)
   useEffect(() => {
     if (!session?.authenticated || !session.csrfToken) return;
     let cancelled = false;
     let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+    function rememberEventId(eventId?: string): boolean {
+      if (!eventId) return false;
+      const seen = seenEventIdsRef.current;
+      if (seen.has(eventId)) return true;
+      seen.add(eventId);
+      if (seen.size > 500) {
+        const first = seen.values().next().value;
+        if (first) seen.delete(first);
+      }
+      return false;
+    }
 
     async function connectSocket(csrf: string) {
       setWsState("connecting");
@@ -146,15 +256,27 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
       });
       socketRef.current = sock;
 
+      sock.on("realtime.ready", (ready: RealtimeReadyEvent) => {
+        if (cancelled) return;
+        if (
+          ready?.presenceStatus === "online" ||
+          ready?.presenceStatus === "away" ||
+          ready?.presenceStatus === "invisible"
+        ) {
+          presenceModeRef.current = ready.presenceStatus;
+          setPresenceMode(ready.presenceStatus);
+        }
+      });
+
       sock.on("connect", () => {
         if (cancelled) return;
         setWsState("connected");
-        sock.emit("presence.heartbeat", { mode: presenceMode });
-        if (activeId) {
-          sock.emit("conversation.subscribe", { conversationId: activeId });
+        const currentConv = activeIdRef.current;
+        if (currentConv) {
+          sock.emit("conversation.subscribe", { conversationId: currentConv });
           if (lastSeqRef.current > 0) {
             void phase8Api
-              .getConversationMessages(activeId, { afterSeq: lastSeqRef.current })
+              .getConversationMessages(currentConv, { afterSeq: lastSeqRef.current })
               .then((replay) => {
                 if (replay.ok && replay.data.messages.length > 0) {
                   setMessages((prev) => {
@@ -163,6 +285,7 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
                     for (const m of replay.data.messages) {
                       if (!seen.has(m.id)) next.push(m);
                     }
+                    next.sort((a, b) => a.seq - b.seq);
                     lastSeqRef.current = next.reduce((acc, m) => Math.max(acc, m.seq), 0);
                     return next;
                   });
@@ -173,12 +296,16 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
       });
 
       sock.on("disconnect", () => {
-        if (!cancelled) setWsState("disconnected");
+        if (!cancelled) {
+          setWsState("disconnected");
+          setTypingPeers({});
+        }
       });
 
-      sock.on("message.new", (payload: { conversationId?: string }) => {
-        void loadSidebar(filter);
-        if (payload?.conversationId && payload.conversationId === activeId) {
+      sock.on("message.new", (payload: MessageNewEvent) => {
+        if (rememberEventId(payload?.eventId)) return;
+        void loadSidebar(filterRef.current);
+        if (payload?.conversationId && payload.conversationId === activeIdRef.current) {
           void phase8Api
             .getConversationMessages(payload.conversationId, {
               afterSeq: lastSeqRef.current || undefined,
@@ -196,8 +323,9 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
         }
       });
 
-      sock.on("message.removed", (payload: { conversationId?: string; messageId?: string }) => {
-        if (payload?.conversationId === activeId && payload?.messageId) {
+      sock.on("message.removed", (payload: MessageRemovedEvent) => {
+        if (rememberEventId(payload?.eventId)) return;
+        if (payload?.conversationId === activeIdRef.current && payload?.messageId) {
           setMessages((prev) =>
             prev.map((m) =>
               m.id === payload.messageId
@@ -208,45 +336,53 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
         }
       });
 
-      sock.on(
-        "typing.update",
-        (payload: {
-          conversationId?: string;
-          userId?: string;
-          username?: string;
-          active?: boolean;
-        }) => {
-          if (payload?.conversationId !== activeId || !payload.userId) return;
-          setTypingPeers((prev) => {
-            const copy = { ...prev };
-            if (payload.active) {
-              copy[payload.userId!] = payload.username || "Member";
-            } else {
-              delete copy[payload.userId!];
-            }
-            return copy;
-          });
-        },
-      );
-
-      sock.on("presence.update", (payload: { userId?: string; mode?: string }) => {
-        if (!payload?.userId || !payload.mode) return;
-        setPeerPresence((prev) => ({ ...prev, [payload.userId!]: payload.mode! }));
+      sock.on("typing.update", (payload: TypingUpdateEvent) => {
+        if (payload?.conversationId !== activeIdRef.current || !payload.userId) return;
+        setTypingPeers((prev) => {
+          const copy = { ...prev };
+          if (payload.isTyping) {
+            const parsedExpiry = payload.expiresAt ? Date.parse(payload.expiresAt) : NaN;
+            copy[payload.userId] = {
+              username: payload.username || "Member",
+              expiresAtMs: Number.isFinite(parsedExpiry) ? parsedExpiry : Date.now() + 5_000,
+            };
+          } else {
+            delete copy[payload.userId];
+          }
+          return copy;
+        });
       });
 
-      sock.on("conversation.kicked", (payload: { conversationId?: string }) => {
-        void loadSidebar(filter);
-        if (payload?.conversationId === activeId) {
+      sock.on("presence.update", (payload: PresenceUpdateEvent) => {
+        if (!payload?.userId || !payload.status) return;
+        setPeerPresence((prev) => ({ ...prev, [payload.userId]: payload.status }));
+      });
+
+      sock.on("presence.self", (payload: PresenceSelfSyncEvent) => {
+        if (
+          payload?.status === "online" ||
+          payload?.status === "away" ||
+          payload?.status === "invisible"
+        ) {
+          presenceModeRef.current = payload.status;
+          setPresenceMode(payload.status);
+        }
+      });
+
+      sock.on("conversation.removed", (payload: ConversationRemovedEvent) => {
+        void loadSidebar(filterRef.current);
+        if (payload?.conversationId === activeIdRef.current) {
           setActiveId(null);
           setActiveDetail(null);
           setMessages([]);
+          setTypingPeers({});
           setNotice("You were removed from that conversation.");
         }
       });
 
       heartbeat = setInterval(() => {
         if (sock.connected) {
-          sock.emit("presence.heartbeat", { mode: presenceMode });
+          sock.emit("presence.heartbeat", { status: presenceModeRef.current });
         }
       }, 25_000);
     }
@@ -261,39 +397,52 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
         socketRef.current = null;
       }
     };
-  }, [session?.authenticated, session?.csrfToken, activeId, filter, loadSidebar, presenceMode]);
+  }, [session?.authenticated, session?.csrfToken, loadSidebar]);
 
   function selectConversation(convId: string) {
+    if (typingTimerRef.current) {
+      clearTimeout(typingTimerRef.current);
+      typingTimerRef.current = null;
+    }
     setActiveId(convId);
     setTypingPeers({});
-    if (socketRef.current?.connected) {
-      socketRef.current.emit("conversation.subscribe", { conversationId: convId });
-    }
     void loadActiveThread(convId, session?.csrfToken ?? null);
-    router.replace(`/messages/im/${encodeURIComponent(convId)}`);
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", `/messages/im/${encodeURIComponent(convId)}`);
+    }
   }
 
-  async function handlePresenceChange(nextMode: "online" | "away" | "invisible") {
+  function handlePresenceChange(nextMode: PresenceMode) {
+    presenceModeRef.current = nextMode;
     setPresenceMode(nextMode);
     if (socketRef.current?.connected) {
-      socketRef.current.emit("presence.heartbeat", { mode: nextMode });
-    }
-    if (session?.csrfToken) {
-      await publicApiRequest("/me/privacy", {
-        method: "PATCH",
-        body: { imPresenceMode: nextMode },
-        csrfToken: session.csrfToken,
-      });
+      socketRef.current.emit(
+        "presence.heartbeat",
+        { status: nextMode },
+        (ack?: PresenceHeartbeatAck) => {
+          if (ack && !ack.ok) {
+            setError("Unable to update presence status.");
+          }
+        },
+      );
     }
   }
 
   function handleDraftInput(val: string) {
     setDraftText(val);
     if (!activeId || !socketRef.current?.connected) return;
+    if (!val.trim()) {
+      if (typingTimerRef.current) {
+        clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+      socketRef.current.emit("typing.stop", { conversationId: activeId });
+      return;
+    }
     socketRef.current.emit("typing.start", { conversationId: activeId });
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     typingTimerRef.current = setTimeout(() => {
-      if (socketRef.current?.connected && activeId) {
+      if (socketRef.current?.connected && activeIdRef.current === activeId) {
         socketRef.current.emit("typing.stop", { conversationId: activeId });
       }
     }, 3000);
@@ -315,6 +464,13 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
     );
     setSending(false);
     if (res.ok) {
+      if (typingTimerRef.current) {
+        clearTimeout(typingTimerRef.current);
+        typingTimerRef.current = null;
+      }
+      if (socketRef.current?.connected) {
+        socketRef.current.emit("typing.stop", { conversationId: activeId });
+      }
       setDraftText("");
       setAttachmentIds([]);
       await loadActiveThread(activeId, session.csrfToken);
@@ -456,7 +612,7 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
   }
 
   const displayedMessages = searchResults ?? messages;
-  const typingNames = Object.values(typingPeers);
+  const typingNames = Object.values(typingPeers).map((entry) => entry.username);
 
   return (
     <PublicShell activeNav="messages" sessionOverride={session} onSessionChange={setSession}>
@@ -499,12 +655,11 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
             </label>
             <select
               id="im-presence-select"
+              data-testid="im-presence-select"
               className="retro-input"
               style={{ width: "auto", padding: "2px 6px" }}
               value={presenceMode}
-              onChange={(e) =>
-                void handlePresenceChange(e.target.value as "online" | "away" | "invisible")
-              }
+              onChange={(e) => handlePresenceChange(e.target.value as PresenceMode)}
             >
               <option value="online">Online</option>
               <option value="away">Away</option>
@@ -728,10 +883,20 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
                             : peer
                               ? `${peer.displayName} (@${peer.username})`
                               : "Direct Chat";
-                        const onlineDot =
-                          peer && (peerPresence[peer.userId] ?? peer.presence) === "online"
-                            ? "● "
-                            : "";
+                        const peerStatus: ObservedPresenceStatus = peer
+                          ? (peerPresence[peer.userId] ??
+                            (peer.presence === "online" || peer.presence === "away"
+                              ? peer.presence
+                              : "offline"))
+                          : "offline";
+                        const statusGlyph =
+                          peerStatus === "online" ? "● " : peerStatus === "away" ? "◐ " : "○ ";
+                        const statusColor =
+                          peerStatus === "online"
+                            ? "#0c6b2d"
+                            : peerStatus === "away"
+                              ? "#8a5a00"
+                              : "#7a8699";
                         return (
                           <li key={conv.conversationId}>
                             <button
@@ -751,7 +916,16 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
                             >
                               <div style={{ display: "flex", justifyContent: "space-between" }}>
                                 <strong>
-                                  <span style={{ color: "#0c6b2d" }}>{onlineDot}</span>
+                                  {peer && (
+                                    <span
+                                      data-testid={`peer-presence-${peer.username}`}
+                                      data-presence-status={peerStatus}
+                                      style={{ color: statusColor }}
+                                      title={`Status: ${peerStatus}`}
+                                    >
+                                      {statusGlyph}
+                                    </span>
+                                  )}
                                   {label}
                                 </strong>
                                 {conv.unreadCount > 0 && (
@@ -1134,7 +1308,11 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
                       </div>
 
                       {typingNames.length > 0 && (
-                        <div className="retro-help" style={{ marginBottom: "6px" }}>
+                        <div
+                          data-testid="im-typing-indicator"
+                          className="retro-help"
+                          style={{ marginBottom: "6px" }}
+                        >
                           {typingNames.join(", ")} {typingNames.length === 1 ? "is" : "are"}{" "}
                           typing...
                         </div>

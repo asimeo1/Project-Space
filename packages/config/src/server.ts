@@ -200,6 +200,7 @@ export const serverConfigSchema = z
       realtimeTicketTtlSeconds: z.number().int().min(10).max(120),
       maxConnectionsPerUser: z.number().int().min(1).max(20),
       outboxWorkerIntervalMs: z.number().int().min(250).max(30_000),
+      messagePurgeEnabled: z.boolean(),
     }),
     communities: z.object({
       creationEligibilityMode: z.enum([
@@ -280,6 +281,11 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.retention.purgeEnabled) {
       nonLocalFailures.push(
         "RETENTION_PURGE_ENABLED=true is forbidden in staging/production until legal retention schedules are approved (Decision Register RETENTION)",
+      );
+    }
+    if (cfg.messaging.messagePurgeEnabled) {
+      nonLocalFailures.push(
+        "MSG_BODY_PURGE_ENABLED=true is forbidden in staging/production until message retention schedules are approved (Decision Register MSG-LIMITS-AND-RETENTION)",
       );
     }
     if (cfg.moderation.providerMode === "synthetic_local_adapter") {
@@ -674,6 +680,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       realtimeTicketTtlSeconds: Number(env.REALTIME_TICKET_TTL_SECONDS ?? "30"),
       maxConnectionsPerUser: Number(env.REALTIME_MAX_CONNECTIONS_PER_USER ?? "5"),
       outboxWorkerIntervalMs: Number(env.REALTIME_OUTBOX_WORKER_INTERVAL_MS ?? "1000"),
+      messagePurgeEnabled: (env.MSG_BODY_PURGE_ENABLED ?? "false") === "true",
     },
     communities: {
       creationEligibilityMode: (env.COMMUNITY_CREATION_ELIGIBILITY_MODE ??

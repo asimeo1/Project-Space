@@ -273,7 +273,10 @@ async function main() {
     phase8Running = true;
     void (async () => {
       const notifRes = await messagingNotificationWorker.runBatch();
-      const purgeRes = await purgePhase8ExpiredRecords(dbHandle);
+      const purgeRes = await purgePhase8ExpiredRecords(dbHandle, new Date(), {
+        allowMessageBodyPurge:
+          config.retention.purgeEnabled && config.messaging.messagePurgeEnabled,
+      });
       if (notifRes.notified > 0 || purgeRes.purgedMessages > 0 || purgeRes.purgedOutboxEvents > 0) {
         logger.info("worker_phase8_batch", { notifRes, purgeRes });
       }

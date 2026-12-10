@@ -372,5 +372,18 @@ describe("loadServerConfig", () => {
         COMMUNITY_CREATION_ELIGIBILITY_MODE: "local_trust_only",
       }),
     ).toThrow(/COMMUNITY_CREATION_ELIGIBILITY_MODE=local_trust_only/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        MSG_BODY_PURGE_ENABLED: "true",
+      }),
+    ).toThrow(/MSG_BODY_PURGE_ENABLED=true/i);
+
+    const localCfg = loadServerConfig(localEnv);
+    expect(localCfg.messaging.messagePurgeEnabled).toBe(false);
   });
 });

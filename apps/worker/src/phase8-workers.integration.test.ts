@@ -5,12 +5,14 @@ import { loadServerConfig, type ServerConfig } from "@retro-social/config";
 import {
   conversationParticipants,
   conversations,
+  messageBodies,
   messages,
   messageSearchTokens,
   moderationItemRevisions,
   moderationItems,
   moderationJobs,
   notifications,
+  realtimeOutboxEvents,
   users,
 } from "@retro-social/db";
 import { createDb, eq, type DbHandle } from "@retro-social/db/client";
@@ -217,11 +219,12 @@ describe("Phase 8 Workers & Least-Privilege Worker Isolation (retro_worker_runti
     expect(bobNotifs[0]!.safeSummary).not.toContain("synthwave");
   });
 
-  it("3. Legal hold blocks retention purge while expired non-held records are purged", async () => {
+  it("3. Retention purge fails closed by default (zero message body deletions), and when explicitly enabled preserves both message-level and conversation-level legal holds", async () => {
     const aliceId = await seedUser("p8w_ret_alice");
     const convHeld = randomUUID();
     const convExpired = randomUUID();
     const past = new Date(Date.now() - 86400_000);
+    const oldOutbox = new Date(Date.now() - 48 * 3_600_000);
 
     await adminDb.db.insert(conversations).values([
       {
@@ -243,11 +246,12 @@ describe("Phase 8 Workers & Least-Privilege Worker Isolation (retro_worker_runti
     ]);
 
     const heldMsgId = randomUUID();
+    const convHeldMsgId = randomUUID();
     const expMsgId = randomUUID();
     await adminDb.db.insert(messages).values([
       {
         id: heldMsgId,
-        conversationId: convHeld,
+        conversationId: convExpired,
         seq: 1,
         clientIdempotencyKey: `idem-${heldMsgId}`,
         senderUserId: aliceId,
@@ -257,9 +261,21 @@ describe("Phase 8 Workers & Least-Privilege Worker Isolation (retro_worker_runti
         retentionExpiresAt: past,
       },
       {
+        id: convHeldMsgId,
+        conversationId: convHeld,
+        seq: 1,
+        clientIdempotencyKey: `idem-${convHeldMsgId}`,
+        senderUserId: aliceId,
+        status: "approved",
+        contentSha256: createHash("sha256").update("conv-held").digest("hex"),
+        // Even with message.legalHold = false, conversation.legalHold = true MUST preserve it!
+        legalHold: false,
+        retentionExpiresAt: past,
+      },
+      {
         id: expMsgId,
         conversationId: convExpired,
-        seq: 1,
+        seq: 2,
         clientIdempotencyKey: `idem-${expMsgId}`,
         senderUserId: aliceId,
         status: "approved",
@@ -268,9 +284,80 @@ describe("Phase 8 Workers & Least-Privilege Worker Isolation (retro_worker_runti
         retentionExpiresAt: past,
       },
     ]);
+    await adminDb.db.insert(messageBodies).values([
+      {
+        messageId: heldMsgId,
+        keyVersion: "msg-local-v1",
+        bodyCiphertext: "v1:ct:held",
+        charCount: 10,
+      },
+      {
+        messageId: convHeldMsgId,
+        keyVersion: "msg-local-v1",
+        bodyCiphertext: "v1:ct:conv-held",
+        charCount: 15,
+      },
+      {
+        messageId: expMsgId,
+        keyVersion: "msg-local-v1",
+        bodyCiphertext: "v1:ct:expired",
+        charCount: 13,
+      },
+    ]);
 
-    const result = await purgePhase8ExpiredRecords(adminDb, new Date());
-    expect(result.purgedMessages).toBeGreaterThanOrEqual(1);
+    // Seed old dispatched outbox row (should purge) and old dead DLQ row (must remain)
+    const oldDispatchedId = randomUUID();
+    const oldDeadId = randomUUID();
+    await adminDb.db.insert(realtimeOutboxEvents).values([
+      {
+        id: oldDispatchedId,
+        eventType: "message.new",
+        targetRoom: `conv:${convExpired}`,
+        payloadJson: { conversationId: convExpired },
+        status: "dispatched",
+        dispatchedAt: oldOutbox,
+        createdAt: oldOutbox,
+      },
+      {
+        id: oldDeadId,
+        eventType: "message.new",
+        targetRoom: `conv:${convExpired}`,
+        payloadJson: { conversationId: convExpired },
+        status: "dead",
+        attemptCount: 5,
+        lastError: "redis_down",
+        createdAt: oldOutbox,
+      },
+    ]);
+
+    // A. Default call (allowMessageBodyPurge omitted -> false): MUST NOT delete any message/body!
+    const safeDefault = await purgePhase8ExpiredRecords(workerDb, new Date());
+    expect(safeDefault.messagePurgeSkippedDisabled).toBe(true);
+    expect(safeDefault.purgedMessages).toBe(0);
+    expect(safeDefault.purgedOutboxEvents).toBe(1);
+
+    // ExpMsg and its encrypted body MUST still exist when purge is disabled
+    const [stillThere] = await adminDb.db
+      .select()
+      .from(messageBodies)
+      .where(eq(messageBodies.messageId, expMsgId))
+      .limit(1);
+    expect(stillThere).toBeTruthy();
+
+    // Dead-letter outbox row MUST be preserved for operator triage
+    const [deadRow] = await adminDb.db
+      .select()
+      .from(realtimeOutboxEvents)
+      .where(eq(realtimeOutboxEvents.id, oldDeadId))
+      .limit(1);
+    expect(deadRow).toBeTruthy();
+
+    // B. Explicit allowMessageBodyPurge: true -> purges ONLY expired non-held message while preserving BOTH holds
+    const explicitResult = await purgePhase8ExpiredRecords(adminDb, new Date(), {
+      allowMessageBodyPurge: true,
+    });
+    expect(explicitResult.messagePurgeSkippedDisabled).toBe(false);
+    expect(explicitResult.purgedMessages).toBe(1);
 
     const [heldRow] = await adminDb.db
       .select()
@@ -279,11 +366,210 @@ describe("Phase 8 Workers & Least-Privilege Worker Isolation (retro_worker_runti
       .limit(1);
     expect(heldRow).toBeTruthy();
 
+    const [convHeldRow] = await adminDb.db
+      .select()
+      .from(messages)
+      .where(eq(messages.id, convHeldMsgId))
+      .limit(1);
+    expect(convHeldRow).toBeTruthy();
+
     const [expRow] = await adminDb.db
       .select()
       .from(messages)
       .where(eq(messages.id, expMsgId))
       .limit(1);
     expect(expRow).toBeUndefined();
+  });
+
+  it("4. RealtimeOutboxWorker two-phase safety: PG finalize failure after Redis accept recovers via lease expiry with stable eventId (at-least-once) and transitions to DLQ after maxAttempts", async () => {
+    const aliceId = await seedUser("p8w_outbox_alice");
+    const convId = randomUUID();
+    const okMsgId = randomUUID();
+    const failMsgId = randomUUID();
+
+    await adminDb.db.insert(conversations).values({
+      id: convId,
+      conversationType: "group_chat",
+      title: "Outbox Resilience Group",
+      createdByUserId: aliceId,
+      status: "active",
+      lastSeq: 2,
+    });
+    await adminDb.db.insert(messages).values([
+      {
+        id: failMsgId,
+        conversationId: convId,
+        seq: 1,
+        clientIdempotencyKey: `idem-${failMsgId}`,
+        senderUserId: aliceId,
+        status: "approved",
+        contentSha256: createHash("sha256").update("m1").digest("hex"),
+      },
+      {
+        id: okMsgId,
+        conversationId: convId,
+        seq: 2,
+        clientIdempotencyKey: `idem-${okMsgId}`,
+        senderUserId: aliceId,
+        status: "approved",
+        contentSha256: createHash("sha256").update("m2").digest("hex"),
+      },
+    ]);
+
+    const failOutboxId = randomUUID();
+    const okOutboxId = randomUUID();
+    const stableEventId = randomUUID();
+    const t0 = new Date();
+    await adminDb.db.insert(realtimeOutboxEvents).values([
+      {
+        id: failOutboxId,
+        eventId: stableEventId,
+        eventType: "message.new",
+        targetRoom: `conv:${convId}`,
+        payloadJson: { conversationId: convId, messageId: failMsgId, seq: 1 },
+        status: "pending",
+        nextAttemptAt: t0,
+        createdAt: t0,
+      },
+      {
+        id: okOutboxId,
+        eventType: "message.new",
+        targetRoom: `conv:${convId}`,
+        payloadJson: { conversationId: convId, messageId: okMsgId, seq: 2 },
+        status: "pending",
+        nextAttemptAt: t0,
+        createdAt: new Date(t0.getTime() + 10),
+      },
+    ]);
+
+    const sub = new Redis(REDIS_URL, { maxRetriesPerRequest: 2 });
+    const received: Array<{ eventId: string; payload: { messageId?: string } }> = [];
+    await sub.subscribe("ps:rt:events");
+    sub.on("message", (_ch, raw) => {
+      received.push(JSON.parse(raw) as { eventId: string; payload: { messageId?: string } });
+    });
+
+    // Attempt 1: Redis accepts BOTH events, then PG finalize fails ONLY on failOutboxId
+    const faultWorker = new RealtimeOutboxWorker(workerDb, redis, {
+      maxAttempts: 2,
+      leaseDurationMs: 5_000,
+      onBeforeFinalizeDispatched: (rowId) => {
+        if (rowId === failOutboxId) {
+          throw new Error("simulated_pg_commit_failure_after_redis_publish");
+        }
+      },
+    });
+    const batch1 = await faultWorker.runBatch(t0);
+    expect(batch1.claimed).toBe(2);
+    expect(batch1.dispatched).toBe(1);
+    expect(batch1.finalizeFailed).toBe(1);
+
+    // Sibling row okOutboxId MUST be dispatched cleanly (NOT rolled back by failOutboxId)
+    const [okAfter1] = await adminDb.db
+      .select()
+      .from(realtimeOutboxEvents)
+      .where(eq(realtimeOutboxEvents.id, okOutboxId));
+    expect(okAfter1!.status).toBe("dispatched");
+
+    // failOutboxId remains in 'processing' with attemptCount = 1 until lease expires
+    const [failAfter1] = await adminDb.db
+      .select()
+      .from(realtimeOutboxEvents)
+      .where(eq(realtimeOutboxEvents.id, failOutboxId));
+    expect(failAfter1!.status).toBe("processing");
+    expect(failAfter1!.attemptCount).toBe(1);
+
+    // Attempt 2 AFTER lease expires -> recovers lease and redelivers exact same eventId cleanly!
+    const healthyWorker = new RealtimeOutboxWorker(workerDb, redis, {
+      maxAttempts: 2,
+      leaseDurationMs: 5_000,
+    });
+    const tAfterLease = new Date(t0.getTime() + 6_000);
+    const batch2 = await healthyWorker.runBatch(tAfterLease);
+    expect(batch2.recoveredLeases).toBe(1);
+    expect(batch2.dispatched).toBe(1);
+
+    await new Promise((r) => setTimeout(r, 100));
+    const deliveredForFail = received.filter((e) => e.payload?.messageId === failMsgId);
+    expect(deliveredForFail.length).toBe(2);
+    // Both deliveries carry the exact same deterministic eventId so clients deduplicate cleanly
+    expect(deliveredForFail[0]!.eventId).toBe(stableEventId);
+    expect(deliveredForFail[1]!.eventId).toBe(stableEventId);
+
+    const [failAfter2] = await adminDb.db
+      .select()
+      .from(realtimeOutboxEvents)
+      .where(eq(realtimeOutboxEvents.id, failOutboxId));
+    expect(failAfter2!.status).toBe("dispatched");
+
+    // Verify stale-lease dead-lettering when maxAttempts is exhausted
+    const exhaustedId = randomUUID();
+    await adminDb.db.insert(realtimeOutboxEvents).values({
+      id: exhaustedId,
+      eventType: "message.new",
+      targetRoom: `conv:${convId}`,
+      payloadJson: { conversationId: convId, messageId: okMsgId, seq: 2 },
+      status: "processing",
+      attemptCount: 2,
+      leaseExpiresAt: new Date(t0.getTime() - 1_000),
+      createdAt: t0,
+    });
+    const dlqBatch = await healthyWorker.runBatch(new Date(t0.getTime() + 10_000));
+    expect(dlqBatch.deadLettered).toBe(1);
+    const [dlqRow] = await adminDb.db
+      .select()
+      .from(realtimeOutboxEvents)
+      .where(eq(realtimeOutboxEvents.id, exhaustedId));
+    expect(dlqRow!.status).toBe("dead");
+
+    await sub.quit();
+  });
+
+  it("5. RealtimeOutboxWorker suppresses stale message.new events for removed or quarantined messages on retry/replay", async () => {
+    const aliceId = await seedUser("p8w_suppress_alice");
+    const convId = randomUUID();
+    const removedMsgId = randomUUID();
+
+    await adminDb.db.insert(conversations).values({
+      id: convId,
+      conversationType: "group_chat",
+      title: "Suppression Test",
+      createdByUserId: aliceId,
+      status: "active",
+      lastSeq: 1,
+    });
+    await adminDb.db.insert(messages).values({
+      id: removedMsgId,
+      conversationId: convId,
+      seq: 1,
+      clientIdempotencyKey: `idem-${removedMsgId}`,
+      senderUserId: aliceId,
+      status: "removed",
+      contentSha256: createHash("sha256").update("removed").digest("hex"),
+    });
+
+    const outboxId = randomUUID();
+    await adminDb.db.insert(realtimeOutboxEvents).values({
+      id: outboxId,
+      eventType: "message.new",
+      targetRoom: `conv:${convId}`,
+      payloadJson: { conversationId: convId, messageId: removedMsgId, seq: 1 },
+      status: "pending",
+      nextAttemptAt: new Date(Date.now() - 1_000),
+    });
+
+    const sub = new Redis(REDIS_URL, { maxRetriesPerRequest: 2 });
+    const received: string[] = [];
+    await sub.subscribe("ps:rt:events");
+    sub.on("message", (_ch, raw) => received.push(raw));
+
+    const outboxWorker = new RealtimeOutboxWorker(workerDb, redis);
+    const res = await outboxWorker.runBatch();
+    expect(res.suppressed).toBe(1);
+    expect(res.dispatched).toBe(0);
+
+    await new Promise((r) => setTimeout(r, 100));
+    expect(received.some((p) => p.includes(removedMsgId))).toBe(false);
+    await sub.quit();
   });
 });

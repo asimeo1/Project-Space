@@ -40,9 +40,21 @@ Project Space provides **Classic Private Mail** (`/messages`, `/messages/compose
 ## 4. Reporting, Retention & Legal Holds
 
 - **Confidential Reporting (`POST /v1/messages/reports`):** Creates a standard `moderation_reports` record (`RPT-...`) referencing `message`, `conversation`, or `group_chat`. Reporters are never disclosed to reported users.
-- **Retention & Legal Holds:**
-  - Default provisional retention window is configurable via `app.messaging_config.default_retention_days` (provisional local default: `90` days; final production policy tracked in `docs/DECISION_REGISTER.md`).
-  - `purgePhase8ExpiredRecords` purges expired records only when `legal_hold = false`; any message or conversation under legal hold is strictly preserved until explicitly lifted by authorized Trust & Safety leadership with an audit reason.
+- **Retention Infrastructure vs. Owner-Approved Policy (Fail-Closed):**
+  - Technical retention columns (`retention_expires_at`, `legal_hold`) and worker purge machinery exist, **but destructive message-body purging is DISABLED by default (`message_body_purge_enabled = false`, `default_retention_days = NULL`, `MSG_BODY_PURGE_ENABLED = false`)**.
+  - Ordinary active user conversations are **never** automatically stamped with a 90-day expiration or destructively purged. Enabling `MSG_BODY_PURGE_ENABLED=true` or `RETENTION_PURGE_ENABLED=true` is hard-blocked in staging/production config until formal owner/legal retention schedules are approved (`docs/DECISION_REGISTER.md`: `MSG-LIMITS-AND-RETENTION`, `RETENTION`).
+  - Both message-level (`messages.legal_hold = true`) and conversation-level (`conversations.legal_hold = true`) legal holds strictly exempt records from any future purge until formally lifted by authorized Trust & Safety leadership with an audit reason.
+
+| Data Category | Storage / Mechanism | Current Enforced Behaviour | Approval Status |
+| --- | --- | --- | --- |
+| **Active conversations** | `app.messages` + `app.message_bodies` (AES-256-GCM) | `retention_expires_at = NULL`; destructive purge **disabled fail-closed** (`allowMessageBodyPurge = false`). No 90-day auto-deletion. | Pending owner approval (`MSG-LIMITS-AND-RETENTION`) |
+| **User-deleted copies** | `app.message_participant_visibility` + `cleared_before_seq` | Soft-hides for the requesting participant only; other participants retain their copy; does not delete underlying bodies or override legal holds. | Active (non-destructive) |
+| **Abandoned drafts** | `app.message_drafts` (AES-256-GCM, owner-bound AAD) | User-controlled deletion only; no automated production draft purge enabled. | Pending owner approval (`MSG-LIMITS-AND-RETENTION`) |
+| **Expired invitations** | `app.group_chat_invitations`, `app.community_invitations` | Transition to `expired` status after invite TTL; audit metadata retained. | Active (non-destructive) |
+| **Expired WebSocket tickets** | Redis `ps:ws:ticket:<sha256>` | Single-use atomic `GETDEL`; auto-expires in Redis (`<= 30s` TTL). | Active (ephemeral auth) |
+| **Operational events** | `app.realtime_outbox_events` (metadata-only, zero plaintext) | Dispatched rows purged after 24h; `dead` (DLQ) rows retained for operator triage. | Active (ephemeral ops) |
+| **Security audit data** | `app.audit_logs`, `app.auth_security_events`, `app.messaging_admin_actions`, `app.evidence_access_history` | Append-only immutable audit trail; **never** purged by messaging retention workers. | Active (immutable) |
+| **Legal evidence** | `messages.legal_hold = true`, `conversations.legal_hold = true`, `app.moderation_evidence_items` | Strictly exempt from all automated and manual retention purges until formal authorized release. | Active (fail-closed) |
 
 ## 5. Messaging Admin Portal (12 Views, Isolated Verdana Shell)
 
@@ -52,7 +64,7 @@ Located at `/admin/messaging` (strictly isolated from public Courier New UI):
 3. Reported Conversations
 4. Reported Messages
 5. Group Chats Directory
-6. Case Investigation Context (strict RBAC: `investigations.conversation` — `trust_safety_lead` + fresh Step-Up MFA + active target-bound `investigation_access_grants` row + immutable `evidence_access_history` logging)
+6. Case Investigation Context (strict RBAC: `investigations.conversation` — `trust_safety_lead` / `legal_compliance` / `super_admin` + fresh Step-Up MFA + independent-approver active `investigation_access_grants` row locked via `FOR SHARE` + mandatory active `moderation_cases` binding + mandatory `target_conversation_id` binding + staff hierarchy protection + bounded `<= 21`-message window + fail-closed decryption provider error handling + `Cache-Control: no-store` response confidentiality headers + immutable `evidence_access_history` / `messaging_admin_actions` / `audit_logs` records; zero plaintext in general application logs)
 7. User Messaging Lookup
 8. Abuse Signals
 9. Restrictions & Locks (lock, quarantine, remove, restore with mandatory reason)

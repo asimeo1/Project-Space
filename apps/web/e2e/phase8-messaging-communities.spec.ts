@@ -221,9 +221,18 @@ test.describe("Phase 8 — Messaging, Instant Messenger, Group Chats & Communiti
         alicePage.getByText(`Classic Private Mail works in Phase 8 (${suffix})`),
       ).toBeVisible({ timeout: 15_000 });
 
-      // 4. Two-browser real-time Instant Messenger & Group Chat
+      // 4. Two-browser real-time Instant Messenger: live messaging, P8-REV-01 typing & P8-REV-02 presence
       await alicePage.goto("/messages/im");
       await bobPage.goto("/messages/im");
+      await expect(alicePage.locator('[data-testid="ws-connection-status"]')).toContainText(
+        "Live",
+        {
+          timeout: 15_000,
+        },
+      );
+      await expect(bobPage.locator('[data-testid="ws-connection-status"]')).toContainText("Live", {
+        timeout: 15_000,
+      });
 
       // Alice opens direct IM with Bob
       await alicePage.getByRole("button", { name: /\+ Direct Chat/i }).click();
@@ -242,11 +251,79 @@ test.describe("Phase 8 — Messaging, Instant Messenger, Group Chats & Communiti
         timeout: 15_000,
       });
 
-      // Bob sees conversation and receives the IM message
+      // Bob opens the conversation and receives the IM message
       await bobPage.reload();
+      await expect(bobPage.locator('[data-testid="ws-connection-status"]')).toContainText("Live", {
+        timeout: 15_000,
+      });
       await bobPage.getByText(new RegExp(aliceUser, "i")).first().click();
       await expect(bobPage.getByText(`Live IM ping from Alice ${suffix}`)).toBeVisible({
         timeout: 15_000,
+      });
+
+      // P8-REV-01 Two-browser live typing indicator verification (start -> visible on Bob -> stop -> hidden)
+      await alicePage.locator('[data-testid="im-message-input"]').fill("Typing live right now...");
+      await expect(bobPage.locator('[data-testid="im-typing-indicator"]')).toContainText(
+        aliceUser,
+        { timeout: 10_000 },
+      );
+      await alicePage.locator('[data-testid="im-message-input"]').fill("");
+      await expect(bobPage.locator('[data-testid="im-typing-indicator"]')).toHaveCount(0, {
+        timeout: 10_000,
+      });
+
+      // P8-REV-02 Two-browser live presence verification:
+      // Privacy-first default (showOnlineStatus=false) -> Bob observes Alice as offline initially
+      const bobAlicePresence = bobPage.locator(`[data-testid="peer-presence-${aliceUser}"]`);
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "offline", {
+        timeout: 10_000,
+      });
+
+      // Alice opts into sharing online status -> Bob immediately observes "online" via live privacy.updated push
+      await alicePage.evaluate(async (csrf) => {
+        const res = await fetch("/api/me/privacy", {
+          method: "PATCH",
+          credentials: "include",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: JSON.stringify({ showOnlineStatus: true }),
+        });
+        if (!res.ok) throw new Error(`privacy update failed: ${res.status}`);
+      }, alice.csrfToken);
+
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "online", {
+        timeout: 10_000,
+      });
+
+      await alicePage.selectOption('[data-testid="im-presence-select"]', "away");
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "away", {
+        timeout: 10_000,
+      });
+
+      await alicePage.selectOption('[data-testid="im-presence-select"]', "invisible");
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "offline", {
+        timeout: 10_000,
+      });
+
+      // Reload Alice while Invisible: Alice restores Invisible and Bob MUST STILL see "offline" (never Online!)
+      await alicePage.reload();
+      await expect(alicePage.locator('[data-testid="ws-connection-status"]')).toContainText(
+        "Live",
+        {
+          timeout: 15_000,
+        },
+      );
+      await expect(alicePage.locator('[data-testid="im-presence-select"]')).toHaveValue(
+        "invisible",
+        { timeout: 10_000 },
+      );
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "offline", {
+        timeout: 10_000,
+      });
+
+      // Switch Alice back to Online and verify Bob observes Online again
+      await alicePage.selectOption('[data-testid="im-presence-select"]', "online");
+      await expect(bobAlicePresence).toHaveAttribute("data-presence-status", "online", {
+        timeout: 10_000,
       });
 
       // 5. Communities: Alice creates a community + posts Community Discussion -> isolated from /forum

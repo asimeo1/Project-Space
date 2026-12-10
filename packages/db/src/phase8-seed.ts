@@ -116,7 +116,8 @@ export async function seedPhase8CommunitiesAndMessaging(
       maxImBodyChars: 4000,
       maxMailBodyChars: 16000,
       maxAttachmentsPerMessage: 4,
-      defaultRetentionDays: 90,
+      defaultRetentionDays: null,
+      messageBodyPurgeEnabled: false,
       changeReason: "phase8_provisional_default",
     })
     .onConflictDoNothing();

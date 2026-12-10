@@ -865,7 +865,7 @@ export async function provisionDatabaseRoles(
       `GRANT SELECT, INSERT, DELETE ON "app"."message_search_tokens" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."realtime_outbox_events" TO ${workerIdent}`,
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."realtime_outbox_events" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT ON "app"."community_categories", "app"."community_config", "app"."messaging_config", "app"."community_members", "app"."community_invitations", "app"."group_chat_invitations" TO ${workerIdent}`,

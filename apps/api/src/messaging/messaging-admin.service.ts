@@ -52,6 +52,7 @@ export interface Phase8AdminActor {
  */
 export class MessagingAdminService {
   private readonly keyRingConfig: MessageKeyRingConfig;
+  private readonly appEnv: string;
 
   constructor(
     private readonly dbHandle: DbHandle,
@@ -59,6 +60,7 @@ export class MessagingAdminService {
     private readonly rbacService: RbacService,
     private readonly removalService: RemovalPropagationService,
   ) {
+    this.appEnv = config.public.appEnv;
     this.keyRingConfig = {
       provider: config.messaging.encryption.provider,
       activeKeyVersion: config.messaging.encryption.activeKeyVersion,
@@ -237,9 +239,9 @@ export class MessagingAdminService {
     },
     now: Date = new Date(),
   ) {
-    // Verify staff status & fresh step-up first, then bind targetUserId from the active grant for RbacService investigation boundary check
-    const [grant] = await this.dbHandle.db
-      .select()
+    // Preliminary auth + fresh MFA step-up check (staff role + permission + recent step-up)
+    const [preGrant] = await this.dbHandle.db
+      .select({ targetUserId: investigationAccessGrants.targetUserId })
       .from(investigationAccessGrants)
       .where(
         and(
@@ -252,11 +254,11 @@ export class MessagingAdminService {
       )
       .limit(1);
 
-    await this.requireAuth(actor, {
+    const actorAuth = await this.requireAuth(actor, {
       permission: "investigations.conversation",
       requireStepUp: true,
       investigationScope: "private_messages",
-      targetUserId: grant?.targetUserId ?? undefined,
+      targetUserId: preGrant?.targetUserId ?? undefined,
     });
 
     const cleanReason = input.reason.trim();
@@ -268,192 +270,401 @@ export class MessagingAdminService {
       });
     }
 
-    if (!grant) {
-      throw new AuthApiError({
-        statusCode: HttpStatus.FORBIDDEN,
-        code: "INVESTIGATION_GRANT_REQUIRED",
-        message:
-          "Active, unexpired target-bound investigation_access_grant with scope private_messages is required.",
-      });
-    }
+    type LockedGrantRow = {
+      id: string;
+      case_ref: string;
+      grantee_user_id: string;
+      granted_by_user_id: string | null;
+      target_user_id: string | null;
+      target_conversation_id: string | null;
+      resource_scope: string;
+      expires_at: Date | string;
+      revoked_at: Date | string | null;
+    };
 
-    const [conv] = await this.dbHandle.db
-      .select()
-      .from(conversations)
-      .where(eq(conversations.id, input.conversationId))
-      .limit(1);
-    if (!conv) {
-      throw new AuthApiError({
-        statusCode: HttpStatus.NOT_FOUND,
-        code: "CONVERSATION_NOT_FOUND",
-        message: "Conversation not found.",
-      });
-    }
+    const ACTIVE_CASE_STATUSES = new Set(["open", "triaging", "under_review", "escalated"]);
 
-    const participants = await this.dbHandle.db
-      .select({
-        userId: conversationParticipants.userId,
-        username: users.username,
-        role: conversationParticipants.role,
-        membershipStatus: conversationParticipants.membershipStatus,
-      })
-      .from(conversationParticipants)
-      .innerJoin(users, eq(users.id, conversationParticipants.userId))
-      .where(eq(conversationParticipants.conversationId, input.conversationId));
+    const failureHolder: {
+      ctx: {
+        grantId: string;
+        caseRef: string;
+        targetUserId: string;
+        messageId: string;
+      } | null;
+    } = { ctx: null };
 
-    if (grant.targetUserId && !participants.some((p) => p.userId === grant.targetUserId)) {
-      throw new AuthApiError({
-        statusCode: HttpStatus.FORBIDDEN,
-        code: "GRANT_TARGET_MISMATCH",
-        message: "Investigation grant does not cover participants of this conversation.",
-      });
-    }
+    try {
+      return await withTransaction(this.dbHandle.db, async (tx) => {
+        // 1. Lock the grant row (FOR SHARE) inside TX to serialize against concurrent revocation!
+        const lockedRes = await tx.execute(
+          sql`SELECT id, case_ref, grantee_user_id, granted_by_user_id, target_user_id,
+                     target_conversation_id, resource_scope, expires_at, revoked_at
+              FROM app.investigation_access_grants
+              WHERE id = ${input.grantId}::uuid
+              FOR SHARE`,
+        );
+        const grant = lockedRes.rows[0] as LockedGrantRow | undefined;
 
-    let minSeq = 1;
-    let maxSeq = conv.lastSeq;
-    if (input.anchorMessageId) {
-      const [anchor] = await this.dbHandle.db
-        .select({ seq: messages.seq })
-        .from(messages)
-        .where(
-          and(
-            eq(messages.id, input.anchorMessageId),
-            eq(messages.conversationId, input.conversationId),
-          ),
-        )
-        .limit(1);
-      if (!anchor) {
-        throw new AuthApiError({
-          statusCode: HttpStatus.NOT_FOUND,
-          code: "ANCHOR_MESSAGE_NOT_FOUND",
-          message: "Anchor message not found in conversation.",
-        });
-      }
-      minSeq = Math.max(1, anchor.seq - 10);
-      maxSeq = anchor.seq + 10;
-    } else {
-      minSeq = Math.max(1, conv.lastSeq - 19);
-      maxSeq = conv.lastSeq;
-    }
+        const expiresAtDate = grant ? new Date(grant.expires_at) : null;
+        if (
+          !grant ||
+          grant.grantee_user_id !== actor.userId ||
+          grant.resource_scope !== "private_messages" ||
+          grant.revoked_at !== null ||
+          !expiresAtDate ||
+          expiresAtDate.getTime() <= now.getTime()
+        ) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "INVESTIGATION_GRANT_REQUIRED",
+            message:
+              "Active, unexpired, unrevoked investigation_access_grant with scope private_messages is required.",
+          });
+        }
 
-    const msgRows = await this.dbHandle.db
-      .select({
-        id: messages.id,
-        seq: messages.seq,
-        senderUserId: messages.senderUserId,
-        senderUsername: users.username,
-        status: messages.status,
-        legalHold: messages.legalHold,
-        createdAt: messages.createdAt,
-        bodyCiphertext: messageBodies.bodyCiphertext,
-        keyVersion: messageBodies.keyVersion,
-      })
-      .from(messages)
-      .innerJoin(users, eq(users.id, messages.senderUserId))
-      .leftJoin(messageBodies, eq(messageBodies.messageId, messages.id))
-      .where(
-        and(
-          eq(messages.conversationId, input.conversationId),
-          gte(messages.seq, minSeq),
-          lte(messages.seq, maxSeq),
-        ),
-      )
-      .orderBy(asc(messages.seq))
-      .limit(21);
+        // 2. Separation of duties & no self-investigation (defense in depth)
+        if (!grant.granted_by_user_id || grant.granted_by_user_id === actor.userId) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "SEPARATION_OF_DUTIES_VIOLATION",
+            message: "Investigation grant must be issued by an independent authorized approver.",
+          });
+        }
 
-    await withTransaction(this.dbHandle.db, async (tx) => {
-      const [caseRow] = await tx
-        .select({ id: moderationCases.id })
-        .from(moderationCases)
-        .where(eq(moderationCases.caseRef, grant.caseRef))
-        .limit(1);
+        if (!grant.target_user_id || grant.target_user_id === actor.userId) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "GRANT_TARGET_MISMATCH",
+            message: "Investigation grant must target another specific user account.",
+          });
+        }
 
-      await tx.insert(evidenceAccessHistory).values({
-        id: randomUUID(),
-        caseId: caseRow?.id ?? null,
-        targetUserId: grant.targetUserId ?? null,
-        actorUserId: actor.userId,
-        grantId: grant.id,
-        action: "view",
-        resourceScope: "private_messages",
-        reason: cleanReason,
-        requestId: actor.requestId,
-        createdAt: now,
-      });
+        // 3. Mandatory conversation binding — prevents reusing a grant for unrelated conversations
+        if (
+          !grant.target_conversation_id ||
+          grant.target_conversation_id !== input.conversationId
+        ) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "GRANT_CONVERSATION_MISMATCH",
+            message:
+              "Investigation grant is not bound to this conversation and cannot be reused across conversations.",
+          });
+        }
 
-      await tx.insert(messagingAdminActions).values({
-        id: randomUUID(),
-        actorUserId: actor.userId,
-        actionType: "investigation_context_read",
-        targetType: "conversation",
-        targetId: input.conversationId,
-        reason: cleanReason,
-        metadataJson: {
-          grantId: grant.id,
-          caseRef: grant.caseRef,
-          anchorMessageId: input.anchorMessageId ?? null,
-          minSeq,
-          maxSeq,
-          returnedCount: msgRows.length,
-        },
-        createdAt: now,
-      });
+        // 4. Staff hierarchy check: inspecting another staff member requires super_admin
+        const targetAuth = await this.rbacService.getLiveAuthorizationSnapshot(
+          tx,
+          grant.target_user_id,
+        );
+        if (targetAuth.isStaff && !actorAuth.roleKeys.includes("super_admin")) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "STAFF_HIERARCHY_VIOLATION",
+            message:
+              "Only a super_admin may inspect private message context targeting a staff account.",
+          });
+        }
 
-      await recordAuditLog(tx, {
-        category: "admin.messaging.investigation_access",
-        actorUserId: actor.userId,
-        targetUserId: grant.targetUserId ?? undefined,
-        outcome: "success",
-        requestId: actor.requestId,
-        sourceContext: "admin_messaging_investigation",
-        meta: {
-          grantId: grant.id,
-          caseRef: grant.caseRef,
-          conversationId: input.conversationId,
-          minSeq,
-          maxSeq,
-        },
-      });
-    });
+        // 5. Mandatory active moderation case association (never allow null/closed/unrelated case)
+        const [caseRow] = await tx
+          .select({
+            id: moderationCases.id,
+            status: moderationCases.status,
+            subjectUserId: moderationCases.subjectUserId,
+          })
+          .from(moderationCases)
+          .where(eq(moderationCases.caseRef, grant.case_ref))
+          .limit(1);
 
-    return {
-      conversation: {
-        id: conv.id,
-        type: conv.conversationType,
-        status: conv.status,
-        title: conv.title,
-        participants,
-      },
-      window: { minSeq, maxSeq },
-      grant: { id: grant.id, caseRef: grant.caseRef, expiresAt: grant.expiresAt },
-      messages: msgRows.map((m) => {
-        let body = "";
-        if (m.bodyCiphertext && m.keyVersion) {
-          try {
-            body = unsealMessageText({
-              ciphertext: m.bodyCiphertext,
-              keyVersion: m.keyVersion,
-              scope: "message_body",
-              ownerOrConversationId: input.conversationId,
-              recordId: m.id,
-              keyRing: this.keyRingConfig,
-            });
-          } catch {
-            body = "[DECRYPTION_FAILED]";
+        if (!caseRow || !ACTIVE_CASE_STATUSES.has(caseRow.status)) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "ACTIVE_CASE_REQUIRED",
+            message:
+              "A valid, active moderation case association is required to decrypt private messages.",
+          });
+        }
+
+        const caseReports = await tx
+          .select({
+            resourceType: moderationReports.targetResourceType,
+            resourceId: moderationReports.targetResourceId,
+            targetUserId: moderationReports.targetUserId,
+          })
+          .from(moderationReports)
+          .where(eq(moderationReports.caseId, caseRow.id))
+          .limit(50);
+
+        let caseBoundToConversation = false;
+        for (const rep of caseReports) {
+          if (
+            (rep.resourceType === "conversation" || rep.resourceType === "group_chat") &&
+            rep.resourceId === input.conversationId
+          ) {
+            caseBoundToConversation = true;
+            break;
+          }
+          if (rep.resourceType === "message" && rep.resourceId) {
+            const [msgMatch] = await tx
+              .select({ id: messages.id })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.id, rep.resourceId),
+                  eq(messages.conversationId, input.conversationId),
+                ),
+              )
+              .limit(1);
+            if (msgMatch) {
+              caseBoundToConversation = true;
+              break;
+            }
           }
         }
+        const caseBoundToTargetUser =
+          caseRow.subjectUserId === grant.target_user_id ||
+          caseReports.some((r) => r.targetUserId === grant.target_user_id);
+
+        if (!caseBoundToConversation && !caseBoundToTargetUser) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "CASE_NOT_BOUND_TO_CONVERSATION",
+            message:
+              "Referenced moderation case is unrelated to this conversation and target account.",
+          });
+        }
+
+        // 6. Verify conversation & target participant binding
+        const [conv] = await tx
+          .select()
+          .from(conversations)
+          .where(eq(conversations.id, input.conversationId))
+          .limit(1);
+        if (!conv) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.NOT_FOUND,
+            code: "CONVERSATION_NOT_FOUND",
+            message: "Conversation not found.",
+          });
+        }
+
+        const participants = await tx
+          .select({
+            userId: conversationParticipants.userId,
+            username: users.username,
+            role: conversationParticipants.role,
+            membershipStatus: conversationParticipants.membershipStatus,
+          })
+          .from(conversationParticipants)
+          .innerJoin(users, eq(users.id, conversationParticipants.userId))
+          .where(eq(conversationParticipants.conversationId, input.conversationId));
+
+        if (!participants.some((p) => p.userId === grant.target_user_id)) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "GRANT_TARGET_MISMATCH",
+            message: "Investigation grant does not cover participants of this conversation.",
+          });
+        }
+
+        // 7. Strictly bounded message window (anchor ± 10 or latest <= 20; max 21 rows)
+        let minSeq = 1;
+        let maxSeq = conv.lastSeq;
+        if (input.anchorMessageId) {
+          const [anchor] = await tx
+            .select({ seq: messages.seq })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.id, input.anchorMessageId),
+                eq(messages.conversationId, input.conversationId),
+              ),
+            )
+            .limit(1);
+          if (!anchor) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.NOT_FOUND,
+              code: "ANCHOR_MESSAGE_NOT_FOUND",
+              message: "Anchor message not found in conversation.",
+            });
+          }
+          minSeq = Math.max(1, anchor.seq - 10);
+          maxSeq = anchor.seq + 10;
+        } else {
+          minSeq = Math.max(1, conv.lastSeq - 19);
+          maxSeq = conv.lastSeq;
+        }
+
+        const msgRows = await tx
+          .select({
+            id: messages.id,
+            seq: messages.seq,
+            senderUserId: messages.senderUserId,
+            senderUsername: users.username,
+            status: messages.status,
+            legalHold: messages.legalHold,
+            createdAt: messages.createdAt,
+            bodyCiphertext: messageBodies.bodyCiphertext,
+            keyVersion: messageBodies.keyVersion,
+          })
+          .from(messages)
+          .innerJoin(users, eq(users.id, messages.senderUserId))
+          .leftJoin(messageBodies, eq(messageBodies.messageId, messages.id))
+          .where(
+            and(
+              eq(messages.conversationId, input.conversationId),
+              gte(messages.seq, minSeq),
+              lte(messages.seq, maxSeq),
+            ),
+          )
+          .orderBy(asc(messages.seq))
+          .limit(21);
+
+        // 8. Decrypt fail-closed BEFORE committing success audit; provider errors never return 200 OK
+        const decryptedMessages: Array<{
+          id: string;
+          seq: number;
+          senderUserId: string;
+          senderUsername: string;
+          status: string;
+          legalHold: boolean;
+          body: string;
+          createdAt: Date;
+        }> = [];
+
+        for (const m of msgRows) {
+          let body = "";
+          if (m.bodyCiphertext && m.keyVersion) {
+            try {
+              body = unsealMessageText({
+                ciphertext: m.bodyCiphertext,
+                keyVersion: m.keyVersion,
+                scope: "message_body",
+                ownerOrConversationId: input.conversationId,
+                recordId: m.id,
+                keyRing: this.keyRingConfig,
+              });
+            } catch {
+              failureHolder.ctx = {
+                grantId: grant.id,
+                caseRef: grant.case_ref,
+                targetUserId: grant.target_user_id,
+                messageId: m.id,
+              };
+              throw new AuthApiError({
+                statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+                code: "MESSAGE_DECRYPTION_PROVIDER_ERROR",
+                message:
+                  "Unable to decrypt message context: key provider unavailable or ciphertext integrity check failed.",
+              });
+            }
+          }
+          decryptedMessages.push({
+            id: m.id,
+            seq: m.seq,
+            senderUserId: m.senderUserId,
+            senderUsername: m.senderUsername,
+            status: m.status,
+            legalHold: m.legalHold,
+            body,
+            createdAt: m.createdAt,
+          });
+        }
+
+        // 9. Durable multi-table access audit (guaranteed non-null caseId, zero plaintext stored)
+        await tx.insert(evidenceAccessHistory).values({
+          id: randomUUID(),
+          caseId: caseRow.id,
+          targetUserId: grant.target_user_id,
+          actorUserId: actor.userId,
+          grantId: grant.id,
+          action: "view",
+          resourceScope: "private_messages",
+          reason: cleanReason,
+          requestId: actor.requestId,
+          createdAt: now,
+        });
+
+        await tx.insert(messagingAdminActions).values({
+          id: randomUUID(),
+          actorUserId: actor.userId,
+          actionType: "investigation_context_read",
+          targetType: "conversation",
+          targetId: input.conversationId,
+          reason: cleanReason,
+          metadataJson: {
+            grantId: grant.id,
+            caseId: caseRow.id,
+            caseRef: grant.case_ref,
+            anchorMessageId: input.anchorMessageId ?? null,
+            minSeq,
+            maxSeq,
+            returnedCount: decryptedMessages.length,
+          },
+          createdAt: now,
+        });
+
+        await recordAuditLog(tx, {
+          category: "admin.messaging.investigation_access",
+          actorUserId: actor.userId,
+          targetUserId: grant.target_user_id,
+          outcome: "success",
+          requestId: actor.requestId,
+          sourceContext: "admin_messaging_investigation",
+          meta: {
+            grantId: grant.id,
+            caseId: caseRow.id,
+            caseRef: grant.case_ref,
+            conversationId: input.conversationId,
+            minSeq,
+            maxSeq,
+            returnedCount: decryptedMessages.length,
+          },
+        });
+
         return {
-          id: m.id,
-          seq: m.seq,
-          senderUserId: m.senderUserId,
-          senderUsername: m.senderUsername,
-          status: m.status,
-          legalHold: m.legalHold,
-          body,
-          createdAt: m.createdAt,
+          conversation: {
+            id: conv.id,
+            type: conv.conversationType,
+            status: conv.status,
+            title: conv.title,
+            participants,
+          },
+          window: { minSeq, maxSeq },
+          grant: {
+            id: grant.id,
+            caseId: caseRow.id,
+            caseRef: grant.case_ref,
+            expiresAt: expiresAtDate,
+          },
+          messages: decryptedMessages,
         };
-      }),
-    };
+      });
+    } catch (err) {
+      // Persist durable failure audit when decryption provider fails (never log plaintext or keys!)
+      if (failureHolder.ctx) {
+        const failCtx = failureHolder.ctx;
+        await withTransaction(this.dbHandle.db, async (auditTx) => {
+          await recordAuditLog(auditTx, {
+            category: "admin.messaging.investigation_access",
+            actorUserId: actor.userId,
+            targetUserId: failCtx.targetUserId,
+            outcome: "failure",
+            requestId: actor.requestId,
+            sourceContext: "admin_messaging_investigation",
+            meta: {
+              grantId: failCtx.grantId,
+              caseRef: failCtx.caseRef,
+              conversationId: input.conversationId,
+              failedMessageId: failCtx.messageId,
+              errorCode: "MESSAGE_DECRYPTION_PROVIDER_ERROR",
+            },
+          });
+        }).catch(() => {});
+      }
+      throw err;
+    }
   }
 
   async getDeliveryHealth(actor: Phase8AdminActor) {
@@ -655,7 +866,8 @@ export class MessagingAdminService {
       maxGroupInvitesPerDay?: number;
       maxWsConnectionsPerUser?: number;
       maxAttachmentsPerMessage?: number;
-      defaultRetentionDays?: number;
+      defaultRetentionDays?: number | null;
+      messageBodyPurgeEnabled?: boolean;
       reason: string;
     },
     now: Date = new Date(),
@@ -673,6 +885,15 @@ export class MessagingAdminService {
       });
     }
 
+    if (input.messageBodyPurgeEnabled === true && this.appEnv !== "local") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "RETENTION_POLICY_UNAPPROVED",
+        message:
+          "Enabling destructive message body purge is forbidden until MSG-LIMITS-AND-RETENTION is formally approved.",
+      });
+    }
+
     const created = await withTransaction(this.dbHandle.db, async (tx) => {
       const [prev] = await tx
         .select()
@@ -686,6 +907,15 @@ export class MessagingAdminService {
         .update(messagingConfig)
         .set({ isActive: false })
         .where(eq(messagingConfig.isActive, true));
+
+      const nextRetentionDays =
+        input.defaultRetentionDays !== undefined
+          ? input.defaultRetentionDays
+          : (prev?.defaultRetentionDays ?? null);
+      const nextPurgeEnabled =
+        input.messageBodyPurgeEnabled !== undefined
+          ? input.messageBodyPurgeEnabled
+          : (prev?.messageBodyPurgeEnabled ?? false);
 
       const [nextRow] = await tx
         .insert(messagingConfig)
@@ -701,7 +931,8 @@ export class MessagingAdminService {
             input.maxWsConnectionsPerUser ?? prev?.maxWsConnectionsPerUser ?? 5,
           maxAttachmentsPerMessage:
             input.maxAttachmentsPerMessage ?? prev?.maxAttachmentsPerMessage ?? 4,
-          defaultRetentionDays: input.defaultRetentionDays ?? prev?.defaultRetentionDays ?? 90,
+          defaultRetentionDays: nextRetentionDays,
+          messageBodyPurgeEnabled: nextPurgeEnabled,
           updatedByUserId: actor.userId,
           changeReason: cleanReason,
           createdAt: now,
