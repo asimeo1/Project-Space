@@ -110,4 +110,13 @@ CI must exist **before** substantial auth implementation completes (milestone 1A
 - Bounded local catalogue benchmarks (`scripts/benchmark-phase5-catalogue.mjs`)
 - Headless Chromium E2E spec (`apps/web/e2e/phase5-assets-layouts.spec.ts`)
 
+### Phase 6 Social Feed, Blogs, Bulletins & Governance verification suite
+
+- Blog HTML sanitizer (`parse5` XSS/link/media allowlist), hashtag NFKC normalizer, and Blog Quality Engine unit tests (`packages/moderation/src/blogs/*.test.ts`: spam/duplicate/entropy/burst rejection, prompt-injection isolation, provider-outage fail-closed behavior, and fairness fixtures for short poetry, personal diaries, slang, and non-native writing)
+- Database migration `0015` (32 new `app` tables -> 101 total, 41 blog categories seed, least-privilege role enforcement on PG 16 & PG 17)
+- Social/Blogs/Bulletins/Notifications/Admin API integration tests (`apps/api/src/social/phase6-social.integration.test.ts`: posts/drafts/reactions/saved/2-level comments/hashtags/search, privacy+minor+block+parent-inherited media matrix, all 19 `REQ-BLOG-023` mandatory blog scenarios, bulletins+notifications live revalidation, and 13-view Blogs Admin RBAC + Step-Up MFA)
+- Worker integration tests (`apps/worker/src/phase6-workers.integration.test.ts`: `BlogQualityWorker`, `ScheduledPublicationWorker` including `schedule_blocked_enforcement`, `BlogRankingWorker`, `EngagementFraudWorker`, `BulletinExpiryWorker`, and `retro_worker_runtime` permission-denied boundary on `post_drafts`/`blog_drafts`)
+- Bounded local workstation benchmarks (`scripts/benchmark-phase6-social.mjs` — explicitly local workstation baselines only)
+- Headless Chromium E2E spec (`apps/web/e2e/phase6-social-blogs-bulletins.spec.ts` desktop + `390x844` mobile, zero external requests, Courier New vs Verdana `.admin-shell` isolation)
+
 Do not claim tests passed unless executed.

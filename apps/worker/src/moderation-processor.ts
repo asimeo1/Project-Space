@@ -814,6 +814,7 @@ export class ModerationJobProcessor {
       );
       await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
       await this.applyPhase5CommunityLayoutOutcome(commitClient, item.id, outcome.targetState, now);
+      await this.applyPhase6SocialModerationOutcome(commitClient, item.id, outcome.targetState, now);
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1442,6 +1443,218 @@ export class ModerationJobProcessor {
            AND status = 'pending_automated_moderation'`,
         [rev.id, nowIso],
       );
+    }
+  }
+
+  /**
+   * Phase 6 Social Feed, Comments, Blogs & Bulletins Worker Moderation Outcome Hook.
+   * Uses strictly least-privilege worker grants (ZERO access to `post_drafts`/`blog_drafts`).
+   */
+  private async applyPhase6SocialModerationOutcome(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+
+    // 1. Post revisions
+    const pRev = (
+      await client.query<{
+        id: string;
+        post_id: string;
+        revision_number: number;
+        body_text: string;
+        mood_text: string | null;
+        visibility: string;
+      }>(
+        `SELECT id, post_id, revision_number, body_text, mood_text, visibility
+         FROM app.post_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (pRev) {
+      if (targetState === "approved") {
+        await client.query(
+          `UPDATE app.post_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [pRev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.posts
+           SET status = 'published', body_text = $2, mood_text = $3, visibility = $4,
+               published_revision_id = $5::uuid,
+               published_revision_number = $6, published_at = COALESCE(published_at, $7::timestamptz),
+               updated_at = $7::timestamptz
+           WHERE id = $1::uuid AND published_revision_number <= $6`,
+          [
+            pRev.post_id,
+            pRev.body_text,
+            pRev.mood_text,
+            pRev.visibility,
+            pRev.id,
+            pRev.revision_number,
+            nowIso,
+          ],
+        );
+      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+        await client.query(
+          `UPDATE app.post_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [pRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        await client.query(
+          `UPDATE app.posts
+           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
+               updated_at = $4::timestamptz
+           WHERE id = $1::uuid`,
+          [pRev.post_id, pRev.id, targetState, nowIso],
+        );
+      }
+      return;
+    }
+
+    // 2. Blog revisions (never auto-publish future scheduled blogs!)
+    const bRev = (
+      await client.query<{
+        id: string;
+        blog_id: string;
+        revision_number: number;
+        title: string;
+        category_id: string;
+        excerpt: string;
+        sanitized_html: string;
+        plain_text: string;
+        content_sha256: string;
+        simhash64: string;
+        mood_text: string | null;
+        cover_media_id: string | null;
+        visibility: string;
+        comment_policy: string;
+      }>(
+        `SELECT id, blog_id, revision_number, title, category_id, excerpt, sanitized_html,
+                plain_text, content_sha256, simhash64, mood_text, cover_media_id, visibility, comment_policy
+         FROM app.blog_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (bRev) {
+      const blog = (
+        await client.query<{
+          schedule_status: string;
+          scheduled_publish_at: Date | null;
+        }>(`SELECT schedule_status, scheduled_publish_at FROM app.blogs WHERE id = $1::uuid LIMIT 1`, [
+          bRev.blog_id,
+        ])
+      ).rows[0];
+      const isFutureScheduled =
+        blog?.schedule_status === "scheduled" &&
+        blog.scheduled_publish_at &&
+        new Date(blog.scheduled_publish_at).getTime() > now.getTime();
+
+      if (targetState === "approved" && !isFutureScheduled) {
+        await client.query(
+          `UPDATE app.blog_revisions SET status = 'approved_published' WHERE id = $1::uuid`,
+          [bRev.id],
+        );
+        await client.query(
+          `UPDATE app.blogs
+           SET status = 'published', title = $2, category_id = $3::uuid, excerpt = $4,
+               sanitized_html = $5, plain_text = $6, content_sha256 = $7, simhash64 = $8,
+               mood_text = $9, cover_media_id = $10::uuid, visibility = $11, comment_policy = $12,
+               published_revision_id = $13::uuid, published_revision_number = $14,
+               published_at = COALESCE(published_at, $15::timestamptz),
+               quality_state = 'pending', updated_at = $15::timestamptz
+           WHERE id = $1::uuid AND published_revision_number <= $14`,
+          [
+            bRev.blog_id,
+            bRev.title,
+            bRev.category_id,
+            bRev.excerpt,
+            bRev.sanitized_html,
+            bRev.plain_text,
+            bRev.content_sha256,
+            bRev.simhash64,
+            bRev.mood_text,
+            bRev.cover_media_id,
+            bRev.visibility,
+            bRev.comment_policy,
+            bRev.id,
+            bRev.revision_number,
+            nowIso,
+          ],
+        );
+      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+        await client.query(
+          `UPDATE app.blog_revisions SET status = $2 WHERE id = $1::uuid`,
+          [bRev.id, targetState === "rejected" ? "rejected" : "quarantined"],
+        );
+        await client.query(
+          `UPDATE app.blogs
+           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
+               quality_state = CASE WHEN $3 = 'quarantined' THEN 'quarantined_safety' WHEN $3 = 'removed' THEN 'removed' ELSE 'rejected_spam' END,
+               updated_at = $4::timestamptz
+           WHERE id = $1::uuid`,
+          [bRev.blog_id, bRev.id, targetState, nowIso],
+        );
+      }
+      return;
+    }
+
+    // 3. Bulletin revisions
+    const bulRev = (
+      await client.query<{
+        id: string;
+        bulletin_id: string;
+        revision_number: number;
+        subject: string;
+        body_text: string;
+        visibility: string;
+      }>(
+        `SELECT id, bulletin_id, revision_number, subject, body_text, visibility
+         FROM app.bulletin_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (bulRev) {
+      if (targetState === "approved") {
+        await client.query(
+          `UPDATE app.bulletin_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [bulRev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.bulletins
+           SET status = 'published', subject = $2, body_text = $3, visibility = $4,
+               published_revision_id = $5::uuid,
+               published_revision_number = $6, published_at = COALESCE(published_at, $7::timestamptz),
+               updated_at = $7::timestamptz
+           WHERE id = $1::uuid AND published_revision_number <= $6`,
+          [
+            bulRev.bulletin_id,
+            bulRev.subject,
+            bulRev.body_text,
+            bulRev.visibility,
+            bulRev.id,
+            bulRev.revision_number,
+            nowIso,
+          ],
+        );
+      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+        await client.query(
+          `UPDATE app.bulletin_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [bulRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        await client.query(
+          `UPDATE app.bulletins
+           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
+               updated_at = $4::timestamptz
+           WHERE id = $1::uuid`,
+          [bulRev.bulletin_id, bulRev.id, targetState, nowIso],
+        );
+      }
     }
   }
 }

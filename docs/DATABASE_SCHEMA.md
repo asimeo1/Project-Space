@@ -241,3 +241,18 @@ User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ 
     8. `app.community_layout_applications` — unique `(user_id, layout_id)` application provenance (`backup_revision_id`, `is_self_apply`).
     9. `app.security_revocations` — immutable security revocation & fallback propagation ledger (`scope`, `target_id`, `target_slug`, `affected_profiles_count`, `revoked_bundles_count`, `processed_at`).
   - **Runtime privilege impact:** Least-privilege grants verified across `retro_api_runtime`, `retro_worker_runtime` (column-scoped `sandbox_render_bundles` `SELECT`/`UPDATE(revoked_at)`/`DELETE`, popularity & revocation propagation, zero access to private drafts/credentials), and `retro_ops_readonly` on PostgreSQL `16.6` and `17.12`.
+
+## Phase 5 Closure (`0014`) & Phase 6 Forward Migration (`0015` — Local/CI Only)
+
+- **Migration `0014_phase5_closure_hardening.sql` (merged into `main` at `v0.6.0-creative-ecosystem`):**
+  - Adds derived-layout & asset-slug GIN indexes (`profile_layout_revisions_derived_layout_idx`, `community_layout_revisions_assets_gin_idx`) and `has_published_derived_profile` boolean on `app.community_layout_applications`.
+- **Migration `0015_phase6_social_feed_blogs_bulletins.sql` (local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0014` verbatim and operates strictly within dedicated schema `app` (**101** total tables in `app`, **16** migration journal entries `0000`–`0015`, **0** tables in `public`).
+  - Alters `app.media_objects` to add `asset_purpose` (`CHECK` allowlist: `profile_avatar`, `profile_banner`, `studio_asset`, `post_image`, `blog_cover`, `blog_inline`, `bulletin_image`) and expands `app.moderation_items` `content_type` for `blog_comment` and `bulletin_reply`.
+  - Adds **32** normalized Phase 6 social, blog, bulletin, and notification tables in schema `app` with strict FKs, `CHECK` constraints (including quality/ranking weight `sum = 100`), GIN `tsvector` search indexes, and keyset cursor indexes:
+    - **Posts & Feed:** `app.posts`, `app.post_revisions`, `app.post_drafts`, `app.post_media`, `app.saved_posts`
+    - **Unified Comments & Reactions:** `app.content_comments`, `app.content_comment_revisions`, `app.content_reactions`
+    - **Hashtags:** `app.hashtags`, `app.content_hashtags`
+    - **Blogs (19 §14 domains):** `app.blog_categories` (41 seeded canonical categories across 6 groups), `app.blogs`, `app.blog_revisions`, `app.blog_drafts`, `app.blog_media`, `app.blog_subscriptions`, `app.blog_kudos`, `app.saved_blogs`, `app.blog_quality_configs`, `app.blog_quality_assessments`, `app.blog_ranking_configs`, `app.blog_ranking_snapshots`, `app.blog_reading_aggregates`, `app.blog_engagement_fraud_signals`, `app.blog_featured_entries`, `app.user_blog_preferences`
+    - **Bulletins & Notifications:** `app.bulletins`, `app.bulletin_revisions`, `app.bulletin_media`, `app.bulletin_reads`, `app.notifications`, `app.notification_preferences`
+  - **Runtime privilege impact:** `retro_worker_runtime` has **ZERO** SQL grants on `app.post_drafts` and `app.blog_drafts` (verified by permission-denied integration test), targeted promotion/quality/ranking/expiry/notification grants (including `DELETE` on `app.blog_ranking_snapshots` for atomic refresh), and zero access to credentials or private moderation evidence. Verified on PostgreSQL `16.6` and `17.12`.

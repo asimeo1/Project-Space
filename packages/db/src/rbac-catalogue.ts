@@ -243,6 +243,26 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     key: "blogs.featured.manage",
     description: "Manage editorially featured blog entries (distinct from organic rank)",
   },
+  {
+    key: "blogs.official.publish",
+    description: "Publish Official Announcements blog entries in staff-only category #41",
+  },
+  {
+    key: "content.overview.read",
+    description: "View Social Feed, Posts, Comments, and Hashtags administration overview",
+  },
+  {
+    key: "content.moderate",
+    description: "Moderate, quarantine, remove, or restore social posts and comments",
+  },
+  {
+    key: "hashtags.manage",
+    description: "Restrict, block, or restore platform hashtags",
+  },
+  {
+    key: "bulletins.moderate",
+    description: "Moderate, quarantine, remove, or restore community bulletins",
+  },
   { key: "audit.read", description: "Inspect privileged administrative audit logs" },
 ] as const;
 
@@ -310,6 +330,11 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "blogs.quality.inspect",
       "blogs.categories.manage",
       "blogs.featured.manage",
+      "blogs.official.publish",
+      "content.overview.read",
+      "content.moderate",
+      "hashtags.manage",
+      "bulletins.moderate",
       "audit.read",
     ],
   },
@@ -343,6 +368,10 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "blogs.overview.read",
       "blogs.review",
       "blogs.fraud.investigate",
+      "content.overview.read",
+      "content.moderate",
+      "hashtags.manage",
+      "bulletins.moderate",
       "audit.read",
     ],
   },
@@ -358,6 +387,9 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "reports.queue",
       "filters.dry_run",
       "content.remove",
+      "content.overview.read",
+      "content.moderate",
+      "bulletins.moderate",
       "blogs.review",
     ],
   },
@@ -389,6 +421,8 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "blogs.overview.read",
       "blogs.categories.manage",
       "blogs.featured.manage",
+      "blogs.official.publish",
+      "hashtags.manage",
     ],
   },
   {

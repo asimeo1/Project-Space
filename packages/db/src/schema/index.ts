@@ -17,3 +17,6 @@ export * from "./moderation.js";
 export * from "./profiles.js";
 export * from "./studio.js";
 export * from "./community-layouts.js";
+export * from "./social.js";
+export * from "./blogs.js";
+export * from "./bulletins-notifications.js";

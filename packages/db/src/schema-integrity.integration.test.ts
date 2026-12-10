@@ -426,10 +426,10 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       expect(after0003.migrations).toHaveLength(4);
       expect(after0003.migrations.slice(0, 3)).toEqual(before0002.migrations);
 
-      // 5. Upgrade forward from approved foundation 0003 -> 0004..0011 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4)
+      // 5. Upgrade forward from approved foundation 0003 -> 0004..0015 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4 + 5 + 6)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(15);
+      expect(afterLatest.migrations).toHaveLength(16);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -440,16 +440,39 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "asset_collection_items",
           "asset_collections",
           "asset_versions",
+          "blog_categories",
+          "blog_drafts",
+          "blog_engagement_fraud_signals",
+          "blog_featured_entries",
+          "blog_kudos",
+          "blog_media",
+          "blog_quality_assessments",
+          "blog_quality_configs",
+          "blog_ranking_configs",
+          "blog_ranking_snapshots",
+          "blog_reading_aggregates",
+          "blog_revisions",
+          "blog_subscriptions",
+          "blogs",
+          "bulletin_media",
+          "bulletin_reads",
+          "bulletin_revisions",
+          "bulletins",
           "community_layout_applications",
           "community_layout_favorites",
           "community_layout_revisions",
           "community_layouts",
+          "content_comment_revisions",
+          "content_comments",
+          "content_hashtags",
+          "content_reactions",
           "creative_categories",
           "evidence_access_history",
           "favorites",
           "featured_friends",
           "friend_requests",
           "friendships",
+          "hashtags",
           "investigation_access_grants",
           "media_derivatives",
           "media_objects",
@@ -464,6 +487,12 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "moderation_jobs",
           "moderation_link_allowlist",
           "moderation_reports",
+          "notification_preferences",
+          "notifications",
+          "post_drafts",
+          "post_media",
+          "post_revisions",
+          "posts",
           "profile_layout_assets",
           "profile_layout_drafts",
           "profile_layout_imports",
@@ -474,8 +503,11 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "profile_social_handles",
           "profiles",
           "sandbox_render_bundles",
+          "saved_blogs",
+          "saved_posts",
           "security_revocations",
           "user_blocks",
+          "user_blog_preferences",
           "user_favorite_assets",
         ].sort(),
       );

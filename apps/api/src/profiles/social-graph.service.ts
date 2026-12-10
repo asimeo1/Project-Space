@@ -805,6 +805,18 @@ export class SocialGraphService {
           ),
         );
 
+      // Phase 6: Sever blog subscriptions symmetrically in both directions & purge cross-user notifications
+      await tx.execute(sql`
+        DELETE FROM app.blog_subscriptions
+        WHERE (subscriber_user_id = ${actorSession.userId}::uuid AND author_user_id = ${blockedUserId}::uuid)
+           OR (subscriber_user_id = ${blockedUserId}::uuid AND author_user_id = ${actorSession.userId}::uuid)
+      `);
+      await tx.execute(sql`
+        DELETE FROM app.notifications
+        WHERE (recipient_user_id = ${actorSession.userId}::uuid AND actor_user_id = ${blockedUserId}::uuid)
+           OR (recipient_user_id = ${blockedUserId}::uuid AND actor_user_id = ${actorSession.userId}::uuid)
+      `);
+
       // Remove Favorites on both sides
       await tx
         .delete(favorites)

@@ -177,6 +177,11 @@ export const serverConfigSchema = z
     }),
     moderation: z.object({
       providerMode: z.enum(["unconfigured", "synthetic_local_adapter", "external_configured"]),
+      blogQualityProviderMode: z.enum([
+        "unconfigured",
+        "synthetic_local_adapter",
+        "external_configured",
+      ]),
       officialPlatformHosts: z.array(z.string()),
       maxUploadBytes: z.number().int().min(1024).max(10_485_760),
       maxUploadsPerAccountPerHour: z.number().int().min(1).max(500),
@@ -240,6 +245,11 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.moderation.providerMode === "synthetic_local_adapter") {
       nonLocalFailures.push(
         "MODERATION_PROVIDER_MODE=synthetic_local_adapter is forbidden in staging/production (Decision Register MOD-VENDOR / AI-MODEL)",
+      );
+    }
+    if (cfg.moderation.blogQualityProviderMode === "synthetic_local_adapter") {
+      nonLocalFailures.push(
+        "BLOG_QUALITY_PROVIDER_MODE=synthetic_local_adapter is forbidden in staging/production (Decision Register BLOG-QUALITY-AI-PROVIDER)",
       );
     }
     if (
@@ -587,6 +597,9 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     },
     moderation: {
       providerMode: (env.MODERATION_PROVIDER_MODE ??
+        (isLocal ? "synthetic_local_adapter" : "unconfigured")) as
+        "unconfigured" | "synthetic_local_adapter" | "external_configured",
+      blogQualityProviderMode: (env.BLOG_QUALITY_PROVIDER_MODE ??
         (isLocal ? "synthetic_local_adapter" : "unconfigured")) as
         "unconfigured" | "synthetic_local_adapter" | "external_configured",
       officialPlatformHosts: (env.MODERATION_OFFICIAL_PLATFORM_HOSTS ?? "")

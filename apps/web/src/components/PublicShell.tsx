@@ -9,6 +9,7 @@ import { RetroIcon } from "./RetroIcon";
 
 export type PublicNavKey =
   | "home"
+  | "feed"
   | "browse"
   | "search"
   | "messages"
@@ -24,6 +25,8 @@ export type PublicNavKey =
   | "about"
   | "profile"
   | "friends"
+  | "notifications"
+  | "tags"
   | "login"
   | "register"
   | "verify"
@@ -128,6 +131,8 @@ export function PublicShell({
                 </Link>
               </span>
               <div className="retro-topbar-links">
+                <Link href="/feed">Feed</Link>
+                <Link href="/notifications">Notifications</Link>
                 <Link href={`/u/${encodeURIComponent(session.account.username)}`}>My Profile</Link>
                 <Link href="/profile/edit">Edit Profile</Link>
                 <Link href="/friends">Friends</Link>

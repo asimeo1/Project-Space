@@ -107,6 +107,9 @@ Pro Supporter is an **entitlement**, not a staff role.
 | Platform config destructive | Yes | Recommended |
 | Asset revocation (`assets.revoke`, Phase 5) | Yes | Optional |
 | Community layout revocation (`layouts.revoke`, Phase 5) | Yes | Optional |
+| Blog Quality AI config publish (`blogs.ai_quality.config`, Phase 6) | Yes | Recommended |
+| Blog Ranking config publish (`blogs.ranking.config`, Phase 6) | Yes | Recommended |
+| Blog engagement fraud resolution (`blogs.fraud.investigate`, Phase 6) | Yes | Optional |
 
 ### Phase 5 Creative Governance Permissions
 - `assets.manage` — inspect/update curated asset catalog status, category, and curation metadata (`/admin/assets`)
@@ -115,6 +118,13 @@ Pro Supporter is an **entitlement**, not a staff role.
 - `layouts.feature` — toggle featured/editor's choice placement on published community layouts
 - `layouts.revoke` — Step-Up MFA atomic revocation of compromised layouts with blast-radius fallback propagation
 - `layouts.official.publish` — publish/manage Official Launch Layouts under platform curation
+
+### Phase 6 Social Content, Blogs & Bulletins Permissions
+- `content.overview.read` — inspect live DB counts and recent posts/comments/hashtags (`/admin/content`)
+- `content.moderate` — remove, quarantine, or restore posts and comments with mandatory audit reason and immediate `RemovalPropagationService` execution
+- `hashtags.manage` — set hashtag status (`active`, `restricted`, `blocked`) with mandatory audit reason
+- `bulletins.moderate` — inspect and remove, quarantine, expire, or restore bulletins (`/admin/bulletins`)
+- `blogs.overview.read`, `blogs.review`, `blogs.quality.inspect`, `blogs.categories.manage`, `blogs.ranking.config` (Step-Up MFA), `blogs.ai_quality.config` (Step-Up MFA), `blogs.fraud.investigate` (Step-Up MFA), `blogs.featured.manage`, `blogs.official.publish` — full 13-view `/admin/blogs` governance department (`packages/db/src/rbac-catalogue.ts`).
 
 Solo-owner mode: dual approval skipped with audit note `sole_owner_auto_approve`.
 
@@ -132,6 +142,6 @@ Mandatory for every staff role before admin route access.
 
 Append-only `audit_logs` with hash-chaining or WORM storage target for sensitive classes (`evidence.*`, `punishments.*`, `staff.*`, `filters.activate`, `blogs.ranking.config`, `blogs.ai_quality.config`, `blogs.fraud.*`).
 
-## Blogs administration department (Phase 11 — planned)
+## Blogs administration department (Phase 6 — implemented)
 
-13 views (`BLOGS_SPECIFICATION.md` §13): Overview, All Blogs, Pending Review, Quality Review, Spam Detection, Reports, Category Management, Ranking Engine Configuration, AI Quality Configuration, Engagement Fraud, Featured Entries, Analytics, Audit Logs. All views enforce deny-by-default `blogs.*` permissions, audit all configuration edits, preserve restricted access to private blog entries (case-based investigation only), and clearly distinguish editorially featured entries from organic rankings.
+13 views (`BLOGS_SPECIFICATION.md` §13) implemented in `/admin/blogs` and `/v1/admin/blogs/*`: Overview, Review Queue, Spam/Low-Quality Queue, All Blogs, Quality Inspector, Quality AI Config (Step-Up MFA), Ranking Config (Step-Up MFA), Engagement Fraud Signals (Step-Up MFA), Featured Blogs, Categories (41), Reading Aggregates, Scheduled & Official Queue, and Audit Trail. All views enforce deny-by-default `blogs.*` permissions, audit all configuration edits, preserve restricted access to private blog entries (case-based investigation only), and clearly distinguish `[Editorial Pick]` featured entries from organic rankings.

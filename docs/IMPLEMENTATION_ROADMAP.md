@@ -36,12 +36,11 @@ Document model, visual+code editors, sandbox renderer, validation, versioning.
 
 ### Phase 5 — Creative ecosystem
 Asset library (1,285 verified original assets + 8 curated collections), 12 Official Launch Layouts, community layouts submit/review/list/apply, read-only view source, admin asset & layout governance tools, atomic Step-Up MFA security revocation & Standard Profile fallback.  
-**Done when:** Compromised layout/asset quarantine + fallback path tested. *(Implemented on `phase-5-assets-community-layouts`; awaiting owner review & merge gate.)*
+**Done when:** Compromised layout/asset quarantine + fallback path tested. *(Merged to `main` at `v0.6.0-creative-ecosystem` after Phase 5 Closure & Phase 4 Reconciliation.)*
 
 ### Phase 6 — Social content
-Chronological feed, posts, comments, reactions, hashtags, search, **Blogs subsystem** (classic two-column UI, 7 discovery surfaces, 41 proposed categories, classic rich-text editor, Blog Quality Engine, organic/personalised ranking engine, engagement fraud detection, universal moderation integration, and 19-scenario test suite — per [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md)), bulletins.  
-**Done when:** Privacy enforced across feed/search/caches/previews/API; universal moderation + quality-outage fallback integrated; all Phase 6 `REQ-BLOG-*` acceptance criteria verified.  
-**Note:** Not implemented in Phase 1A or Phase 1B (documentation complete; migrations and code begin in Phase 6).
+Chronological feed, posts, comments, reactions, hashtags, search, **Blogs subsystem** (classic two-column UI, 7 discovery surfaces, 41 proposed categories, TipTap v3 rich-text editor + `parse5` allowlist, Blog Quality Engine, organic/personalised ranking engine, engagement fraud detection, universal moderation integration, 13-view `/admin/blogs` governance portal, and `REQ-BLOG-023` test suite — per [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md) & [`BLOG_QUALITY_ENGINE_SPECIFICATION.md`](BLOG_QUALITY_ENGINE_SPECIFICATION.md)), bulletins, and privacy-safe notifications.  
+**Done when:** Privacy enforced across feed/search/caches/previews/API; universal moderation + quality-outage fallback integrated; all Phase 6 `REQ-BLOG-*` acceptance criteria verified. *(Implemented on `phase-6-social-feed-blogs-bulletins`; awaiting owner review & merge gate.)*
 
 ### Phase 7 — Forums
 Configurable categories, topics, replies, quotes, signatures, admin.  

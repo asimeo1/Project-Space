@@ -160,11 +160,13 @@ async function main() {
       import { legalPolicies } from "./src/index.ts";
       import { seedRbacCatalogue } from "./src/client.ts";
       import { seedPhase5Catalogue } from "./src/phase5-seed.ts";
+      import { seedPhase6Catalogue } from "./src/phase6-seed.ts";
       (async () => {
         const db = await createMigratedTestDb(process.env.TEST_DATABASE_URL);
         await truncateAllAppTables(db);
         await seedRbacCatalogue(db.db);
         await seedPhase5Catalogue(db.pool);
+        await seedPhase6Catalogue(db.pool);
         await db.db.insert(legalPolicies).values([
           { policyType: "terms_of_service", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },
           { policyType: "privacy_policy", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },

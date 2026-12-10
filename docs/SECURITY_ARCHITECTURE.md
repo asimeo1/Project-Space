@@ -98,3 +98,12 @@ See Profile Customisation sandbox trust boundary (`SANDBOX_THREAT_MODEL.md`) and
 
 `docker-compose.yml` binds datastores to `127.0.0.1` with local-only credentials.  
 Production config validation **must reject** `local_dev_only_*` secrets and public DB/Redis exposure.
+
+## Phase 6 Social Content, Blog Sanitization & Visibility Boundaries
+
+- **Rich-Text HTML Sanitization (`sanitizeBlogHtml`):** Uses `parse5` allowlist (`BLOG-EDITOR-HTML-POLICY`) stripping `<script>`, `<iframe>`, `<svg>`, `<form>`, `<style>`, `on*`, and inline `style=`; every `<a href>` passes `evaluateLinkPolicy()`; every `<img src>` is restricted to author-owned approved first-party `/v1/media/:id/file` URLs. TipTap v3 exposes zero raw HTML editing mode.
+- **Centralized Fail-Closed Visibility (`ContentVisibilityPolicyService`):** Shared across Feed, Posts, Comments, Blogs, Bulletins, Hashtags, Search, Saved, Notifications, and parent-inherited Media (`createUnifiedMediaAccessEvaluator`). Uniform `404` on unauthorized direct URLs prevents existence leakage.
+- **Minor Protection (`MINOR-CONTENT-VISIBILITY`):** Minors (`minor_16_17`) and unknown-age accounts default to `friends_only`, are excluded from public discovery/search/hashtags, and cannot receive unsolicited comments or subscriptions from non-friend adult accounts.
+- **Enforcement Bypass Prevention:** `ScheduledPublicationWorker` and `ModerationJobProcessor` re-check `AccountEnforcementService` and `users.account_status` inside transactions before publishing scheduled or queued items (`schedule_blocked_enforcement`).
+- **Notification & Reading Privacy:** `app.notifications.safe_summary` never stores content body text and revalidates live visibility/blocks on read; `app.blog_reading_aggregates` stores coarse completion buckets only with zero per-user reading history.
+- **Worker Least-Privilege Boundary:** `retro_worker_runtime` has zero SQL privileges on private `app.post_drafts` and `app.blog_drafts`.
