@@ -45,9 +45,20 @@ Users may also upload custom background or decorative images via:
 
 ---
 
-## 4. Per-User Asset Favorites
+## 4. Per-User Asset Favorites & Recently Used
 
-Stored in `app.user_favorite_assets (user_id, asset_id)` with composite PK and foreign-key cascades, exposed via:
-- `GET /v1/profile/studio/assets` (filtering by `assetType`, `category`, `aesthetic`, `dominantColor`, `q`, `favoritesOnly`, `sort`)
+Stored in `app.user_favorite_assets (user_id, asset_id)` with composite PK, `is_favorite`, and `last_used_at`, exposed via:
+- `GET /v1/profile/studio/assets` & `GET /v1/studio/assets` (paginated 24/page, filtering by `assetType`, `category`, `aesthetic`, `dominantColor`, `collection`, `q`, `freeOnly`, `favoritesOnly`, `recentOnly`, `sort`)
+- `POST /v1/profile/studio/assets/:assetId/use`
 - `POST /v1/profile/studio/assets/:assetId/favorite`
 - `DELETE /v1/profile/studio/assets/:assetId/favorite`
+
+---
+
+## 5. Phase 5 Expanded Retro Asset Catalogue (1,285 Total Verified Assets)
+
+Phase 5 expands the catalogue via reproducible deterministic scripts (`scripts/generate-phase5-assets.mjs`, `scripts/generate-asset-contact-sheet.mjs`, `scripts/sync-phase5-assets-s3.mjs`, and `packages/db/src/phase5-seed.ts`):
+- **1,200 Phase 5 original assets** + **85 Phase 4 starters** = **1,285 verified unique assets** (`0` duplicate hashes, `0` external URLs, WCAG AA >= 4.5:1 contrast verified across all 100 palettes).
+- **480 WebP display + thumbnail pairs** (`960` objects) rasterized via `sharp` and stored locally in S3Mock `approved` bucket, streamed through `GET /v1/studio/assets/:slug/file?variant=display|thumb` with live revocation checks (`404` immediately on revoke), `X-Content-Type-Options: nosniff`, and `Cross-Origin-Resource-Policy: cross-origin`.
+- **8 Curated Official Collections** (`app.asset_collections`) and **28 Creative Categories** (`app.creative_categories`).
+- **Honest Resource-Limited Disclosures:** 70 photorealistic stock backgrounds (`ASSET-PHOTOREAL-LICENSING`) and 20 self-hosted WOFF2 webfonts (`ASSET-WOFF2-LICENSING`) are explicitly deferred pending owner licensing approval — zero unverified scrapes or unlicensed binaries were included.

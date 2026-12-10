@@ -19,6 +19,8 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/moderation", label: "Moderation Infra" },
   { href: "/admin/moderation/filters", label: "Filters & Links" },
   { href: "/admin/moderation/media", label: "Media Quarantine" },
+  { href: "/admin/assets", label: "Asset Library" },
+  { href: "/admin/layouts", label: "Community Layouts" },
   { href: "/admin/cases", label: "Moderation Cases" },
   { href: "/admin/enforcements", label: "Enforcement Actions" },
   { href: "/admin/appeals", label: "Appeals" },
@@ -113,7 +115,7 @@ export function AdminShell({ title, children }: { title: string; children: React
         <aside className="admin-sidebar" aria-label="Administration Departments">
           <div className="admin-sidebar-brand">
             <div className="admin-sidebar-title">{brandDisplayName} Admin</div>
-            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 2</div>
+            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 5</div>
           </div>
 
           <nav className="admin-nav">

@@ -97,11 +97,23 @@ import {
 import { SocialController } from "../profiles/social.controller.js";
 import { SocialGraphService } from "../profiles/social-graph.service.js";
 import { UserReportService } from "../profiles/user-report.service.js";
+import { StudioAssetsPublicController } from "../studio/studio-assets-public.controller.js";
 import { StudioAssetsService } from "../studio/studio-assets.service.js";
 import { StudioController } from "../studio/studio.controller.js";
 import { StudioInternalController } from "../studio/studio-internal.controller.js";
 import { StudioService } from "../studio/studio.service.js";
 import { STUDIO_ASSETS_SERVICE, STUDIO_SERVICE } from "../studio/studio.tokens.js";
+import { AdminAssetsController } from "../layouts/admin-assets.controller.js";
+import { AdminCreativeService } from "../layouts/admin-creative.service.js";
+import { AdminLayoutsController } from "../layouts/admin-layouts.controller.js";
+import { CommunityLayoutsController } from "../layouts/community-layouts.controller.js";
+import { CommunityLayoutsService } from "../layouts/community-layouts.service.js";
+import {
+  ADMIN_CREATIVE_SERVICE,
+  COMMUNITY_LAYOUTS_SERVICE,
+  SECURITY_REVOCATION_SERVICE,
+} from "../layouts/layouts.tokens.js";
+import { SecurityRevocationService } from "../layouts/security-revocation.service.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
@@ -317,7 +329,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     );
     const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
     const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
-    const studioAssetsService = new StudioAssetsService(dbHandle, mediaQuarantineService);
+    const studioAssetsService = new StudioAssetsService(
+      dbHandle,
+      mediaQuarantineService,
+      mediaStorageClient,
+    );
     const studioService = new StudioService(
       dbHandle,
       config,
@@ -325,6 +341,20 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       moderationGatewayService,
       profileVisibilityPolicyService,
       enforcementService,
+    );
+    const securityRevocationService = new SecurityRevocationService(dbHandle);
+    const communityLayoutsService = new CommunityLayoutsService(
+      dbHandle,
+      config,
+      studioAssetsService,
+      moderationGatewayService,
+      moderationCaseService,
+    );
+    const adminCreativeService = new AdminCreativeService(
+      dbHandle,
+      config,
+      studioAssetsService,
+      securityRevocationService,
     );
 
     return {
@@ -340,7 +370,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ProfilesController,
         SocialController,
         StudioController,
+        StudioAssetsPublicController,
         StudioInternalController,
+        CommunityLayoutsController,
+        AdminAssetsController,
+        AdminLayoutsController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -386,6 +420,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: USER_REPORT_SERVICE, useFactory: () => userReportService },
         { provide: STUDIO_ASSETS_SERVICE, useFactory: () => studioAssetsService },
         { provide: STUDIO_SERVICE, useFactory: () => studioService },
+        { provide: SECURITY_REVOCATION_SERVICE, useFactory: () => securityRevocationService },
+        { provide: COMMUNITY_LAYOUTS_SERVICE, useFactory: () => communityLayoutsService },
+        { provide: ADMIN_CREATIVE_SERVICE, useFactory: () => adminCreativeService },
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -431,6 +468,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         USER_REPORT_SERVICE,
         STUDIO_ASSETS_SERVICE,
         STUDIO_SERVICE,
+        SECURITY_REVOCATION_SERVICE,
+        COMMUNITY_LAYOUTS_SERVICE,
+        ADMIN_CREATIVE_SERVICE,
       ],
     };
   }

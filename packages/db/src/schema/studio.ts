@@ -8,6 +8,7 @@ export type StudioAssetType =
   | "pattern"
   | "background_image"
   | "pixel_background"
+  | "texture"
   | "gradient"
   | "palette"
   | "border"
@@ -21,6 +22,7 @@ export type StudioAssetSourceType =
   | "platform_generated"
   | "public_domain"
   | "licensed_third_party"
+  | "system_reference"
   | "user_uploaded";
 
 export type StudioAssetEntitlementTier =
@@ -37,7 +39,12 @@ export type StudioRevisionStatus =
   | "quarantined"
   | "superseded";
 
-export type SandboxBundleSourceKind = "draft_preview" | "revision_preview" | "published";
+export type SandboxBundleSourceKind =
+  | "draft_preview"
+  | "revision_preview"
+  | "published"
+  | "community_layout_preview"
+  | "admin_layout_preview";
 
 export const profileLayoutAssets = appSchema.table(
   "profile_layout_assets",
@@ -45,12 +52,15 @@ export const profileLayoutAssets = appSchema.table(
     id: uuid("id").defaultRandom().primaryKey(),
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
+    description: text("description").notNull().default(""),
     assetType: text("asset_type").$type<StudioAssetType>().notNull(),
     category: text("category").notNull(),
     aesthetic: text("aesthetic").notNull(),
     dominantColor: text("dominant_color").notNull(),
     tags: jsonb("tags").$type<string[]>().notNull().default([]),
     storageKey: text("storage_key"),
+    thumbnailStorageKey: text("thumbnail_storage_key"),
+    sha256Hash: text("sha256_hash"),
     previewSpec: jsonb("preview_spec").$type<Record<string, unknown>>().notNull().default({}),
     mimeType: text("mime_type"),
     width: integer("width"),
@@ -58,11 +68,18 @@ export const profileLayoutAssets = appSchema.table(
     isSeamless: boolean("is_seamless").notNull().default(false),
     sourceType: text("source_type").$type<StudioAssetSourceType>().notNull(),
     licenseSpdx: text("license_spdx").notNull(),
+    licenseEvidenceUrl: text("license_evidence_url"),
     creatorAttribution: text("creator_attribution").notNull(),
     attributionText: text("attribution_text").notNull().default(""),
+    attributionRequired: boolean("attribution_required").notNull().default(false),
     assetVersion: integer("asset_version").notNull().default(1),
     moderationStatus: text("moderation_status").notNull().default("approved"),
     availabilityStatus: text("availability_status").notNull().default("active"),
+    revocationReason: text("revocation_reason"),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     entitlementTier: text("entitlement_tier")
       .$type<StudioAssetEntitlementTier>()
       .notNull()
@@ -125,6 +142,8 @@ export const profileLayoutRevisions = appSchema.table(
     status: text("status").$type<StudioRevisionStatus>().notNull().default("pending_moderation"),
     legalHold: boolean("legal_hold").notNull().default(false),
     retentionExpiresAt: timestamp("retention_expires_at", { withTimezone: true }),
+    derivedFromLayoutId: uuid("derived_from_layout_id"),
+    derivedFromLayoutRevisionId: uuid("derived_from_layout_revision_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -170,6 +189,8 @@ export const profileLayoutDrafts = appSchema.table("profile_layout_drafts", {
   baseRevisionId: uuid("base_revision_id").references(() => profileLayoutRevisions.id, {
     onDelete: "set null",
   }),
+  derivedFromLayoutId: uuid("derived_from_layout_id"),
+  derivedFromLayoutRevisionId: uuid("derived_from_layout_revision_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -193,13 +214,13 @@ export const sandboxRenderBundles = appSchema.table("sandbox_render_bundles", {
   id: uuid("id").defaultRandom().primaryKey(),
   tokenHash: text("token_hash").notNull().unique(),
   viewerUserId: uuid("viewer_user_id").references(() => users.id, { onDelete: "set null" }),
-  targetUserId: uuid("target_user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "restrict" }),
+  targetUserId: uuid("target_user_id").references(() => users.id, { onDelete: "restrict" }),
   sourceKind: text("source_kind").$type<SandboxBundleSourceKind>().notNull(),
   revisionId: uuid("revision_id").references(() => profileLayoutRevisions.id, {
     onDelete: "set null",
   }),
+  communityLayoutId: uuid("community_layout_id"),
+  communityLayoutRevisionId: uuid("community_layout_revision_id"),
   sanitizedHtml: text("sanitized_html").notNull(),
   sanitizedCss: text("sanitized_css").notNull(),
   resolvedAssetUrlsJson: jsonb("resolved_asset_urls_json")

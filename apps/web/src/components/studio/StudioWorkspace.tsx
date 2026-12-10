@@ -755,6 +755,14 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
           >
             {publishing ? "Publishing..." : "Publish Layout"}
           </button>
+          <a
+            href="/layouts/submit"
+            className="retro-btn"
+            style={{ textDecoration: "none" }}
+            title="Share this design as a reusable template in the Community Layouts Library"
+          >
+            Share to Library
+          </a>
           <Link href={`/u/${encodeURIComponent(username)}`} className="retro-btn">
             View Profile
           </Link>

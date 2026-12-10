@@ -7,3 +7,4 @@ export * from "./pipeline.js";
 export * from "./studio/security-policy.js";
 export * from "./studio/html-css-sanitizer.js";
 export * from "./studio/layout-engine.js";
+export * from "./studio/community-layout-validator.js";

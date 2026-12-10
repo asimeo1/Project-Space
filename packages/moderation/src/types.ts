@@ -15,6 +15,8 @@ export const MODERATION_CONTENT_TYPES = [
   "profile_interests",
   "profile_custom_section",
   "profile_layout_html_css",
+  "community_layout_submission",
+  "studio_asset_submission",
   "post",
   "comment",
   "private_message",

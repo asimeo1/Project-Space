@@ -51,20 +51,56 @@ export interface StudioAssetItem {
   id: string;
   slug: string;
   name: string;
+  description?: string;
   assetType: string;
   category: string;
   aesthetic: string;
   dominantColor: string;
   tags: string[];
   previewSpec: Record<string, unknown>;
+  storageKey?: string | null;
+  thumbnailUrl?: string | null;
+  displayUrl?: string | null;
+  mimeType?: string | null;
+  width?: number | null;
+  height?: number | null;
   isSeamless: boolean;
   sourceType: string;
   licenseSpdx: string;
+  licenseEvidenceUrl?: string | null;
   creatorAttribution: string;
   attributionText: string;
+  attributionRequired?: boolean;
+  assetVersion?: number;
+  sha256Hash?: string | null;
   entitlementTier: string;
   isFavorited: boolean;
   lastUsedAt?: string | null;
+}
+
+export interface StudioAssetCollection {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  aesthetic: string;
+  isFeatured: boolean;
+  assetCount: number;
+}
+
+export interface StudioCreativeCategory {
+  id: string;
+  slug: string;
+  label: string;
+  scope: string;
+  description: string;
+  sortOrder: number;
+}
+
+export function toWebAssetFileUrl(apiPath: string | null | undefined): string | null {
+  if (!apiPath) return null;
+  if (apiPath.startsWith("/v1/")) return `/api/${apiPath.slice(4)}`;
+  return apiPath;
 }
 
 export interface StudioMediaItem {
@@ -249,21 +285,46 @@ export function exportStudioLayout() {
 
 export function fetchStudioAssets(params: {
   assetType?: string;
+  category?: string;
   aesthetic?: string;
+  collection?: string;
   q?: string;
+  freeOnly?: boolean;
   favoritesOnly?: boolean;
   recentOnly?: boolean;
+  sort?: "featured" | "name" | "recent";
+  page?: number;
+  limit?: number;
 }) {
   const qs = new URLSearchParams();
   if (params.assetType) qs.set("assetType", params.assetType);
+  if (params.category) qs.set("category", params.category);
   if (params.aesthetic) qs.set("aesthetic", params.aesthetic);
+  if (params.collection) qs.set("collection", params.collection);
   if (params.q) qs.set("q", params.q);
+  if (params.freeOnly) qs.set("freeOnly", "true");
   if (params.favoritesOnly) qs.set("favoritesOnly", "true");
   if (params.recentOnly) qs.set("recentOnly", "true");
+  if (params.sort) qs.set("sort", params.sort);
+  if (params.page) qs.set("page", String(params.page));
+  if (params.limit) qs.set("limit", String(params.limit));
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return publicApiRequest<{ items: StudioAssetItem[]; total: number }>(
-    `/profile/studio/assets${suffix}`,
-  );
+  return publicApiRequest<{
+    items: StudioAssetItem[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/profile/studio/assets${suffix}`);
+}
+
+export function fetchStudioAssetCollections() {
+  return publicApiRequest<{ items: StudioAssetCollection[] }>("/studio/asset-collections");
+}
+
+export function fetchStudioAssetCategories(scope?: "asset" | "layout" | "both") {
+  const suffix = scope ? `?scope=${encodeURIComponent(scope)}` : "";
+  return publicApiRequest<{ items: StudioCreativeCategory[] }>(`/studio/asset-categories${suffix}`);
 }
 
 export function recordStudioAssetUse(csrfToken: string, assetId: string) {

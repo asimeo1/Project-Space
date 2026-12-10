@@ -812,6 +812,7 @@ export class ModerationJobProcessor {
         now,
       );
       await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
+      await this.applyPhase5CommunityLayoutOutcome(commitClient, item.id, outcome.targetState, now);
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1353,6 +1354,64 @@ export class ModerationJobProcessor {
           [rev.user_id, nowIso],
         );
       }
+    }
+  }
+
+  /**
+   * Phase 5 Community Layout Moderation Outcome Hook:
+   * Automated moderation NEVER auto-publishes a community layout to the public library!
+   * - Automated clean/approved -> stays `pending_human_review` for human staff approval.
+   * - Automated rejected/quarantined/removed -> marks the community revision & unpublished layout accordingly.
+   */
+  private async applyPhase5CommunityLayoutOutcome(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+    const revRes = await client.query<{
+      id: string;
+      layout_id: string;
+      status: string;
+    }>(
+      `SELECT id, layout_id, status
+       FROM app.community_layout_revisions
+       WHERE moderation_item_id = $1::uuid
+       LIMIT 1`,
+      [moderationItemId],
+    );
+    const rev = revRes.rows[0];
+    if (!rev) return;
+
+    if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+      const nextStatus = targetState === "rejected" ? "rejected" : "quarantined";
+      await client.query(
+        `UPDATE app.community_layout_revisions
+         SET status = $2, updated_at = $3::timestamptz
+         WHERE id = $1::uuid`,
+        [rev.id, nextStatus, nowIso],
+      );
+      await client.query(
+        `UPDATE app.community_layouts
+         SET status = CASE WHEN published_revision_id IS NULL THEN $2 ELSE status END,
+             updated_at = $3::timestamptz
+         WHERE id = $1::uuid`,
+        [rev.layout_id, nextStatus, nowIso],
+      );
+    } else if (rev.status === "pending_automated_moderation") {
+      // Explicitly hold for human review — NEVER auto-publish!
+      await client.query(
+        `UPDATE app.community_layout_revisions
+         SET status = 'pending_human_review', updated_at = $2::timestamptz
+         WHERE id = $1::uuid`,
+        [rev.id, nowIso],
+      );
     }
   }
 }

@@ -2,6 +2,8 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
+  communityLayoutRevisions,
+  communityLayouts,
   normalizeUsername,
   profileLayoutDrafts,
   profileLayoutImports,
@@ -1181,19 +1183,115 @@ export class StudioService {
       });
     }
 
-    // P4-REV-03: Re-verify target user standing (suspension / termination immediately revokes render)
-    const [targetUser] = await this.dbHandle.db
-      .select({ id: users.id, accountStatus: users.accountStatus })
-      .from(users)
-      .where(eq(users.id, bundle.targetUserId))
-      .limit(1);
+    // P5: Support community_layout_preview and admin_layout_preview bundles with live authorization re-checks
+    if (bundle.sourceKind === "community_layout_preview") {
+      if (!bundle.communityLayoutId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Community layout preview reference is missing.",
+        });
+      }
+      const [cl] = await this.dbHandle.db
+        .select({
+          id: communityLayouts.id,
+          status: communityLayouts.status,
+          creatorUserId: communityLayouts.creatorUserId,
+          publishedRevisionId: communityLayouts.publishedRevisionId,
+        })
+        .from(communityLayouts)
+        .where(eq(communityLayouts.id, bundle.communityLayoutId))
+        .limit(1);
 
-    if (!targetUser || targetUser.accountStatus !== "active") {
-      throw new AuthApiError({
-        statusCode: HttpStatus.GONE,
-        code: "BUNDLE_REVOKED",
-        message: "Render bundle is no longer available.",
-      });
+      if (!cl || cl.status !== "published") {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Community layout is no longer published.",
+        });
+      }
+      if (cl.creatorUserId) {
+        const [author] = await this.dbHandle.db
+          .select({ accountStatus: users.accountStatus })
+          .from(users)
+          .where(eq(users.id, cl.creatorUserId))
+          .limit(1);
+        if (!author || author.accountStatus !== "active") {
+          throw new AuthApiError({
+            statusCode: HttpStatus.GONE,
+            code: "BUNDLE_REVOKED",
+            message: "Community layout author is no longer active.",
+          });
+        }
+      }
+      if (bundle.communityLayoutRevisionId) {
+        const [clRev] = await this.dbHandle.db
+          .select({ status: communityLayoutRevisions.status })
+          .from(communityLayoutRevisions)
+          .where(eq(communityLayoutRevisions.id, bundle.communityLayoutRevisionId))
+          .limit(1);
+        if (!clRev || (clRev.status !== "approved" && clRev.status !== "published")) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.GONE,
+            code: "BUNDLE_REVOKED",
+            message: "Community layout revision is no longer approved.",
+          });
+        }
+      }
+    } else if (bundle.sourceKind === "admin_layout_preview") {
+      if (!bundle.ownerSessionId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Admin preview requires an active staff session.",
+        });
+      }
+      const [sess] = await this.dbHandle.db
+        .select({
+          id: sessions.id,
+          revokedAt: sessions.revokedAt,
+          idleExpiresAt: sessions.idleExpiresAt,
+          absoluteExpiresAt: sessions.absoluteExpiresAt,
+          mfaVerifiedAt: sessions.mfaVerifiedAt,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, bundle.ownerSessionId))
+        .limit(1);
+      if (
+        !sess ||
+        sess.revokedAt ||
+        !sess.mfaVerifiedAt ||
+        sess.idleExpiresAt.getTime() <= now.getTime() ||
+        sess.absoluteExpiresAt.getTime() <= now.getTime()
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Admin preview session has expired or been revoked.",
+        });
+      }
+    } else {
+      // P4-REV-03: Re-verify target user standing (suspension / termination immediately revokes render)
+      if (!bundle.targetUserId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Render bundle target is missing.",
+        });
+      }
+      const [targetUser] = await this.dbHandle.db
+        .select({ id: users.id, accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, bundle.targetUserId))
+        .limit(1);
+
+      if (!targetUser || targetUser.accountStatus !== "active") {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Render bundle is no longer available.",
+        });
+      }
     }
 
     // P4-REV-03: Re-verify draft preview owner session is still active & unrevoked
@@ -1224,7 +1322,7 @@ export class StudioService {
     }
 
     // P4-REV-03: Re-verify live visibility, blocks, and live custom-layout pointer for published renders
-    if (bundle.sourceKind === "published") {
+    if (bundle.sourceKind === "published" && bundle.targetUserId) {
       const visibilityDecision = await this.visibilityPolicy.canViewProfile(
         bundle.targetUserId,
         bundle.viewerUserId,
@@ -1285,7 +1383,7 @@ export class StudioService {
       .map((r) => r.slice("media:".length));
     if (assetSlugs.length > 0 || mediaIds.length > 0) {
       const check = await this.assetsService.resolveAndVerifyEntitlements({
-        ownerUserId: bundle.targetUserId,
+        ownerUserId: bundle.targetUserId ?? "00000000-0000-0000-0000-000000000000",
         assetSlugs,
         mediaIds,
         strictPublish: false,

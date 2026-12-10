@@ -22,3 +22,4 @@ apps/*/dist
 packages/*/dist
 *.zip
 pgdata/
+.local-assets/

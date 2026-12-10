@@ -105,6 +105,16 @@ Pro Supporter is an **entitlement**, not a staff role.
 | Filter activate (punitive) | Yes | Optional |
 | Role assign (Admin+) | Yes | Recommended |
 | Platform config destructive | Yes | Recommended |
+| Asset revocation (`assets.revoke`, Phase 5) | Yes | Optional |
+| Community layout revocation (`layouts.revoke`, Phase 5) | Yes | Optional |
+
+### Phase 5 Creative Governance Permissions
+- `assets.manage` — inspect/update curated asset catalog status, category, and curation metadata (`/admin/assets`)
+- `assets.revoke` — Step-Up MFA atomic asset revocation with immediate binary cutoff, bundle invalidation, and Standard Profile fallback propagation
+- `layouts.review` — review `pending_human_review` community layout submissions in isolated sandbox preview (`admin_layout_preview`), approve, reject, or quarantine (`/admin/layouts`)
+- `layouts.feature` — toggle featured/editor's choice placement on published community layouts
+- `layouts.revoke` — Step-Up MFA atomic revocation of compromised layouts with blast-radius fallback propagation
+- `layouts.official.publish` — publish/manage Official Launch Layouts under platform curation
 
 Solo-owner mode: dual approval skipped with audit note `sole_owner_auto_approve`.
 
