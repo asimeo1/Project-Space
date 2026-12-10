@@ -153,7 +153,10 @@ export class SocialFeedService {
         : Promise.resolve([]),
     ]);
 
-    const mediaByPost = new Map<string, Array<{ mediaId: string; url: string; sortOrder: number }>>();
+    const mediaByPost = new Map<
+      string,
+      Array<{ mediaId: string; url: string; sortOrder: number }>
+    >();
     for (const m of mediaRows) {
       const list = mediaByPost.get(m.postId) ?? [];
       list.push({
@@ -888,7 +891,10 @@ export class SocialFeedService {
           message: "Comments are disabled on this post.",
         });
       }
-      return { ownerUserId: row.authorUserId, visibility: row.visibility as SocialContentVisibility };
+      return {
+        ownerUserId: row.authorUserId,
+        visibility: row.visibility as SocialContentVisibility,
+      };
     }
 
     if (targetType === "blog_entry") {
@@ -943,7 +949,10 @@ export class SocialFeedService {
           });
         }
       }
-      return { ownerUserId: row.authorUserId, visibility: row.visibility as SocialContentVisibility };
+      return {
+        ownerUserId: row.authorUserId,
+        visibility: row.visibility as SocialContentVisibility,
+      };
     }
 
     if (targetType === "bulletin") {
@@ -985,7 +994,10 @@ export class SocialFeedService {
           message: "Replies are disabled on this bulletin.",
         });
       }
-      return { ownerUserId: row.authorUserId, visibility: row.visibility as SocialContentVisibility };
+      return {
+        ownerUserId: row.authorUserId,
+        visibility: row.visibility as SocialContentVisibility,
+      };
     }
 
     return { ownerUserId: viewerUserId ?? "", visibility: "public" };
@@ -1390,7 +1402,10 @@ export class SocialFeedService {
       });
     });
 
-    return { commentId, status: mode === "hide" && !isCommentAuthor ? "hidden_by_author" : "deleted" };
+    return {
+      commentId,
+      status: mode === "hide" && !isCommentAuthor ? "hidden_by_author" : "deleted",
+    };
   }
 
   async setCommentReaction(

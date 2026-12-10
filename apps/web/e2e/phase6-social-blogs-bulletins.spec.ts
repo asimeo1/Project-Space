@@ -141,7 +141,10 @@ test.describe("Phase 6: Social Feed, Blogs, Bulletins, Notifications & Governanc
     await firstCard.getByRole("button", { name: /post comment/i }).click();
     await expect(firstCard.getByText("First top-level comment!")).toBeVisible({ timeout: 10_000 });
 
-    await firstCard.getByRole("button", { name: /^reply$/i }).first().click();
+    await firstCard
+      .getByRole("button", { name: /^reply$/i })
+      .first()
+      .click();
     await firstCard.locator('textarea[placeholder*="Reply to"]').fill("Bounded level-1 reply!");
     await firstCard.getByRole("button", { name: /post reply/i }).click();
     await expect(firstCard.getByText("Bounded level-1 reply!")).toBeVisible({ timeout: 10_000 });

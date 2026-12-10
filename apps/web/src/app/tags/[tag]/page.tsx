@@ -13,9 +13,11 @@ export default function HashtagDiscoveryPage() {
   const rawTag = decodeURIComponent(params.tag ?? "");
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [tagInfo, setTagInfo] = useState<{ tag: string; status: string; usageCount: number } | null>(
-    null,
-  );
+  const [tagInfo, setTagInfo] = useState<{
+    tag: string;
+    status: string;
+    usageCount: number;
+  } | null>(null);
   const [posts, setPosts] = useState<PostItemDto[]>([]);
   const [blogs, setBlogs] = useState<
     Array<{
@@ -72,7 +74,11 @@ export default function HashtagDiscoveryPage() {
             {blogs.map((b) => (
               <div
                 key={b.id}
-                style={{ borderBottom: "1px dotted #c5d0df", paddingBottom: "8px", marginBottom: "8px" }}
+                style={{
+                  borderBottom: "1px dotted #c5d0df",
+                  paddingBottom: "8px",
+                  marginBottom: "8px",
+                }}
               >
                 <Link href={`/blog/${encodeURIComponent(b.slug)}`} style={{ fontWeight: 700 }}>
                   {b.title}

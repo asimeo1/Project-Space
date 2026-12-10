@@ -16,7 +16,15 @@ import {
   userBlogPreferences,
   users,
 } from "@retro-social/db";
-import { and, desc, eq, inArray, sql, withTransaction, type DbHandle } from "@retro-social/db/client";
+import {
+  and,
+  desc,
+  eq,
+  inArray,
+  sql,
+  withTransaction,
+  type DbHandle,
+} from "@retro-social/db/client";
 import { extractHashtags, sanitizeBlogHtml } from "@retro-social/moderation";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
@@ -303,15 +311,15 @@ export class BlogsService {
       .set({
         title: input.title !== undefined ? input.title.slice(0, 180) : existing.title,
         categoryId: input.categoryId !== undefined ? input.categoryId : existing.categoryId,
-        bodyHtml: input.rawHtml !== undefined ? input.rawHtml.slice(0, 128 * 1024) : existing.bodyHtml,
+        bodyHtml:
+          input.rawHtml !== undefined ? input.rawHtml.slice(0, 128 * 1024) : existing.bodyHtml,
         moodText:
           input.moodText !== undefined
             ? input.moodText
               ? input.moodText.trim().slice(0, 80)
               : null
             : existing.moodText,
-        coverMediaId:
-          input.coverMediaId !== undefined ? input.coverMediaId : existing.coverMediaId,
+        coverMediaId: input.coverMediaId !== undefined ? input.coverMediaId : existing.coverMediaId,
         visibility: input.visibility ?? existing.visibility,
         commentPolicy: input.commentPolicy ?? existing.commentPolicy,
         tagsJson: input.tags !== undefined ? input.tags.slice(0, 8) : existing.tagsJson,
@@ -362,11 +370,7 @@ export class BlogsService {
     },
     now: Date = new Date(),
   ) {
-    await this.enforcementService.assertCapabilityAllowed(
-      session.userId,
-      "blogs_and_forums",
-      now,
-    );
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
 
     const title = input.title.trim();
     if (title.length < 2 || title.length > 180) {
@@ -394,7 +398,8 @@ export class BlogsService {
         throw new AuthApiError({
           statusCode: HttpStatus.FORBIDDEN,
           code: "OFFICIAL_ANNOUNCEMENTS_STAFF_ONLY",
-          message: "Only authorised staff with blogs.official.publish may publish Official Announcements.",
+          message:
+            "Only authorised staff with blogs.official.publish may publish Official Announcements.",
         });
       }
       isOfficial = true;
@@ -543,7 +548,9 @@ export class BlogsService {
       if (input.draftId) {
         await tx
           .delete(blogDrafts)
-          .where(and(eq(blogDrafts.id, input.draftId), eq(blogDrafts.authorUserId, session.userId)));
+          .where(
+            and(eq(blogDrafts.id, input.draftId), eq(blogDrafts.authorUserId, session.userId)),
+          );
       }
     });
 
@@ -570,11 +577,7 @@ export class BlogsService {
     },
     now: Date = new Date(),
   ) {
-    await this.enforcementService.assertCapabilityAllowed(
-      session.userId,
-      "blogs_and_forums",
-      now,
-    );
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
 
     const [existing] = await this.dbHandle.db
       .select()
@@ -1044,7 +1047,9 @@ export class BlogsService {
         id: row.author_user_id,
         username: row.username,
         displayName: row.display_name,
-        avatarUrl: row.avatar_media_id ? `/v1/media/${row.avatar_media_id}/file?variant=thumb` : null,
+        avatarUrl: row.avatar_media_id
+          ? `/v1/media/${row.avatar_media_id}/file?variant=thumb`
+          : null,
       },
       category: {
         id: row.category_id,
@@ -1359,9 +1364,7 @@ export class BlogsService {
           id: r.author_user_id,
           username: r.username,
           displayName: r.display_name,
-          avatarUrl: r.avatar_media_id
-            ? `/v1/media/${r.avatar_media_id}/file?variant=thumb`
-            : null,
+          avatarUrl: r.avatar_media_id ? `/v1/media/${r.avatar_media_id}/file?variant=thumb` : null,
         },
         category: {
           id: r.category_id,
@@ -1383,11 +1386,7 @@ export class BlogsService {
   }
 
   async giveKudos(session: ValidatedSessionContext, blogId: string, now: Date = new Date()) {
-    await this.enforcementService.assertCapabilityAllowed(
-      session.userId,
-      "blogs_and_forums",
-      now,
-    );
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
     const blog = await this.getBlogBySlugOrId(session, blogId, now);
     if (blog.author.id === session.userId) {
       throw new AuthApiError({
@@ -1429,7 +1428,9 @@ export class BlogsService {
             signalType: "burst_velocity",
             severity: "moderate",
             status: "open",
-            detailsJson: { kudosIn5Min: Number((velocityRes.rows[0] as { n?: number } | undefined)?.n ?? 20) },
+            detailsJson: {
+              kudosIn5Min: Number((velocityRes.rows[0] as { n?: number } | undefined)?.n ?? 20),
+            },
             discountedCount: 1,
             createdAt: now,
           });
@@ -1674,8 +1675,14 @@ export class BlogsService {
   ) {
     const current = await this.getBlogPreferences(session);
     const nextOptOut = input.personalizationOptOut ?? current.personalizationOptOut;
-    const nextExcludedCats = (input.excludedCategoryIds ?? current.excludedCategoryIds).slice(0, 41);
-    const nextPreferredCats = (input.preferredCategoryIds ?? current.preferredCategoryIds).slice(0, 41);
+    const nextExcludedCats = (input.excludedCategoryIds ?? current.excludedCategoryIds).slice(
+      0,
+      41,
+    );
+    const nextPreferredCats = (input.preferredCategoryIds ?? current.preferredCategoryIds).slice(
+      0,
+      41,
+    );
 
     await this.dbHandle.db
       .insert(userBlogPreferences)

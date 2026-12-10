@@ -158,7 +158,10 @@ function AdminContentInner() {
       <div className="admin-panel">
         <div className="admin-panel-header">Recent Posts ({posts.length})</div>
         <div className="admin-panel-body" style={{ overflowX: "auto" }}>
-          <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+          <table
+            className="admin-table"
+            style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+          >
             <thead>
               <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
                 <th style={{ padding: "6px" }}>Author</th>
@@ -208,7 +211,10 @@ function AdminContentInner() {
       <div className="admin-panel">
         <div className="admin-panel-header">Recent Comments ({comments.length})</div>
         <div className="admin-panel-body" style={{ overflowX: "auto" }}>
-          <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+          <table
+            className="admin-table"
+            style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+          >
             <thead>
               <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
                 <th style={{ padding: "6px" }}>Author</th>
@@ -251,7 +257,10 @@ function AdminContentInner() {
       <div className="admin-panel">
         <div className="admin-panel-header">Hashtag Governance ({hashtags.length})</div>
         <div className="admin-panel-body" style={{ overflowX: "auto" }}>
-          <table className="admin-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+          <table
+            className="admin-table"
+            style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+          >
             <thead>
               <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
                 <th style={{ padding: "6px" }}>Tag</th>

@@ -327,9 +327,7 @@ export default function BlogEditPage() {
                         <td style={{ padding: "4px" }}>v{r.revisionNumber}</td>
                         <td style={{ padding: "4px" }}>{r.title}</td>
                         <td style={{ padding: "4px" }}>{r.status}</td>
-                        <td style={{ padding: "4px" }}>
-                          {new Date(r.createdAt).toLocaleString()}
-                        </td>
+                        <td style={{ padding: "4px" }}>{new Date(r.createdAt).toLocaleString()}</td>
                         <td style={{ padding: "4px" }}>
                           <button
                             type="button"

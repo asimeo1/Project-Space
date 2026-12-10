@@ -310,7 +310,10 @@ export const socialApi = {
   },
 
   // Bounded 2-Level Comments
-  listComments(targetType: "post" | "blog_entry" | "bulletin" | "community_layout", targetId: string) {
+  listComments(
+    targetType: "post" | "blog_entry" | "bulletin" | "community_layout",
+    targetId: string,
+  ) {
     const qs = new URLSearchParams({ targetType, targetId, limit: "50" });
     return publicApiRequest<{ items: CommentItemDto[] }>(`/comments?${qs.toString()}`);
   },
@@ -781,11 +784,7 @@ export const socialApi = {
   adminOverrideBlog(
     blogId: string,
     decision:
-      | "approve_discoverable"
-      | "limit_promotion"
-      | "reject_spam"
-      | "quarantine_safety"
-      | "remove",
+      "approve_discoverable" | "limit_promotion" | "reject_spam" | "quarantine_safety" | "remove",
     reason: string,
     csrfToken: string | null,
   ) {
@@ -863,14 +862,11 @@ export const socialApi = {
     notes: string,
     csrfToken: string | null,
   ) {
-    return publicApiRequest(
-      `/admin/blogs/fraud-signals/${encodeURIComponent(signalId)}/resolve`,
-      {
-        method: "POST",
-        body: { status, notes },
-        csrfToken,
-      },
-    );
+    return publicApiRequest(`/admin/blogs/fraud-signals/${encodeURIComponent(signalId)}/resolve`, {
+      method: "POST",
+      body: { status, notes },
+      csrfToken,
+    });
   },
   adminListFeaturedBlogs() {
     return publicApiRequest<{ items: Array<Record<string, unknown>> }>("/admin/blogs/featured");

@@ -814,7 +814,12 @@ export class ModerationJobProcessor {
       );
       await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
       await this.applyPhase5CommunityLayoutOutcome(commitClient, item.id, outcome.targetState, now);
-      await this.applyPhase6SocialModerationOutcome(commitClient, item.id, outcome.targetState, now);
+      await this.applyPhase6SocialModerationOutcome(
+        commitClient,
+        item.id,
+        outcome.targetState,
+        now,
+      );
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1501,7 +1506,11 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
-      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
         await client.query(
           `UPDATE app.post_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
           [pRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
@@ -1546,9 +1555,10 @@ export class ModerationJobProcessor {
         await client.query<{
           schedule_status: string;
           scheduled_publish_at: Date | null;
-        }>(`SELECT schedule_status, scheduled_publish_at FROM app.blogs WHERE id = $1::uuid LIMIT 1`, [
-          bRev.blog_id,
-        ])
+        }>(
+          `SELECT schedule_status, scheduled_publish_at FROM app.blogs WHERE id = $1::uuid LIMIT 1`,
+          [bRev.blog_id],
+        )
       ).rows[0];
       const isFutureScheduled =
         blog?.schedule_status === "scheduled" &&
@@ -1587,11 +1597,15 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
-      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
-        await client.query(
-          `UPDATE app.blog_revisions SET status = $2 WHERE id = $1::uuid`,
-          [bRev.id, targetState === "rejected" ? "rejected" : "quarantined"],
-        );
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(`UPDATE app.blog_revisions SET status = $2 WHERE id = $1::uuid`, [
+          bRev.id,
+          targetState === "rejected" ? "rejected" : "quarantined",
+        ]);
         await client.query(
           `UPDATE app.blogs
            SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
@@ -1642,7 +1656,11 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
-      } else if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
         await client.query(
           `UPDATE app.bulletin_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
           [bulRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],

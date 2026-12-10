@@ -100,7 +100,10 @@ export function PostCard({
     <article className="retro-panel" data-post-id={post.id}>
       <div className="retro-panel-header retro-panel-header-flex">
         <div>
-          <Link href={`/u/${encodeURIComponent(post.author.username)}`} style={{ color: "#ffffff" }}>
+          <Link
+            href={`/u/${encodeURIComponent(post.author.username)}`}
+            style={{ color: "#ffffff" }}
+          >
             {post.author.displayName} (@{post.author.username})
           </Link>
           {post.moodText && (
@@ -141,7 +144,11 @@ export function PostCard({
         {post.hashtags.length > 0 && (
           <div style={{ marginBottom: "8px" }}>
             {post.hashtags.map((tag) => (
-              <Link key={tag} href={`/tags/${encodeURIComponent(tag)}`} className="retro-hashtag-chip">
+              <Link
+                key={tag}
+                href={`/tags/${encodeURIComponent(tag)}`}
+                className="retro-hashtag-chip"
+              >
                 #{tag}
               </Link>
             ))}

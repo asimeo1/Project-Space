@@ -84,9 +84,7 @@ const reportSchema = z
 @UseFilters(AuthHttpExceptionFilter)
 @UseGuards(AuthRateLimitGuard)
 export class SocialFeedController {
-  constructor(
-    @Inject(SOCIAL_FEED_SERVICE) private readonly socialFeedService: SocialFeedService,
-  ) {}
+  constructor(@Inject(SOCIAL_FEED_SERVICE) private readonly socialFeedService: SocialFeedService) {}
 
   @Get("feed")
   @UseGuards(OptionalAuthSessionGuard)
@@ -134,7 +132,9 @@ export class SocialFeedController {
   @Get("posts/:id")
   @UseGuards(OptionalAuthSessionGuard)
   async getPost(@Req() req: AuthRequest, @Param("id") id: string) {
-    return { post: await this.socialFeedService.getPostById(req.authSession ?? null, uuidSchema.parse(id)) };
+    return {
+      post: await this.socialFeedService.getPostById(req.authSession ?? null, uuidSchema.parse(id)),
+    };
   }
 
   @Patch("posts/:id")
@@ -142,7 +142,11 @@ export class SocialFeedController {
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
   async editPost(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
-    return this.socialFeedService.editPost(req.authSession!, uuidSchema.parse(id), editPostSchema.parse(body));
+    return this.socialFeedService.editPost(
+      req.authSession!,
+      uuidSchema.parse(id),
+      editPostSchema.parse(body),
+    );
   }
 
   @Delete("posts/:id")
@@ -233,7 +237,11 @@ export class SocialFeedController {
   @CsrfMode("authenticated")
   async editComment(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = editCommentSchema.parse(body);
-    return this.socialFeedService.editComment(req.authSession!, uuidSchema.parse(id), parsed.bodyText);
+    return this.socialFeedService.editComment(
+      req.authSession!,
+      uuidSchema.parse(id),
+      parsed.bodyText,
+    );
   }
 
   @Delete("comments/:id")
@@ -241,7 +249,11 @@ export class SocialFeedController {
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
   async deleteComment(@Req() req: AuthRequest, @Param("id") id: string) {
-    return this.socialFeedService.deleteOrHideComment(req.authSession!, uuidSchema.parse(id), "delete");
+    return this.socialFeedService.deleteOrHideComment(
+      req.authSession!,
+      uuidSchema.parse(id),
+      "delete",
+    );
   }
 
   @Post("comments/:id/hide")
@@ -249,7 +261,11 @@ export class SocialFeedController {
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
   async hideComment(@Req() req: AuthRequest, @Param("id") id: string) {
-    return this.socialFeedService.deleteOrHideComment(req.authSession!, uuidSchema.parse(id), "hide");
+    return this.socialFeedService.deleteOrHideComment(
+      req.authSession!,
+      uuidSchema.parse(id),
+      "hide",
+    );
   }
 
   @Post("comments/:id/reactions")
@@ -296,7 +312,11 @@ export class SocialFeedController {
 
   @Get("search/posts")
   @UseGuards(OptionalAuthSessionGuard)
-  async searchPosts(@Req() req: AuthRequest, @Query("q") q = "", @Query("limit") limitRaw?: string) {
+  async searchPosts(
+    @Req() req: AuthRequest,
+    @Query("q") q = "",
+    @Query("limit") limitRaw?: string,
+  ) {
     const limit = limitRaw ? Number(limitRaw) : 20;
     return this.socialFeedService.searchPosts(
       req.authSession ?? null,
@@ -307,7 +327,11 @@ export class SocialFeedController {
 
   @Get("search/blogs")
   @UseGuards(OptionalAuthSessionGuard)
-  async searchBlogs(@Req() req: AuthRequest, @Query("q") q = "", @Query("limit") limitRaw?: string) {
+  async searchBlogs(
+    @Req() req: AuthRequest,
+    @Query("q") q = "",
+    @Query("limit") limitRaw?: string,
+  ) {
     const limit = limitRaw ? Number(limitRaw) : 20;
     return this.socialFeedService.searchBlogs(
       req.authSession ?? null,

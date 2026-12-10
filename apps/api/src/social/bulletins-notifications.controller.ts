@@ -36,7 +36,9 @@ const createBulletinSchema = z
     bodyText: z.string().min(1).max(2_000),
     visibility: z.enum(["public", "friends_only"]).default("friends_only"),
     repliesEnabled: z.boolean().optional(),
-    durationHours: z.union([z.literal(24), z.literal(48), z.literal(72), z.literal(168)]).optional(),
+    durationHours: z
+      .union([z.literal(24), z.literal(48), z.literal(72), z.literal(168)])
+      .optional(),
     mediaIds: z.array(z.string().uuid()).max(2).optional(),
   })
   .strict();

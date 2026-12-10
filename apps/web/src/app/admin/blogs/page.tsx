@@ -130,11 +130,7 @@ function AdminBlogsPortalInner() {
   async function runOverride(
     blogId: string,
     decision:
-      | "approve_discoverable"
-      | "limit_promotion"
-      | "reject_spam"
-      | "quarantine_safety"
-      | "remove",
+      "approve_discoverable" | "limit_promotion" | "reject_spam" | "quarantine_safety" | "remove",
   ) {
     if (!rbac?.csrfToken) return;
     setNotice(null);
@@ -316,7 +312,9 @@ function AdminBlogsPortalInner() {
                   <tr key={String(b.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
                     <td style={{ padding: "6px" }}>
                       <strong>{String(b.title)}</strong>
-                      <div style={{ fontSize: "10.5px", fontFamily: "monospace", color: "#475569" }}>
+                      <div
+                        style={{ fontSize: "10.5px", fontFamily: "monospace", color: "#475569" }}
+                      >
                         {String(b.id)}
                       </div>
                     </td>
@@ -379,12 +377,26 @@ function AdminBlogsPortalInner() {
                   Feature Blog
                 </button>
               </div>
-              <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+              <pre
+                style={{
+                  fontSize: "11px",
+                  background: "#f8fafc",
+                  padding: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
                 {JSON.stringify(featured, null, 2)}
               </pre>
             </div>
           ) : view === "quality_inspector" ? (
-            <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+            <pre
+              style={{
+                fontSize: "11px",
+                background: "#f8fafc",
+                padding: "8px",
+                border: "1px solid #cbd5e1",
+              }}
+            >
               {JSON.stringify(assessments, null, 2)}
             </pre>
           ) : view === "quality_config" ? (
@@ -397,7 +409,14 @@ function AdminBlogsPortalInner() {
               >
                 Publish Canonical 25/15/15/10/10/15/10 Quality Config (Step-Up MFA)
               </button>
-              <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+              <pre
+                style={{
+                  fontSize: "11px",
+                  background: "#f8fafc",
+                  padding: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
                 {JSON.stringify(qualityConfigs, null, 2)}
               </pre>
             </div>
@@ -411,7 +430,14 @@ function AdminBlogsPortalInner() {
               >
                 Publish Canonical 35/25/15/10/10/5 Ranking Config (Step-Up MFA)
               </button>
-              <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+              <pre
+                style={{
+                  fontSize: "11px",
+                  background: "#f8fafc",
+                  padding: "8px",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
                 {JSON.stringify(rankingConfigs, null, 2)}
               </pre>
             </div>
@@ -483,11 +509,25 @@ function AdminBlogsPortalInner() {
               </tbody>
             </table>
           ) : view === "reading_analytics" ? (
-            <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+            <pre
+              style={{
+                fontSize: "11px",
+                background: "#f8fafc",
+                padding: "8px",
+                border: "1px solid #cbd5e1",
+              }}
+            >
               {JSON.stringify(readingAggregates, null, 2)}
             </pre>
           ) : (
-            <pre style={{ fontSize: "11px", background: "#f8fafc", padding: "8px", border: "1px solid #cbd5e1" }}>
+            <pre
+              style={{
+                fontSize: "11px",
+                background: "#f8fafc",
+                padding: "8px",
+                border: "1px solid #cbd5e1",
+              }}
+            >
               {JSON.stringify(auditLogs, null, 2)}
             </pre>
           )}

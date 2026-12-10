@@ -117,9 +117,7 @@ export default function NotificationsPage() {
                     <Link href={n.linkPath} style={{ fontWeight: n.isRead ? 400 : 700 }}>
                       {n.title}
                     </Link>
-                    <div className="retro-help">
-                      {new Date(n.updatedAt).toLocaleString()}
-                    </div>
+                    <div className="retro-help">{new Date(n.updatedAt).toLocaleString()}</div>
                   </div>
                   {!n.isRead && (
                     <button

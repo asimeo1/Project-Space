@@ -79,9 +79,7 @@ export default function BlogReaderPage() {
           ? {
               ...prev,
               viewerSaved: !prev.viewerSaved,
-              savesCount: prev.viewerSaved
-                ? Math.max(0, prev.savesCount - 1)
-                : prev.savesCount + 1,
+              savesCount: prev.viewerSaved ? Math.max(0, prev.savesCount - 1) : prev.savesCount + 1,
             }
           : prev,
       );
@@ -135,8 +133,8 @@ export default function BlogReaderPage() {
         <article data-testid="blog-reader-article">
           {/* 1. Breadcrumb */}
           <nav aria-label="Breadcrumb" style={{ fontSize: "11.5px", marginBottom: "8px" }}>
-            <Link href="/blog">Blog Directory</Link> &raquo;{" "}
-            <span>{blog.category.groupLabel}</span> &raquo; <strong>{blog.category.name}</strong>
+            <Link href="/blog">Blog Directory</Link> &raquo; <span>{blog.category.groupLabel}</span>{" "}
+            &raquo; <strong>{blog.category.name}</strong>
           </nav>
 
           <section className="retro-panel">
@@ -222,7 +220,9 @@ export default function BlogReaderPage() {
 
               {/* 7. Hashtags Strip */}
               {blog.hashtags.length > 0 && (
-                <div style={{ marginTop: "14px", paddingTop: "8px", borderTop: "1px dotted #c5d0df" }}>
+                <div
+                  style={{ marginTop: "14px", paddingTop: "8px", borderTop: "1px dotted #c5d0df" }}
+                >
                   {blog.hashtags.map((tag) => (
                     <Link
                       key={tag}

@@ -372,7 +372,10 @@ export class BlogRankingWorker {
        LIMIT 300`,
     );
 
-    const timeframes: Array<{ key: "today" | "week" | "month" | "all" | "rising"; hours: number | null }> = [
+    const timeframes: Array<{
+      key: "today" | "week" | "month" | "all" | "rising";
+      hours: number | null;
+    }> = [
       { key: "today", hours: 24 },
       { key: "week", hours: 168 },
       { key: "month", hours: 720 },
@@ -385,7 +388,10 @@ export class BlogRankingWorker {
     for (const tf of timeframes) {
       const scored = [];
       for (const b of blogsRes.rows) {
-        const ageHours = Math.max(0.5, (now.getTime() - new Date(b.published_at).getTime()) / 3_600_000);
+        const ageHours = Math.max(
+          0.5,
+          (now.getTime() - new Date(b.published_at).getTime()) / 3_600_000,
+        );
         if (tf.hours !== null && ageHours > tf.hours) continue;
 
         const qualityNorm = Math.max(0, Math.min(100, Number(b.quality_score)));

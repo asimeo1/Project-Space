@@ -1201,7 +1201,9 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
 
     // 1. Idempotent seed of all 41 canonical blog categories across 6 groups (zero SpaceHey category, #41 staff-only)
     expect(PHASE6_BLOG_CATEGORIES).toHaveLength(41);
-    expect(PHASE6_BLOG_CATEGORIES.some((c) => /spacehey/i.test(c.name) || /spacehey/i.test(c.slug))).toBe(false);
+    expect(
+      PHASE6_BLOG_CATEGORIES.some((c) => /spacehey/i.test(c.name) || /spacehey/i.test(c.slug)),
+    ).toBe(false);
     await seedPhase6Catalogue(handle.pool);
     await seedPhase6Catalogue(handle.pool);
 

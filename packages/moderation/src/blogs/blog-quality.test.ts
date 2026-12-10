@@ -56,7 +56,9 @@ describe("Phase 6 Hashtags, Blog HTML Sanitizer & Blog Quality Engine", () => {
         allowedMediaIds: new Set([ownedMediaId]),
       });
 
-      expect(res.sanitizedHtml).not.toMatch(/script|iframe|svg|form|onclick|onerror|style=|javascript:/i);
+      expect(res.sanitizedHtml).not.toMatch(
+        /script|iframe|svg|form|onclick|onerror|style=|javascript:/i,
+      );
       expect(res.sanitizedHtml).not.toContain("external.example");
       expect(res.sanitizedHtml).not.toContain(foreignMediaId);
       expect(res.sanitizedHtml).toContain(`/v1/media/${ownedMediaId}/file`);
@@ -134,7 +136,9 @@ describe("Phase 6 Hashtags, Blog HTML Sanitizer & Blog Quality Engine", () => {
       expect(emptyRes.qualityState).toBe("rejected_spam");
       expect(emptyRes.deterministicFlags).toContain("empty_or_punctuation_only");
 
-      const mashSan = sanitizeBlogHtml("<p>asdfasdfasdf qwerqwerqwer zxcvzxcvzxcv aaaaaaaaaaaa</p>");
+      const mashSan = sanitizeBlogHtml(
+        "<p>asdfasdfasdf qwerqwerqwer zxcvzxcvzxcv aaaaaaaaaaaa</p>",
+      );
       const mashRes = await assessBlogQuality(
         {
           title: "Test mash",
@@ -153,7 +157,9 @@ describe("Phase 6 Hashtags, Blog HTML Sanitizer & Blog Quality Engine", () => {
       expect(mashRes.qualityState).toBe("rejected_spam");
       expect(mashRes.deterministicFlags).toContain("gibberish_or_keyboard_mash");
 
-      const dupSan = sanitizeBlogHtml("<p>This exact blog entry was already posted earlier today with identical content.</p>");
+      const dupSan = sanitizeBlogHtml(
+        "<p>This exact blog entry was already posted earlier today with identical content.</p>",
+      );
       const dupRes = await assessBlogQuality(
         {
           title: "Repost",

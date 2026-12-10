@@ -13,7 +13,14 @@ import {
   posts,
 } from "@retro-social/db";
 import type { PermissionKey } from "@retro-social/db/client";
-import { desc, eq, recordAuditLog, sql, withTransaction, type DbHandle } from "@retro-social/db/client";
+import {
+  desc,
+  eq,
+  recordAuditLog,
+  sql,
+  withTransaction,
+  type DbHandle,
+} from "@retro-social/db/client";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { RbacService, type RbacRequestContext } from "../rbac/rbac.service.js";
@@ -205,7 +212,12 @@ export class SocialAdminService {
       });
     });
 
-    return { ok: true, targetType: input.targetType, targetId: input.targetId, action: input.action };
+    return {
+      ok: true,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      action: input.action,
+    };
   }
 
   async updateHashtagStatus(
@@ -425,11 +437,7 @@ export class SocialAdminService {
     blogId: string,
     input: {
       decision:
-        | "approve_discoverable"
-        | "limit_promotion"
-        | "reject_spam"
-        | "quarantine_safety"
-        | "remove";
+        "approve_discoverable" | "limit_promotion" | "reject_spam" | "quarantine_safety" | "remove";
       reason: string;
     },
     now: Date = new Date(),
@@ -583,10 +591,15 @@ export class SocialAdminService {
     }
 
     const created = await withTransaction(this.dbHandle.db, async (tx) => {
-      const maxRes = await tx.execute(sql`SELECT COALESCE(MAX(version), 0)::int AS v FROM app.blog_quality_configs`);
+      const maxRes = await tx.execute(
+        sql`SELECT COALESCE(MAX(version), 0)::int AS v FROM app.blog_quality_configs`,
+      );
       const nextVer = Number((maxRes.rows[0] as { v?: number } | undefined)?.v ?? 0) + 1;
 
-      await tx.update(blogQualityConfigs).set({ isActive: false }).where(eq(blogQualityConfigs.isActive, true));
+      await tx
+        .update(blogQualityConfigs)
+        .set({ isActive: false })
+        .where(eq(blogQualityConfigs.isActive, true));
 
       const [cfg] = await tx
         .insert(blogQualityConfigs)
@@ -659,10 +672,15 @@ export class SocialAdminService {
     }
 
     const created = await withTransaction(this.dbHandle.db, async (tx) => {
-      const maxRes = await tx.execute(sql`SELECT COALESCE(MAX(version), 0)::int AS v FROM app.blog_ranking_configs`);
+      const maxRes = await tx.execute(
+        sql`SELECT COALESCE(MAX(version), 0)::int AS v FROM app.blog_ranking_configs`,
+      );
       const nextVer = Number((maxRes.rows[0] as { v?: number } | undefined)?.v ?? 0) + 1;
 
-      await tx.update(blogRankingConfigs).set({ isActive: false }).where(eq(blogRankingConfigs.isActive, true));
+      await tx
+        .update(blogRankingConfigs)
+        .set({ isActive: false })
+        .where(eq(blogRankingConfigs.isActive, true));
 
       const [cfg] = await tx
         .insert(blogRankingConfigs)
@@ -825,11 +843,7 @@ export class SocialAdminService {
     return { ok: true, blogId: input.blogId };
   }
 
-  async unfeatureBlog(
-    session: ValidatedSessionContext,
-    ctx: RbacRequestContext,
-    blogId: string,
-  ) {
+  async unfeatureBlog(session: ValidatedSessionContext, ctx: RbacRequestContext, blogId: string) {
     await this.requirePerm(session, "blogs.featured.manage", ctx);
     await withTransaction(this.dbHandle.db, async (tx) => {
       await tx.delete(blogFeaturedEntries).where(eq(blogFeaturedEntries.blogId, blogId));
@@ -867,7 +881,9 @@ export class SocialAdminService {
       await tx
         .update(blogCategories)
         .set({
-          ...(input.description !== undefined ? { description: input.description.slice(0, 300) } : {}),
+          ...(input.description !== undefined
+            ? { description: input.description.slice(0, 300) }
+            : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
           ...(input.qualityProfileKey !== undefined
             ? { qualityProfileKey: input.qualityProfileKey }

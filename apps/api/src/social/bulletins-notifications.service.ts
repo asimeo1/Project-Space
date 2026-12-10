@@ -256,7 +256,11 @@ export class BulletinsNotificationsService {
     const revId = await withTransaction(this.dbHandle.db, async (tx) => {
       await tx
         .update(bulletins)
-        .set({ latestRevisionNumber: nextRevNum, repliesEnabled: nextRepliesEnabled, updatedAt: now })
+        .set({
+          latestRevisionNumber: nextRevNum,
+          repliesEnabled: nextRepliesEnabled,
+          updatedAt: now,
+        })
         .where(eq(bulletins.id, bulletinId));
 
       const [rev] = await tx
@@ -445,9 +449,7 @@ export class BulletinsNotificationsService {
           id: r.author_user_id,
           username: r.username,
           displayName: r.display_name,
-          avatarUrl: r.avatar_media_id
-            ? `/v1/media/${r.avatar_media_id}/file?variant=thumb`
-            : null,
+          avatarUrl: r.avatar_media_id ? `/v1/media/${r.avatar_media_id}/file?variant=thumb` : null,
         },
         expiresAt: r.expires_at ? new Date(r.expires_at).toISOString() : null,
         publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
@@ -586,11 +588,7 @@ export class BulletinsNotificationsService {
 
   // ==================== NOTIFICATIONS (LIVE VISIBILITY & BLOCK REVALIDATION) ====================
 
-  async listNotifications(
-    session: ValidatedSessionContext,
-    limit = 30,
-    now: Date = new Date(),
-  ) {
+  async listNotifications(session: ValidatedSessionContext, limit = 30, now: Date = new Date()) {
     const blockedIds = await this.visibilityPolicy.getBlockedUserIds(session.userId);
 
     const res = await this.dbHandle.pool.query<{
@@ -755,10 +753,7 @@ export class BulletinsNotificationsService {
         .update(notifications)
         .set({ readAt: now, updatedAt: now })
         .where(
-          and(
-            eq(notifications.recipientUserId, session.userId),
-            inArray(notifications.id, ids),
-          ),
+          and(eq(notifications.recipientUserId, session.userId), inArray(notifications.id, ids)),
         );
     }
     return { markedIds: ids };

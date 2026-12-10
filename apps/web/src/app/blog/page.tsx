@@ -237,7 +237,11 @@ export default function BlogDirectoryPage() {
                 Community Blogs — {showPrefs ? "Preferences" : tab.replace("_", " ").toUpperCase()}
                 {selectedCategory ? ` · Category: ${selectedCategory}` : ""}
               </span>
-              <Link href="/blog/new" className="retro-btn" style={{ padding: "2px 8px", fontSize: "11px" }}>
+              <Link
+                href="/blog/new"
+                className="retro-btn"
+                style={{ padding: "2px 8px", fontSize: "11px" }}
+              >
                 + New Blog Entry
               </Link>
             </div>
@@ -247,14 +251,23 @@ export default function BlogDirectoryPage() {
 
               {showPrefs ? (
                 <div>
-                  <h2 style={{ margin: "0 0 8px", fontSize: "14px" }}>Blog Discovery Preferences</h2>
+                  <h2 style={{ margin: "0 0 8px", fontSize: "14px" }}>
+                    Blog Discovery Preferences
+                  </h2>
                   {!session?.authenticated ? (
                     <p className="retro-help">
                       <Link href="/login">Sign in</Link> to customize your For You preferences.
                     </p>
                   ) : (
                     <div>
-                      <label style={{ display: "flex", gap: "8px", marginBottom: "10px", fontSize: "12px" }}>
+                      <label
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          marginBottom: "10px",
+                          fontSize: "12px",
+                        }}
+                      >
                         <input
                           type="checkbox"
                           checked={prefs.personalizationOptOut}
@@ -355,11 +368,13 @@ export default function BlogDirectoryPage() {
                         {drafts.map((d) => (
                           <div
                             key={d.id}
-                            style={{ border: "1px solid #c5d0df", padding: "8px", background: "#fcfdff" }}
+                            style={{
+                              border: "1px solid #c5d0df",
+                              padding: "8px",
+                              background: "#fcfdff",
+                            }}
                           >
-                            <div style={{ fontWeight: 700 }}>
-                              {d.title || "(Untitled Draft)"}
-                            </div>
+                            <div style={{ fontWeight: 700 }}>{d.title || "(Untitled Draft)"}</div>
                             <div className="retro-help">
                               Last saved {new Date(d.updatedAt).toLocaleString()}
                             </div>
@@ -377,7 +392,12 @@ export default function BlogDirectoryPage() {
                                 style={{ fontSize: "11px", padding: "2px 8px" }}
                                 onClick={async () => {
                                   await socialApi.deleteBlogDraft(d.id, session?.csrfToken ?? null);
-                                  await loadDirectory("drafts", timeframe, selectedCategory, submittedQ);
+                                  await loadDirectory(
+                                    "drafts",
+                                    timeframe,
+                                    selectedCategory,
+                                    submittedQ,
+                                  );
                                 }}
                               >
                                 Delete Draft
@@ -417,7 +437,11 @@ export default function BlogDirectoryPage() {
                               {b.isOfficial && (
                                 <span
                                   className="retro-badge"
-                                  style={{ background: "#18315c", color: "#fff", marginRight: "6px" }}
+                                  style={{
+                                    background: "#18315c",
+                                    color: "#fff",
+                                    marginRight: "6px",
+                                  }}
                                 >
                                   Official Announcement
                                 </span>
@@ -425,7 +449,11 @@ export default function BlogDirectoryPage() {
                               {b.isFeatured && (
                                 <span
                                   className="retro-badge"
-                                  style={{ background: "#fff0b3", color: "#5c4200", marginRight: "6px" }}
+                                  style={{
+                                    background: "#fff0b3",
+                                    color: "#5c4200",
+                                    marginRight: "6px",
+                                  }}
                                 >
                                   {b.featuredBadge ?? "Editorial Pick"}
                                 </span>
@@ -454,7 +482,10 @@ export default function BlogDirectoryPage() {
 
                           <p style={{ margin: "0 0 8px", fontSize: "12.5px" }}>{b.excerpt}</p>
 
-                          <div className="retro-help" style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                          <div
+                            className="retro-help"
+                            style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}
+                          >
                             <span>Kudos: {b.kudosCount}</span>
                             <span>Comments: {b.commentsCount}</span>
                             <span>Saves: {b.savesCount}</span>

@@ -208,10 +208,14 @@ export function runDeterministicBlogQualityChecks(
 
   // 7. Extreme title-to-body mismatch (for non-creative/non-journal posts with long bodies)
   if (!isShortFormFriendly && words.length >= 40) {
-    const titleWords = (input.title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+    const titleWords = input.title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
     if (titleWords.length >= 3) {
       const overlap = titleWords.filter((tw) => uniqueWords.has(tw)).length;
-      if (overlap === 0 && input.title.length >= 25 && /\b(?:shocking|click|free|secret|win)\b/i.test(input.title)) {
+      if (
+        overlap === 0 &&
+        input.title.length >= 25 &&
+        /\b(?:shocking|click|free|secret|win)\b/i.test(input.title)
+      ) {
         flags.push("title_body_mismatch");
       }
     }

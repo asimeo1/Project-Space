@@ -103,7 +103,13 @@ export default function BulletinsBoardPage() {
           ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
-                <tr style={{ background: "#eef3fa", borderBottom: "1px solid #9aaac2", textAlign: "left" }}>
+                <tr
+                  style={{
+                    background: "#eef3fa",
+                    borderBottom: "1px solid #9aaac2",
+                    textAlign: "left",
+                  }}
+                >
                   <th style={{ padding: "6px" }}>From</th>
                   <th style={{ padding: "6px" }}>Subject</th>
                   <th style={{ padding: "6px" }}>Replies</th>

@@ -137,9 +137,7 @@ function reqCtx(req: AuthRequest): RbacRequestContext {
 @UseFilters(AuthHttpExceptionFilter)
 @UseGuards(AuthRateLimitGuard, AuthSessionGuard)
 export class SocialAdminController {
-  constructor(
-    @Inject(SOCIAL_ADMIN_SERVICE) private readonly adminService: SocialAdminService,
-  ) {}
+  constructor(@Inject(SOCIAL_ADMIN_SERVICE) private readonly adminService: SocialAdminService) {}
 
   // ==================== SOCIAL CONTENT & HASHTAGS ====================
 

@@ -254,7 +254,10 @@ export default function HomePage() {
             <h2 id="heading-member-hub" style={{ margin: 0, fontSize: "12.5px" }}>
               <RetroIcon name="sparkle" size={14} /> Your Social Hub (Feed, Blogs &amp; Bulletins)
             </h2>
-            <Link href="/notifications" style={{ fontSize: "11.5px", fontWeight: 700, color: "#ffffff" }}>
+            <Link
+              href="/notifications"
+              style={{ fontSize: "11.5px", fontWeight: 700, color: "#ffffff" }}
+            >
               Notifications &raquo;
             </Link>
           </div>

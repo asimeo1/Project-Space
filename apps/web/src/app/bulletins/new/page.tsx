@@ -128,7 +128,9 @@ export default function NewBulletinPage() {
                     id="bulletin-duration"
                     className="retro-input"
                     value={durationHours}
-                    onChange={(e) => setDurationHours(Number(e.target.value) as BulletinDurationHours)}
+                    onChange={(e) =>
+                      setDurationHours(Number(e.target.value) as BulletinDurationHours)
+                    }
                   >
                     <option value={24}>24 Hours</option>
                     <option value={48}>48 Hours</option>

@@ -54,8 +54,7 @@ export class RemovalPropagationService {
     }
 
     if (params.targetType === "blog_entry") {
-      const qualityState =
-        params.newStatus === "quarantined" ? "quarantined_safety" : "removed";
+      const qualityState = params.newStatus === "quarantined" ? "quarantined_safety" : "removed";
 
       await tx
         .update(blogs)
@@ -67,12 +66,8 @@ export class RemovalPropagationService {
         })
         .where(eq(blogs.id, params.targetId));
 
-      await tx
-        .delete(blogFeaturedEntries)
-        .where(eq(blogFeaturedEntries.blogId, params.targetId));
-      await tx
-        .delete(blogRankingSnapshots)
-        .where(eq(blogRankingSnapshots.blogId, params.targetId));
+      await tx.delete(blogFeaturedEntries).where(eq(blogFeaturedEntries.blogId, params.targetId));
+      await tx.delete(blogRankingSnapshots).where(eq(blogRankingSnapshots.blogId, params.targetId));
       await this.detachHashtagsInTx(tx, "blog_entry", params.targetId);
       await this.purgeNotificationsForTargetInTx(tx, "blog_entry", params.targetId);
       return;
@@ -172,9 +167,7 @@ export class RemovalPropagationService {
   ): Promise<void> {
     await tx
       .delete(notifications)
-      .where(
-        and(eq(notifications.targetType, targetType), eq(notifications.targetId, targetId)),
-      );
+      .where(and(eq(notifications.targetType, targetType), eq(notifications.targetId, targetId)));
   }
 
   async getDbHandle(): Promise<DbHandle> {

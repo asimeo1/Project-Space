@@ -240,7 +240,9 @@ describe("Phase 6 Social Feed, Blogs, Bulletins, Notifications & Admin API integ
       .set("X-CSRF-Token", a.csrfToken)
       .send({ targetUserId: b.userId })
       .expect(201);
-    const requestId = (reqRes.body.requestId ?? reqRes.body.request?.id ?? reqRes.body.id) as string;
+    const requestId = (reqRes.body.requestId ??
+      reqRes.body.request?.id ??
+      reqRes.body.id) as string;
     await request(app.getHttpServer())
       .post(`/v1/friends/requests/${requestId}/accept`)
       .set("Origin", ORIGIN)
@@ -483,9 +485,9 @@ describe("Phase 6 Social Feed, Blogs, Bulletins, Notifications & Admin API integ
     // 1. Verify all 41 canonical blog categories seeded across 6 groups & zero SpaceHey
     const catRes = await request(app.getHttpServer()).get("/v1/blogs/categories").expect(200);
     expect(catRes.body.categories).toHaveLength(41);
-    expect(
-      catRes.body.categories.some((c: { name: string }) => /spacehey/i.test(c.name)),
-    ).toBe(false);
+    expect(catRes.body.categories.some((c: { name: string }) => /spacehey/i.test(c.name))).toBe(
+      false,
+    );
     const officialCat = catRes.body.categories.find(
       (c: { slug: string }) => c.slug === "official-announcements",
     );

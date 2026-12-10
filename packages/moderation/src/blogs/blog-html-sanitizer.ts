@@ -103,10 +103,7 @@ export interface SanitizedBlogHtmlResult {
 }
 
 function escapeHtmlText(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -292,7 +289,8 @@ export function sanitizeBlogHtml(
         diagnostics.push({
           code: "EXTERNAL_IMAGE_BLOCKED",
           severity: "warning",
-          message: "Inline blog images must reference approved first-party media (/v1/media/<id>/file).",
+          message:
+            "Inline blog images must reference approved first-party media (/v1/media/<id>/file).",
         });
         return "";
       }

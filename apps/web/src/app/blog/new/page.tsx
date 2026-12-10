@@ -102,9 +102,7 @@ function BlogNewForm() {
     setErrorMsg(null);
     setNotice(null);
 
-    const scheduleIso = scheduledPublishAt
-      ? new Date(scheduledPublishAt).toISOString()
-      : null;
+    const scheduleIso = scheduledPublishAt ? new Date(scheduledPublishAt).toISOString() : null;
 
     const res = await socialApi.createBlog(
       {

@@ -78,11 +78,7 @@ async function emitGroupedNotificationInTx(
     recipientUserId: string;
     actorUserId: string | null;
     eventType:
-      | "post_comment"
-      | "comment_reply"
-      | "blog_comment"
-      | "bulletin_reply"
-      | "blog_subscription";
+      "post_comment" | "comment_reply" | "blog_comment" | "bulletin_reply" | "blog_subscription";
     targetType: "post" | "comment" | "blog_entry" | "bulletin";
     targetId: string;
     groupKey: string;
@@ -110,8 +106,7 @@ async function emitGroupedNotificationInTx(
     LIMIT 1
   `);
   const pref = prefRes.rows[0] as
-    | { in_app_comments: boolean; in_app_blogs: boolean; in_app_bulletins: boolean }
-    | undefined;
+    { in_app_comments: boolean; in_app_blogs: boolean; in_app_bulletins: boolean } | undefined;
   if (pref) {
     if (
       (params.eventType === "post_comment" ||
@@ -526,7 +521,8 @@ export async function applyPhase6SocialModerationOutcomeInTx(
         .where(eq(contentCommentRevisions.id, cRev.id));
 
       const isActiveRevision =
-        comment.published_revision_id === cRev.id || Number(comment.published_revision_number) === 0;
+        comment.published_revision_id === cRev.id ||
+        Number(comment.published_revision_number) === 0;
       if (isActiveRevision) {
         const wasPublished = comment.status === "published";
         const nextStatus =
@@ -1090,9 +1086,9 @@ export async function runInlineBlogQualityAssessmentInTx(
 
   const words = params.plainText.match(/[\p{L}\p{N}]+/gu) ?? [];
   const extractedLinkCount = (params.plainText.match(/https?:\/\//gi) ?? []).length;
-  const categoryProfile = (params.isOfficial
-    ? "announcement"
-    : cat?.qualityProfileKey ?? "discussion") as
+  const categoryProfile = (
+    params.isOfficial ? "announcement" : (cat?.qualityProfileKey ?? "discussion")
+  ) as
     | "creative_short_form"
     | "personal_journal"
     | "technical_guide"

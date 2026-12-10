@@ -38,7 +38,10 @@ const draftSchema = z
     blogId: z.string().uuid().nullable().optional(),
     title: z.string().max(180).optional(),
     categoryId: z.string().uuid().nullable().optional(),
-    rawHtml: z.string().max(128 * 1024).optional(),
+    rawHtml: z
+      .string()
+      .max(128 * 1024)
+      .optional(),
     moodText: z.string().max(80).nullable().optional(),
     coverMediaId: z.string().uuid().nullable().optional(),
     visibility: visibilitySchema.optional(),
@@ -52,7 +55,10 @@ const createBlogSchema = z
   .object({
     title: z.string().min(2).max(180),
     categorySlugOrId: z.string().min(1).max(100),
-    bodyHtml: z.string().min(1).max(128 * 1024),
+    bodyHtml: z
+      .string()
+      .min(1)
+      .max(128 * 1024),
     moodText: z.string().max(80).nullable().optional(),
     coverMediaId: z.string().uuid().nullable().optional(),
     visibility: visibilitySchema.default("public"),
@@ -67,7 +73,11 @@ const editBlogSchema = z
   .object({
     title: z.string().min(2).max(180).optional(),
     categorySlugOrId: z.string().min(1).max(100).optional(),
-    bodyHtml: z.string().min(1).max(128 * 1024).optional(),
+    bodyHtml: z
+      .string()
+      .min(1)
+      .max(128 * 1024)
+      .optional(),
     moodText: z.string().max(80).nullable().optional(),
     coverMediaId: z.string().uuid().nullable().optional(),
     visibility: visibilitySchema.optional(),

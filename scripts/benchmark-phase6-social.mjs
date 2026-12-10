@@ -56,8 +56,7 @@ const SAMPLE_BLOG_HTML = `
 <p>Check out <a href="https://instagram.com/projectspace">our archive</a> and share notes with #retro #webdesign.</p>
 `;
 
-const SAMPLE_SPAM_TEXT =
-  "buy kudos4kudos xp farm click click click ".repeat(30);
+const SAMPLE_SPAM_TEXT = "buy kudos4kudos xp farm click click click ".repeat(30);
 
 async function main() {
   const provider = new SyntheticLocalBlogQualityProvider();
@@ -177,7 +176,9 @@ async function main() {
   }
 
   console.log("\n=== Phase 6 Bounded Local Workstation Benchmarks ===");
-  console.log("DISCLAIMER: Local workstation baseline only — NOT a production capacity guarantee.\n");
+  console.log(
+    "DISCLAIMER: Local workstation baseline only — NOT a production capacity guarantee.\n",
+  );
   console.table(results);
 }
 

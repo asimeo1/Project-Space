@@ -220,7 +220,11 @@ describe("Phase 6 Worker Processors under least-privilege retro_worker_runtime",
     expect(res.published).toBe(1);
     expect(res.blocked).toBe(1);
 
-    const checkRows = await adminDb.pool.query<{ slug: string; status: string; schedule_status: string }>(
+    const checkRows = await adminDb.pool.query<{
+      slug: string;
+      status: string;
+      schedule_status: string;
+    }>(
       `SELECT slug, status, schedule_status FROM app.blogs WHERE slug IN ('due-ok-blog', 'due-enforced-blog') ORDER BY slug`,
     );
     const bySlug = Object.fromEntries(checkRows.rows.map((r) => [r.slug, r]));
