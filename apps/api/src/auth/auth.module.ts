@@ -127,6 +127,30 @@ import { ForumsService } from "../forums/forums.service.js";
 import { ForumAdminController } from "../forums/forum-admin.controller.js";
 import { ForumAdminService } from "../forums/forum-admin.service.js";
 import { FORUMS_SERVICE, FORUM_ADMIN_SERVICE } from "../forums/forums.tokens.js";
+import {
+  ConversationsController,
+  PrivateMailController,
+  RealtimeTicketController,
+} from "../messaging/messaging.controller.js";
+import { MessagingAdminController } from "../messaging/messaging-admin.controller.js";
+import { MessagingAdminService } from "../messaging/messaging-admin.service.js";
+import { MessagingPolicyService } from "../messaging/messaging-policy.service.js";
+import { MessagingService } from "../messaging/messaging.service.js";
+import { RealtimeBusService } from "../messaging/realtime-bus.service.js";
+import { RealtimeGateway } from "../messaging/realtime.gateway.js";
+import {
+  COMMUNITIES_ADMIN_SERVICE,
+  COMMUNITIES_SERVICE,
+  MESSAGING_ADMIN_SERVICE,
+  MESSAGING_POLICY_SERVICE,
+  MESSAGING_SERVICE,
+  REALTIME_BUS_SERVICE,
+  REALTIME_CONFIG,
+} from "../messaging/messaging.tokens.js";
+import { CommunitiesAdminController } from "../communities/communities-admin.controller.js";
+import { CommunitiesAdminService } from "../communities/communities-admin.service.js";
+import { CommunitiesController } from "../communities/communities.controller.js";
+import { CommunitiesService } from "../communities/communities.service.js";
 import { SocialFeedController } from "../social/social-feed.controller.js";
 import { SocialFeedService } from "../social/social-feed.service.js";
 import {
@@ -398,6 +422,66 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       rbacService,
       removalPropagationService,
     );
+    const realtimeBusService = new RealtimeBusService(redis, config);
+    const messagingPolicyService = new MessagingPolicyService(
+      dbHandle,
+      profileVisibilityPolicyService,
+      enforcementService,
+    );
+    const messagingService = new MessagingService(
+      dbHandle,
+      config,
+      messagingPolicyService,
+      profileVisibilityPolicyService,
+      moderationGatewayService,
+      realtimeBusService,
+    );
+    const communitiesService = new CommunitiesService(
+      dbHandle,
+      config,
+      messagingPolicyService,
+      enforcementService,
+      moderationGatewayService,
+      realtimeBusService,
+    );
+    const messagingAdminService = new MessagingAdminService(
+      dbHandle,
+      config,
+      rbacService,
+      removalPropagationService,
+    );
+    const communitiesAdminService = new CommunitiesAdminService(
+      dbHandle,
+      rbacService,
+      removalPropagationService,
+    );
+
+    // Wire Phase 8 live revocation & ContactPanel eligibility hooks
+    sessionService.setSessionRevokedHook((evt) =>
+      realtimeBusService.publishControl({
+        type: "session.revoked",
+        userId: evt.userId,
+        sessionId: evt.sessionId,
+        reason: evt.reason,
+      }),
+    );
+    enforcementService.setUserEnforcedHook((evt) =>
+      realtimeBusService.publishControl({
+        type: "user.enforced",
+        userId: evt.userId,
+        reason: evt.reason,
+      }),
+    );
+    socialGraphService.setUserBlockedHook((evt) =>
+      realtimeBusService.publishControl({
+        type: "user.blocked",
+        blockerUserId: evt.blockerUserId,
+        blockedUserId: evt.blockedUserId,
+      }),
+    );
+    profileService.setContactEligibilityEvaluator((viewerId, targetId, now) =>
+      messagingPolicyService.getProfileContactEligibility(viewerId, targetId, now),
+    );
     const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
     const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
     const studioAssetsService = new StudioAssetsService(
@@ -453,6 +537,12 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SocialAdminController,
         ForumsController,
         ForumAdminController,
+        RealtimeTicketController,
+        PrivateMailController,
+        ConversationsController,
+        CommunitiesController,
+        MessagingAdminController,
+        CommunitiesAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -515,6 +605,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: SOCIAL_ADMIN_SERVICE, useFactory: () => socialAdminService },
         { provide: FORUMS_SERVICE, useFactory: () => forumsService },
         { provide: FORUM_ADMIN_SERVICE, useFactory: () => forumAdminService },
+        { provide: REALTIME_CONFIG, useFactory: () => config },
+        { provide: REALTIME_BUS_SERVICE, useFactory: () => realtimeBusService },
+        { provide: MESSAGING_POLICY_SERVICE, useFactory: () => messagingPolicyService },
+        { provide: MESSAGING_SERVICE, useFactory: () => messagingService },
+        { provide: COMMUNITIES_SERVICE, useFactory: () => communitiesService },
+        { provide: MESSAGING_ADMIN_SERVICE, useFactory: () => messagingAdminService },
+        { provide: COMMUNITIES_ADMIN_SERVICE, useFactory: () => communitiesAdminService },
+        RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -571,6 +669,12 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SOCIAL_ADMIN_SERVICE,
         FORUMS_SERVICE,
         FORUM_ADMIN_SERVICE,
+        REALTIME_BUS_SERVICE,
+        MESSAGING_POLICY_SERVICE,
+        MESSAGING_SERVICE,
+        COMMUNITIES_SERVICE,
+        MESSAGING_ADMIN_SERVICE,
+        COMMUNITIES_ADMIN_SERVICE,
       ],
     };
   }

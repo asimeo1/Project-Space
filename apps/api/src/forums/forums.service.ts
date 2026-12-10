@@ -441,7 +441,13 @@ export class ForumsService {
     const allBoards = await this.dbHandle.db
       .select()
       .from(forums)
-      .where(eq(forums.isArchived, false))
+      .where(
+        and(
+          eq(forums.isArchived, false),
+          eq(forums.scopeType, "platform"),
+          isNull(forums.communityId),
+        ),
+      )
       .orderBy(asc(forums.sortOrder), asc(forums.name));
 
     const visibleBoards = allBoards.filter(
@@ -579,7 +585,9 @@ export class ForumsService {
     const [board] = await this.dbHandle.db
       .select()
       .from(forums)
-      .where(eq(forums.slug, slug))
+      .where(
+        and(eq(forums.slug, slug), eq(forums.scopeType, "platform"), isNull(forums.communityId)),
+      )
       .limit(1);
 
     if (!board || board.isArchived) {
@@ -745,7 +753,13 @@ export class ForumsService {
               visibility: forums.visibility,
             })
             .from(forums)
-            .where(inArray(forums.id, forumIds))
+            .where(
+              and(
+                inArray(forums.id, forumIds),
+                eq(forums.scopeType, "platform"),
+                isNull(forums.communityId),
+              ),
+            )
         : [],
       viewer.userId
         ? this.dbHandle.db
@@ -919,7 +933,13 @@ export class ForumsService {
       const [f] = await this.dbHandle.db
         .select({ id: forums.id })
         .from(forums)
-        .where(eq(forums.slug, query.forumSlug.trim()))
+        .where(
+          and(
+            eq(forums.slug, query.forumSlug.trim()),
+            eq(forums.scopeType, "platform"),
+            isNull(forums.communityId),
+          ),
+        )
         .limit(1);
       if (!f) {
         return { topics: [], replies: [], pagination: { page, limit } };
@@ -960,7 +980,8 @@ export class ForumsService {
     const topicIdsRes = await this.dbHandle.db.execute(sql`
       SELECT t."id"
       FROM "app"."forum_topics" t
-      WHERE ${sql.join(conditions, sql` AND `)}
+      INNER JOIN "app"."forums" f ON f."id" = t."forum_id"
+      WHERE f."scope_type" = 'platform' AND f."community_id" IS NULL AND ${sql.join(conditions, sql` AND `)}
       ORDER BY t."last_activity_at" DESC
       LIMIT ${limit} OFFSET ${offset}
     `);
@@ -993,6 +1014,8 @@ export class ForumsService {
       const rConds = [
         sql`r."status" = 'published'`,
         sql`t."status" = 'published'`,
+        sql`f."scope_type" = 'platform'`,
+        sql`f."community_id" IS NULL`,
         sql`(r."search_tsv" @@ plainto_tsquery('simple', ${rawQ}) OR r."plain_text" ILIKE ${ilikePattern} ESCAPE '\\')`,
       ];
       if (forumIdFilter) rConds.push(sql`t."forum_id" = ${forumIdFilter}::uuid`);
@@ -1082,7 +1105,13 @@ export class ForumsService {
     const [board] = await this.dbHandle.db
       .select()
       .from(forums)
-      .where(eq(forums.slug, forumSlug))
+      .where(
+        and(
+          eq(forums.slug, forumSlug),
+          eq(forums.scopeType, "platform"),
+          isNull(forums.communityId),
+        ),
+      )
       .limit(1);
     if (!board || board.isArchived) {
       throw new NotFoundException("Forum not found");
@@ -1504,10 +1533,16 @@ export class ForumsService {
     const [board] = await this.dbHandle.db
       .select()
       .from(forums)
-      .where(eq(forums.id, topic.forumId))
+      .where(
+        and(
+          eq(forums.id, topic.forumId),
+          eq(forums.scopeType, "platform"),
+          isNull(forums.communityId),
+        ),
+      )
       .limit(1);
     if (!board) {
-      throw new NotFoundException("Forum not found");
+      throw new NotFoundException("Topic not found");
     }
 
     const vis = await this.visibilityService.canViewForumTopic({
@@ -2660,7 +2695,13 @@ export class ForumsService {
       })
       .from(forumTopics)
       .innerJoin(forums, eq(forums.id, forumTopics.forumId))
-      .where(eq(forumTopics.id, topicId))
+      .where(
+        and(
+          eq(forumTopics.id, topicId),
+          eq(forums.scopeType, "platform"),
+          isNull(forums.communityId),
+        ),
+      )
       .limit(1);
     if (!row) throw new NotFoundException("Topic not found");
     const vis = await this.visibilityService.canViewForumTopic({

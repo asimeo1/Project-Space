@@ -154,12 +154,18 @@ export default function NotificationsPage() {
                   ["notifyBlogSubscriptions", "New blogs from subscribed authors"],
                   ["notifyBulletins", "Replies on my bulletins"],
                   ["notifyFriendActivity", "Moderation & account status notices"],
+                  ["notifyPrivateMail", "New Private Mail messages"],
+                  ["notifyInstantMessages", "Instant Messages & Group Chats"],
+                  ["notifyMessageRequests", "Incoming Message Requests"],
+                  ["notifyGroupInvites", "Group Chat Invitations"],
+                  ["notifyCommunityInvites", "Community Invitations"],
+                  ["notifyCommunityAnnouncements", "Community Announcements"],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} style={{ display: "flex", gap: "8px" }}>
                   <input
                     type="checkbox"
-                    checked={prefs[key]}
+                    checked={Boolean(prefs[key])}
                     onChange={(e) => void handleTogglePref(key, e.target.checked)}
                   />
                   <span>{label}</span>

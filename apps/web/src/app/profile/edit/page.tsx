@@ -235,6 +235,13 @@ export default function ProfileEditPage() {
         showcaseEligible: privacy.showcaseEligible,
         searchEngineIndexingAllowed: privacy.searchEngineIndexingAllowed,
         socialHandlesPublic: privacy.socialHandlesPublic,
+        privateMailPolicy: privacy.privateMailPolicy,
+        instantMessagePolicy: privacy.instantMessagePolicy,
+        messageRequestPolicy: privacy.messageRequestPolicy,
+        groupChatInvitePolicy: privacy.groupChatInvitePolicy,
+        communityInvitePolicy: privacy.communityInvitePolicy,
+        readReceiptsEnabled: privacy.readReceiptsEnabled,
+        typingIndicatorsEnabled: privacy.typingIndicatorsEnabled,
       },
     });
 
@@ -736,6 +743,160 @@ export default function ProfileEditPage() {
                         }
                       />
                       <span>Allow External Search Engine Indexing</span>
+                    </label>
+                  </div>
+
+                  <hr style={{ margin: "12px 0", borderColor: "#b8c7dc" }} />
+                  <h3 style={{ margin: "0 0 8px", fontSize: "12px" }}>
+                    Messaging, Instant Messenger &amp; Communities Privacy
+                  </h3>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                      gap: "10px",
+                      marginBottom: "10px",
+                    }}
+                  >
+                    <div>
+                      <label className="retro-label" htmlFor="priv-mail-policy">
+                        Private Mail Policy
+                      </label>
+                      <select
+                        id="priv-mail-policy"
+                        className="retro-input"
+                        value={privacy.privateMailPolicy ?? "friends_only"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            privateMailPolicy: e.target
+                              .value as PrivacySettingsDto["privateMailPolicy"],
+                          })
+                        }
+                      >
+                        <option value="friends_only">Friends only</option>
+                        {!privacy.agePolicyBounds.isMinorOrUnverified && (
+                          <option value="everyone">Members (non-friends go to Requests)</option>
+                        )}
+                        <option value="none">Nobody</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="retro-label" htmlFor="priv-im-policy">
+                        Instant Messenger Policy
+                      </label>
+                      <select
+                        id="priv-im-policy"
+                        className="retro-input"
+                        value={privacy.instantMessagePolicy ?? "friends_only"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            instantMessagePolicy: e.target
+                              .value as PrivacySettingsDto["instantMessagePolicy"],
+                          })
+                        }
+                      >
+                        <option value="friends_only">Friends only</option>
+                        {!privacy.agePolicyBounds.isMinorOrUnverified && (
+                          <option value="everyone">Members (non-friends go to Requests)</option>
+                        )}
+                        <option value="none">Nobody</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="retro-label" htmlFor="priv-group-invite">
+                        Group Chat Invitations
+                      </label>
+                      <select
+                        id="priv-group-invite"
+                        className="retro-input"
+                        value={privacy.groupChatInvitePolicy ?? "friends_only"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            groupChatInvitePolicy: e.target
+                              .value as PrivacySettingsDto["groupChatInvitePolicy"],
+                          })
+                        }
+                      >
+                        <option value="friends_only">Friends only</option>
+                        {!privacy.agePolicyBounds.isMinorOrUnverified && (
+                          <option value="everyone">Members allowed</option>
+                        )}
+                        <option value="none">Nobody</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="retro-label" htmlFor="priv-comm-invite">
+                        Community Invitations
+                      </label>
+                      <select
+                        id="priv-comm-invite"
+                        className="retro-input"
+                        value={privacy.communityInvitePolicy ?? "friends_only"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            communityInvitePolicy: e.target
+                              .value as PrivacySettingsDto["communityInvitePolicy"],
+                          })
+                        }
+                      >
+                        <option value="friends_only">Friends only</option>
+                        {!privacy.agePolicyBounds.isMinorOrUnverified && (
+                          <option value="everyone">Members allowed</option>
+                        )}
+                        <option value="none">Nobody</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="retro-label" htmlFor="priv-msg-req">
+                        Message Requests
+                      </label>
+                      <select
+                        id="priv-msg-req"
+                        className="retro-input"
+                        value={privacy.messageRequestPolicy ?? "none"}
+                        onChange={(e) =>
+                          setPrivacy({
+                            ...privacy,
+                            messageRequestPolicy: e.target
+                              .value as PrivacySettingsDto["messageRequestPolicy"],
+                          })
+                        }
+                      >
+                        <option value="none">Disabled</option>
+                        {!privacy.agePolicyBounds.isMinorOrUnverified && (
+                          <>
+                            <option value="friends_of_friends">Friends of friends</option>
+                            <option value="everyone">Everyone</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: "6px", marginBottom: "10px" }}>
+                    <label style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(privacy.readReceiptsEnabled)}
+                        onChange={(e) =>
+                          setPrivacy({ ...privacy, readReceiptsEnabled: e.target.checked })
+                        }
+                      />
+                      <span>Send Instant Messenger Read Receipts (optional)</span>
+                    </label>
+                    <label style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                      <input
+                        type="checkbox"
+                        checked={privacy.typingIndicatorsEnabled !== false}
+                        onChange={(e) =>
+                          setPrivacy({ ...privacy, typingIndicatorsEnabled: e.target.checked })
+                        }
+                      />
+                      <span>Show Typing Indicators in Instant Messenger</span>
                     </label>
                   </div>
 

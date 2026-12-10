@@ -84,9 +84,15 @@ export class MediaQuarantineService {
     now: Date = new Date(),
   ) {
     // 1. Account restriction check (suspended/terminated/muted users cannot upload media)
+    const uploadCapability =
+      input.assetPurpose === "message_attachment" || input.assetPurpose === "group_chat_avatar"
+        ? "messaging"
+        : input.assetPurpose === "community_avatar" || input.assetPurpose === "community_banner"
+          ? "groups"
+          : "posts_and_comments";
     await this.enforcementService.assertCapabilityAllowed(
       actorSession.userId,
-      "posts_and_comments",
+      uploadCapability,
       now,
     );
 

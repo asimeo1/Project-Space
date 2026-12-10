@@ -278,6 +278,36 @@ export async function loadLiveAccountEligibilitySnapshot(
  *   session or extend a session past `absolute_expires_at`.
  */
 export class SessionService {
+  private sessionRevokedHook:
+    | ((event: { userId: string; sessionId?: string; reason: string }) => Promise<void> | void)
+    | null = null;
+
+  setSessionRevokedHook(
+    hook: (event: { userId: string; sessionId?: string; reason: string }) => Promise<void> | void,
+  ): void {
+    this.sessionRevokedHook = hook;
+  }
+
+  async isSessionActiveById(
+    sessionId: string,
+    userId: string,
+    now: Date = new Date(),
+  ): Promise<boolean> {
+    const [row] = await this.dbHandle.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, sessionId),
+          eq(sessions.userId, userId),
+          isNull(sessions.revokedAt),
+          gt(sessions.idleExpiresAt, now),
+          gt(sessions.absoluteExpiresAt, now),
+        ),
+      )
+      .limit(1);
+    return Boolean(row);
+  }
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly tokenService: TokenService,
@@ -661,6 +691,17 @@ export class SessionService {
       });
 
       return true;
+    }).then(async (wasRevoked) => {
+      if (wasRevoked && this.sessionRevokedHook) {
+        await Promise.resolve(
+          this.sessionRevokedHook({
+            userId: input.userId,
+            sessionId: input.targetSessionId,
+            reason: input.reason,
+          }),
+        ).catch(() => {});
+      }
+      return wasRevoked;
     });
   }
 
@@ -710,6 +751,16 @@ export class SessionService {
         },
       });
 
+      return revokedCount;
+    }).then(async (revokedCount) => {
+      if (revokedCount > 0 && this.sessionRevokedHook) {
+        await Promise.resolve(
+          this.sessionRevokedHook({
+            userId: input.userId,
+            reason: input.reason,
+          }),
+        ).catch(() => {});
+      }
       return revokedCount;
     });
   }

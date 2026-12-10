@@ -68,11 +68,47 @@ export interface UpdatePrivacyInput {
   showcaseEligible?: boolean;
   searchEngineIndexingAllowed?: boolean;
   socialHandlesPublic?: boolean;
+  privateMailPolicy?: "everyone" | "friends_only" | "none";
+  instantMessagePolicy?: "everyone" | "friends_only" | "none";
+  messageRequestPolicy?: "everyone" | "friends_of_friends" | "none";
+  groupChatInvitePolicy?: "everyone" | "friends_only" | "none";
+  communityInvitePolicy?: "everyone" | "friends_only" | "none";
+  typingIndicatorsEnabled?: boolean;
+  readReceiptsEnabled?: boolean;
 }
 
 const ONLINE_THRESHOLD_MS = 10 * 60 * 1000; // 10 minutes
 
 export class ProfileService {
+  private contactEligibilityEvaluator:
+    | ((
+        viewerUserId: string | null,
+        targetUserId: string,
+        now?: Date,
+      ) => Promise<{
+        canSendPrivateMail: boolean;
+        canStartInstantMessage: boolean;
+        canInviteToGroup: boolean;
+        canInviteToCommunity: boolean;
+        restrictionReasonCode: string | null;
+      }>)
+    | null = null;
+
+  setContactEligibilityEvaluator(
+    evaluator: (
+      viewerUserId: string | null,
+      targetUserId: string,
+      now?: Date,
+    ) => Promise<{
+      canSendPrivateMail: boolean;
+      canStartInstantMessage: boolean;
+      canInviteToGroup: boolean;
+      canInviteToCommunity: boolean;
+      restrictionReasonCode: string | null;
+    }>,
+  ): void {
+    this.contactEligibilityEvaluator = evaluator;
+  }
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly visibilityPolicy: ProfileVisibilityPolicyService,
@@ -369,6 +405,15 @@ export class ProfileService {
         friendStatus: friendRequestStatus,
         pendingRequestId,
         isFavorite,
+        ...(this.contactEligibilityEvaluator
+          ? await this.contactEligibilityEvaluator(viewerUserId, userRow.id, now)
+          : {
+              canSendPrivateMail: false,
+              canStartInstantMessage: false,
+              canInviteToGroup: false,
+              canInviteToCommunity: false,
+              restrictionReasonCode: null,
+            }),
       },
       ownerModerationStatus,
       futureSlots: {
@@ -388,7 +433,7 @@ export class ProfileService {
           label: "Profile Comments, Wall & Blog",
         },
         messaging: {
-          available: false,
+          available: true,
           plannedPhase: "Phase 8",
           label: "Direct Messaging & Instant Messenger",
         },
@@ -861,6 +906,44 @@ export class ProfileService {
       clampedVisibility !== "private" &&
       (input.discoverableInSearch ?? current.discoverableInSearch);
 
+    const clampMessagingPolicy = (
+      val: "everyone" | "friends_only" | "none" | undefined,
+      fallback: "everyone" | "friends_only" | "none",
+    ): "everyone" | "friends_only" | "none" => {
+      const chosen = val ?? fallback;
+      return current.isMinorOrUnverified && chosen === "everyone" ? "friends_only" : chosen;
+    };
+    const [existingPriv] = await this.dbHandle.db
+      .select()
+      .from(privacySettings)
+      .where(eq(privacySettings.userId, actorSession.userId))
+      .limit(1);
+
+    const clampedPrivateMail = clampMessagingPolicy(
+      input.privateMailPolicy,
+      existingPriv?.privateMailPolicy ?? "friends_only",
+    );
+    const clampedIm = clampMessagingPolicy(
+      input.instantMessagePolicy,
+      existingPriv?.instantMessagePolicy ?? "friends_only",
+    );
+    const requestedReqPolicy =
+      input.messageRequestPolicy ?? existingPriv?.messageRequestPolicy ?? "none";
+    const clampedReqPolicy =
+      current.isMinorOrUnverified || !canOptInPublicAdultFeatures ? "none" : requestedReqPolicy;
+    const clampedGroupInvite = clampMessagingPolicy(
+      input.groupChatInvitePolicy,
+      existingPriv?.groupChatInvitePolicy ?? "friends_only",
+    );
+    const clampedCommunityInvite = clampMessagingPolicy(
+      input.communityInvitePolicy,
+      existingPriv?.communityInvitePolicy ?? "friends_only",
+    );
+    const typingEnabled =
+      input.typingIndicatorsEnabled ?? existingPriv?.typingIndicatorsEnabled ?? true;
+    const readReceiptsEnabled =
+      input.readReceiptsEnabled ?? existingPriv?.readReceiptsEnabled ?? false;
+
     await withTransaction(this.dbHandle.db, async (tx) => {
       await tx
         .insert(privacySettings)
@@ -878,6 +961,13 @@ export class ProfileService {
           searchEngineIndexingAllowed: clampedIndexing,
           socialHandlesPublic: clampedSocialHandlesPublic,
           allowUnsolicitedMessages: current.allowUnsolicitedMessages,
+          privateMailPolicy: clampedPrivateMail,
+          instantMessagePolicy: clampedIm,
+          messageRequestPolicy: clampedReqPolicy,
+          groupChatInvitePolicy: clampedGroupInvite,
+          communityInvitePolicy: clampedCommunityInvite,
+          typingIndicatorsEnabled: typingEnabled,
+          readReceiptsEnabled,
           updatedAt: now,
         })
         .onConflictDoUpdate({
@@ -894,6 +984,13 @@ export class ProfileService {
             showcaseEligible: clampedShowcase,
             searchEngineIndexingAllowed: clampedIndexing,
             socialHandlesPublic: clampedSocialHandlesPublic,
+            privateMailPolicy: clampedPrivateMail,
+            instantMessagePolicy: clampedIm,
+            messageRequestPolicy: clampedReqPolicy,
+            groupChatInvitePolicy: clampedGroupInvite,
+            communityInvitePolicy: clampedCommunityInvite,
+            typingIndicatorsEnabled: typingEnabled,
+            readReceiptsEnabled,
             updatedAt: now,
           },
         });

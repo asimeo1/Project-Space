@@ -940,6 +940,12 @@ export class BulletinsNotificationsService {
       notifyBlogSubscriptions: prefs?.inAppBlogs ?? true,
       notifyBulletins: prefs?.inAppBulletins ?? true,
       notifyFriendActivity: prefs?.inAppModeration ?? true,
+      notifyPrivateMail: prefs?.inAppPrivateMail ?? true,
+      notifyInstantMessages: prefs?.inAppInstantMessages ?? true,
+      notifyGroupChats: prefs?.inAppGroupChats ?? true,
+      notifyCommunities: prefs?.inAppCommunities ?? true,
+      emailPrivateMail: prefs?.emailPrivateMail ?? false,
+      emailCommunities: prefs?.emailCommunities ?? false,
     };
   }
 
@@ -952,6 +958,12 @@ export class BulletinsNotificationsService {
       notifyBlogSubscriptions: boolean;
       notifyBulletins: boolean;
       notifyFriendActivity: boolean;
+      notifyPrivateMail: boolean;
+      notifyInstantMessages: boolean;
+      notifyGroupChats: boolean;
+      notifyCommunities: boolean;
+      emailPrivateMail: boolean;
+      emailCommunities: boolean;
     }>,
     now: Date = new Date(),
   ) {
@@ -963,6 +975,12 @@ export class BulletinsNotificationsService {
       notifyBlogSubscriptions: input.notifyBlogSubscriptions ?? current.notifyBlogSubscriptions,
       notifyBulletins: input.notifyBulletins ?? current.notifyBulletins,
       notifyFriendActivity: input.notifyFriendActivity ?? current.notifyFriendActivity,
+      notifyPrivateMail: input.notifyPrivateMail ?? current.notifyPrivateMail,
+      notifyInstantMessages: input.notifyInstantMessages ?? current.notifyInstantMessages,
+      notifyGroupChats: input.notifyGroupChats ?? current.notifyGroupChats,
+      notifyCommunities: input.notifyCommunities ?? current.notifyCommunities,
+      emailPrivateMail: input.emailPrivateMail ?? current.emailPrivateMail,
+      emailCommunities: input.emailCommunities ?? current.emailCommunities,
     };
 
     await this.dbHandle.db
@@ -974,6 +992,12 @@ export class BulletinsNotificationsService {
         inAppBlogs: next.notifyBlogSubscriptions,
         inAppBulletins: next.notifyBulletins,
         inAppModeration: next.notifyFriendActivity,
+        inAppPrivateMail: next.notifyPrivateMail,
+        inAppInstantMessages: next.notifyInstantMessages,
+        inAppGroupChats: next.notifyGroupChats,
+        inAppCommunities: next.notifyCommunities,
+        emailPrivateMail: next.emailPrivateMail,
+        emailCommunities: next.emailCommunities,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -984,6 +1008,12 @@ export class BulletinsNotificationsService {
           inAppBlogs: next.notifyBlogSubscriptions,
           inAppBulletins: next.notifyBulletins,
           inAppModeration: next.notifyFriendActivity,
+          inAppPrivateMail: next.notifyPrivateMail,
+          inAppInstantMessages: next.notifyInstantMessages,
+          inAppGroupChats: next.notifyGroupChats,
+          inAppCommunities: next.notifyCommunities,
+          emailPrivateMail: next.emailPrivateMail,
+          emailCommunities: next.emailCommunities,
           updatedAt: now,
         },
       });

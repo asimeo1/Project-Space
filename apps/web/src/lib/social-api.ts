@@ -195,6 +195,12 @@ export interface NotificationPrefsDto {
   notifyBlogSubscriptions: boolean;
   notifyBulletins: boolean;
   notifyFriendActivity: boolean;
+  notifyPrivateMail?: boolean;
+  notifyInstantMessages?: boolean;
+  notifyMessageRequests?: boolean;
+  notifyGroupInvites?: boolean;
+  notifyCommunityInvites?: boolean;
+  notifyCommunityAnnouncements?: boolean;
 }
 
 export interface BlogPreferencesDto {

@@ -3,6 +3,10 @@ import {
   blogs,
   bulletinMedia,
   bulletins,
+  communities,
+  communityMembers,
+  conversationParticipants,
+  conversations,
   forumReplies,
   forumReplyMedia,
   forumSignatureMedia,
@@ -10,6 +14,8 @@ import {
   forumTopicMedia,
   forumTopics,
   forums,
+  messageAttachments,
+  messages,
   postMedia,
   posts,
   profiles,
@@ -457,7 +463,98 @@ export class ContentVisibilityPolicyService {
         return { allowed: false, reason: "parent_visibility_denied" };
       }
 
-      // 4. Check if attached to profile avatar/banner
+      // 4. Phase 8: Check if attached to a private/group message (`app.message_attachments`)
+      const msgAttachmentLinks = await this.dbHandle.db
+        .select({
+          messageId: messages.id,
+          conversationId: messages.conversationId,
+          senderUserId: messages.senderUserId,
+          messageStatus: messages.status,
+          convStatus: conversations.status,
+        })
+        .from(messageAttachments)
+        .innerJoin(messages, eq(messages.id, messageAttachments.messageId))
+        .innerJoin(conversations, eq(conversations.id, messages.conversationId))
+        .where(eq(messageAttachments.mediaObjectId, params.mediaId));
+
+      if (msgAttachmentLinks.length > 0) {
+        if (!params.viewerUserId) {
+          return { allowed: false, reason: "message_attachment_auth_required" };
+        }
+        for (const link of msgAttachmentLinks) {
+          if (
+            link.convStatus === "removed" ||
+            link.messageStatus === "removed" ||
+            link.messageStatus === "quarantined"
+          ) {
+            continue;
+          }
+          if (link.messageStatus !== "approved" && link.senderUserId !== params.viewerUserId) {
+            continue;
+          }
+          const [activePart] = await this.dbHandle.db
+            .select({ userId: conversationParticipants.userId })
+            .from(conversationParticipants)
+            .where(
+              and(
+                eq(conversationParticipants.conversationId, link.conversationId),
+                eq(conversationParticipants.userId, params.viewerUserId),
+                eq(conversationParticipants.membershipStatus, "active"),
+              ),
+            )
+            .limit(1);
+          if (!activePart) continue;
+          if (
+            link.senderUserId !== params.viewerUserId &&
+            (await this.profileVisibility.isBlockedBetween(params.viewerUserId, link.senderUserId))
+          ) {
+            continue;
+          }
+          return { allowed: true };
+        }
+        return { allowed: false, reason: "message_attachment_access_denied" };
+      }
+
+      // 5. Phase 8: Check if attached to a community avatar or banner
+      const communityLinks = await this.dbHandle.db
+        .select({
+          id: communities.id,
+          membershipModel: communities.membershipModel,
+          status: communities.status,
+        })
+        .from(communities)
+        .where(
+          or(
+            eq(communities.avatarMediaId, params.mediaId),
+            eq(communities.bannerMediaId, params.mediaId),
+          ),
+        );
+
+      if (communityLinks.length > 0) {
+        for (const comm of communityLinks) {
+          if (comm.status !== "active") continue;
+          if (comm.membershipModel === "public" || comm.membershipModel === "approval_required") {
+            return { allowed: true };
+          }
+          if (params.viewerUserId) {
+            const [member] = await this.dbHandle.db
+              .select({ userId: communityMembers.userId })
+              .from(communityMembers)
+              .where(
+                and(
+                  eq(communityMembers.communityId, comm.id),
+                  eq(communityMembers.userId, params.viewerUserId),
+                  eq(communityMembers.status, "active"),
+                ),
+              )
+              .limit(1);
+            if (member) return { allowed: true };
+          }
+        }
+        return { allowed: false, reason: "community_media_access_denied" };
+      }
+
+      // 6. Check if attached to profile avatar/banner
       const [attachedProfile] = await this.dbHandle.db
         .select({ userId: profiles.userId })
         .from(profiles)

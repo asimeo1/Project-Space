@@ -1,5 +1,6 @@
 import type { INestApplication } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { IoAdapter } from "@nestjs/platform-socket.io";
 import type { ServerConfig } from "@retro-social/config";
 import { AppModule } from "./app.module.js";
 import {
@@ -37,6 +38,8 @@ export function configureApiApp(app: INestApplication, config: ServerConfig): vo
     origin: config.corsOrigins.length > 0 ? config.corsOrigins : false,
     credentials: true,
   });
+
+  app.useWebSocketAdapter(new IoAdapter(app));
 
   app.enableShutdownHooks();
 }

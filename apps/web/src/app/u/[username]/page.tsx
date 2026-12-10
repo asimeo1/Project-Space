@@ -267,6 +267,11 @@ export default function StandardProfilePage() {
                 friendStatus={profile.viewerRelation.friendStatus}
                 pendingRequestId={profile.viewerRelation.pendingRequestId}
                 isFavorite={profile.viewerRelation.isFavorite}
+                canSendPrivateMail={profile.viewerRelation.canSendPrivateMail}
+                canStartInstantMessage={profile.viewerRelation.canStartInstantMessage}
+                canInviteToGroup={profile.viewerRelation.canInviteToGroup}
+                canInviteToCommunity={profile.viewerRelation.canInviteToCommunity}
+                restrictionReasonCode={profile.viewerRelation.restrictionReasonCode}
                 csrfToken={session?.csrfToken ?? null}
                 onRefresh={() => loadData(true)}
               />

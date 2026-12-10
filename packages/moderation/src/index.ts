@@ -14,3 +14,4 @@ export * from "./blogs/quality-provider.js";
 export * from "./blogs/quality-engine.js";
 export * from "./forums/forum-html-sanitizer.js";
 export * from "./forums/bbcode-parser.js";
+export * from "./communities/community-theme-validator.js";

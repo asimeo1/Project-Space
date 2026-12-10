@@ -117,7 +117,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(126);
+    expect(tables.rows[0]?.n).toBe(148);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
@@ -1356,5 +1356,66 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       "forum_replies_search_tsv_gin_idx",
       "forum_topics_search_tsv_gin_idx",
     ]);
+  });
+
+  it("enforces Phase 8 Messaging & Communities schema invariants, constraints, and seed (0018)", async () => {
+    const [uA] = await handle.db
+      .insert(users)
+      .values({
+        username: "phase8_db_user_a",
+        usernameNormalized: "phase8_db_user_a",
+        displayName: "Phase 8 User A",
+        accountStatus: "active",
+      })
+      .returning();
+
+    const { seedPhase8CommunitiesAndMessaging, PHASE8_COMMUNITY_CATEGORY_SEEDS } =
+      await import("./phase8-seed.js");
+    await seedPhase8CommunitiesAndMessaging(handle.db, { localEligibilityMode: true });
+    await seedPhase8CommunitiesAndMessaging(handle.db, { localEligibilityMode: true });
+
+    const catCount = await handle.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM app.community_categories`,
+    );
+    expect(catCount.rows[0]?.n).toBe(PHASE8_COMMUNITY_CATEGORY_SEEDS.length);
+
+    // Enforce private_invite_only cannot have public content_visibility
+    const catRow = await handle.pool.query<{ id: string }>(
+      `SELECT id FROM app.community_categories LIMIT 1`,
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.communities (slug, name, category_id, owner_user_id, membership_model, content_visibility)
+         VALUES ('private-bad', 'Private Bad', $1, $2, 'private_invite_only', 'public')`,
+        [catRow.rows[0]!.id, uA!.id],
+      ),
+    ).rejects.toThrow(/communities_private_visibility_chk/);
+
+    // Enforce direct_im requires direct_pair_key and enforces uniqueness
+    const pairKey = `${uA!.id}:${uA!.id}`;
+    await handle.pool.query(
+      `INSERT INTO app.conversations (conversation_type, direct_pair_key, created_by_user_id)
+       VALUES ('direct_im', $1, $2)`,
+      [pairKey, uA!.id],
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.conversations (conversation_type, direct_pair_key, created_by_user_id)
+         VALUES ('direct_im', $1, $2)`,
+        [pairKey, uA!.id],
+      ),
+    ).rejects.toThrow(/conversations_direct_pair_uniq/);
+
+    // Enforce forums.scope_type = 'community' requires community_id
+    const groupRow = await handle.pool.query<{ id: string }>(
+      `INSERT INTO app.forum_category_groups (group_key, name) VALUES ('comm_test_grp', 'Comm Group') RETURNING id`,
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.forums (group_id, slug, name, scope_type, community_id)
+         VALUES ($1, 'orphan-comm-board', 'Orphan Board', 'community', NULL)`,
+        [groupRow.rows[0]!.id],
+      ),
+    ).rejects.toThrow(/forums_scope_community_chk/);
   });
 });

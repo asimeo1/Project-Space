@@ -411,6 +411,51 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       apiPool.query(`DELETE FROM app.forum_moderation_actions`),
       "api DELETE forum_moderation_actions",
     );
+
+    // Phase 8 least-privilege & append-only checks:
+    // - retro_worker_runtime has ZERO grants on message_drafts, message_bodies, or conversations.subject_ciphertext
+    // - retro_ops_readonly has ZERO grants on message_bodies, message_drafts, or realtime_outbox_events.payload_json
+    // - messaging_admin_actions & community_moderation_actions are append-only for retro_api_runtime
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.message_drafts`),
+      "worker SELECT message_drafts",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.message_bodies`),
+      "worker SELECT message_bodies",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT subject_ciphertext FROM app.conversations`),
+      "worker SELECT conversations.subject_ciphertext",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.message_bodies`),
+      "ops SELECT message_bodies",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.message_drafts`),
+      "ops SELECT message_drafts",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT payload_json FROM app.realtime_outbox_events`),
+      "ops SELECT realtime_outbox_events.payload_json",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.messaging_admin_actions SET reason = 'tampered'`),
+      "api UPDATE messaging_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.messaging_admin_actions`),
+      "api DELETE messaging_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.community_moderation_actions SET reason = 'tampered'`),
+      "api UPDATE community_moderation_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.community_moderation_actions`),
+      "api DELETE community_moderation_actions",
+    );
   });
 
   it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {

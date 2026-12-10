@@ -1,6 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { phase8Api, type CommunitySummary, type ConversationListItem } from "../lib/phase8-api";
 import { publicApiRequest } from "../lib/public-api";
 import { RetroIcon } from "./RetroIcon";
 
@@ -13,6 +15,11 @@ interface ContactPanelProps {
   friendStatus: "none" | "outgoing_pending" | "incoming_pending" | "friends";
   pendingRequestId: string | null;
   isFavorite: boolean;
+  canSendPrivateMail?: boolean;
+  canStartInstantMessage?: boolean;
+  canInviteToGroup?: boolean;
+  canInviteToCommunity?: boolean;
+  restrictionReasonCode?: string | null;
   csrfToken: string | null;
   onRefresh: () => Promise<void>;
 }
@@ -28,12 +35,27 @@ const REPORT_CATEGORIES = [
   { value: "other", label: "Other safety concern" },
 ] as const;
 
+function explainRestriction(code: string | null | undefined, fallback: string): string {
+  switch (code) {
+    case "MINOR_SAFETY_BOUNDARY":
+      return "Restricted by age-assurance minor safety policy.";
+    case "USER_BLOCKED":
+      return "Messaging is unavailable because of a block relationship.";
+    case "RECIPIENT_PRIVACY_NOBODY":
+      return "This member does not accept incoming messages or invitations.";
+    case "RECIPIENT_FRIENDS_ONLY":
+      return "This member accepts messages from friends only.";
+    case "SENDER_CAPABILITY_RESTRICTED":
+      return "Your account is currently restricted from this action.";
+    default:
+      return fallback;
+  }
+}
+
 /**
- * Protected Classic 8-Action Contact Panel (`REQ-PROF-002`, `REQ-PROF-003`).
- * - Always visible and protected from custom themes/layouts (Phase 4 invariant!).
- * - Implements live Add Friend, Add to Favorites, Share Profile, Block User, and Report User.
- * - Clearly labels Phase 8 future features (Send Message, Instant Message, Invite to Group)
- *   as disabled upcoming features rather than fake broken buttons.
+ * Protected Classic 8-Action Contact Panel (`REQ-PROF-002`, `REQ-PROF-003`, `REQ-MSG-001`, `REQ-COM-001`).
+ * - Always visible and protected from custom themes/layouts.
+ * - All 8 classic actions are live in Phase 8, governed by live server-computed policy eligibility.
  */
 export function ContactPanel({
   targetUserId,
@@ -44,9 +66,15 @@ export function ContactPanel({
   friendStatus,
   pendingRequestId,
   isFavorite,
+  canSendPrivateMail,
+  canStartInstantMessage,
+  canInviteToGroup,
+  canInviteToCommunity,
+  restrictionReasonCode,
   csrfToken,
   onRefresh,
 }: ContactPanelProps) {
+  const router = useRouter();
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: "info" | "error"; text: string } | null>(null);
   const [confirmBlock, setConfirmBlock] = useState(false);
@@ -54,14 +82,25 @@ export function ContactPanel({
   const [reportCategory, setReportCategory] = useState<string>("harassment_or_abuse");
   const [reportDetails, setReportDetails] = useState("");
 
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteTargetKind, setInviteTargetKind] = useState<"group_chat" | "community">("community");
+  const [myGroups, setMyGroups] = useState<ConversationListItem[]>([]);
+  const [myCommunities, setMyCommunities] = useState<Array<CommunitySummary & { myRole: string }>>(
+    [],
+  );
+  const [selectedInviteTarget, setSelectedInviteTarget] = useState("");
+
   useEffect(() => {
-    if (!showReportModal) return;
+    if (!showReportModal && !showInviteModal) return;
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setShowReportModal(false);
+      if (e.key === "Escape") {
+        setShowReportModal(false);
+        setShowInviteModal(false);
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showReportModal]);
+  }, [showReportModal, showInviteModal]);
 
   async function handleFriendAction() {
     if (!isAuthenticated || isOwner) return;
@@ -137,6 +176,77 @@ export function ContactPanel({
     setBusyAction(null);
   }
 
+  async function handleStartInstantMessage() {
+    if (!isAuthenticated || isOwner || !csrfToken) return;
+    setBusyAction("im");
+    setFeedback(null);
+    const res = await phase8Api.openDirectConversation({ targetUserId }, csrfToken);
+    setBusyAction(null);
+    if (res.ok) {
+      router.push(`/messages/im/${encodeURIComponent(res.data.conversationId)}`);
+    } else {
+      setFeedback({ kind: "error", text: res.error.message });
+    }
+  }
+
+  async function handleOpenInviteModal() {
+    if (!isAuthenticated || isOwner) return;
+    setBusyAction("invite-load");
+    const [groupsRes, commsRes] = await Promise.all([
+      phase8Api.listConversations("inbox", 50),
+      phase8Api.listMyCommunities(),
+    ]);
+    const eligibleGroups = groupsRes.ok
+      ? groupsRes.data.items.filter(
+          (c) => c.kind === "group_chat" && (c.myRole === "owner" || c.myRole === "admin"),
+        )
+      : [];
+    const eligibleComms = commsRes.ok
+      ? commsRes.data.items.filter(
+          (c) => c.myRole === "owner" || c.myRole === "admin" || c.myRole === "moderator",
+        )
+      : [];
+    setMyGroups(eligibleGroups);
+    setMyCommunities(eligibleComms);
+    if (eligibleComms.length > 0 && canInviteToCommunity !== false) {
+      setInviteTargetKind("community");
+      setSelectedInviteTarget(eligibleComms[0]!.slug);
+    } else if (eligibleGroups.length > 0 && canInviteToGroup !== false) {
+      setInviteTargetKind("group_chat");
+      setSelectedInviteTarget(eligibleGroups[0]!.conversationId);
+    } else {
+      setSelectedInviteTarget("");
+    }
+    setBusyAction(null);
+    setShowInviteModal(true);
+  }
+
+  async function handleSubmitInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (!csrfToken || !selectedInviteTarget) return;
+    setBusyAction("invite-send");
+    setFeedback(null);
+    const res =
+      inviteTargetKind === "community"
+        ? await phase8Api.inviteToCommunity(
+            selectedInviteTarget,
+            { inviteeUserId: targetUserId },
+            csrfToken,
+          )
+        : await phase8Api.inviteToGroup(
+            selectedInviteTarget,
+            { inviteeUserId: targetUserId },
+            csrfToken,
+          );
+    setBusyAction(null);
+    if (res.ok) {
+      setShowInviteModal(false);
+      setFeedback({ kind: "info", text: `Invitation sent to @${targetUsername}.` });
+    } else {
+      setFeedback({ kind: "error", text: res.error.message });
+    }
+  }
+
   async function handleShareProfile() {
     const profileUrl = `${window.location.origin}/u/${encodeURIComponent(targetUsername)}`;
     try {
@@ -161,7 +271,7 @@ export function ContactPanel({
     if (res.ok) {
       setFeedback({
         kind: "info",
-        text: `Blocked @${targetUsername}. All friend/favorite connections have been severed.`,
+        text: `Blocked @${targetUsername}. All friend/favorite connections and messaging links have been severed.`,
       });
       await onRefresh();
     } else {
@@ -204,6 +314,12 @@ export function ContactPanel({
         : friendStatus === "incoming_pending"
           ? "Accept Friend"
           : "Add to Friends";
+
+  const mailAllowed = Boolean(isAuthenticated && !isOwner && canSendPrivateMail);
+  const imAllowed = Boolean(isAuthenticated && !isOwner && canStartInstantMessage);
+  const inviteAllowed = Boolean(
+    isAuthenticated && !isOwner && (canInviteToGroup || canInviteToCommunity),
+  );
 
   return (
     <section
@@ -252,21 +368,43 @@ export function ContactPanel({
           <button
             type="button"
             className="retro-contact-action"
-            disabled
-            title="Direct Messaging launches in Phase 8"
+            disabled={!mailAllowed}
+            onClick={() =>
+              router.push(`/messages/compose?to=${encodeURIComponent(targetUsername)}`)
+            }
+            title={
+              !isAuthenticated
+                ? "Sign in to send Private Mail"
+                : !mailAllowed
+                  ? explainRestriction(
+                      restrictionReasonCode,
+                      "Private Mail is unavailable for this member.",
+                    )
+                  : `Send classic Private Mail to @${targetUsername}`
+            }
           >
             <RetroIcon name="mail" size={15} />
-            <span>Send Message (Ph. 8)</span>
+            <span>Send Message</span>
           </button>
 
           <button
             type="button"
             className="retro-contact-action"
-            disabled
-            title="Instant Messenger launches in Phase 8"
+            disabled={!imAllowed || busyAction === "im"}
+            onClick={() => void handleStartInstantMessage()}
+            title={
+              !isAuthenticated
+                ? "Sign in to start an Instant Message"
+                : !imAllowed
+                  ? explainRestriction(
+                      restrictionReasonCode,
+                      "Instant Messaging is unavailable for this member.",
+                    )
+                  : `Open Instant Messenger chat with @${targetUsername}`
+            }
           >
             <RetroIcon name="chat" size={15} />
-            <span>Instant Message (Ph. 8)</span>
+            <span>{busyAction === "im" ? "Opening..." : "Instant Message"}</span>
           </button>
 
           <button
@@ -281,11 +419,21 @@ export function ContactPanel({
           <button
             type="button"
             className="retro-contact-action"
-            disabled
-            title="Community Groups launch in Phase 8"
+            disabled={!inviteAllowed || busyAction === "invite-load"}
+            onClick={() => void handleOpenInviteModal()}
+            title={
+              !isAuthenticated
+                ? "Sign in to invite to a Group Chat or Community"
+                : !inviteAllowed
+                  ? explainRestriction(
+                      restrictionReasonCode,
+                      "Group and community invitations are unavailable for this member.",
+                    )
+                  : `Invite @${targetUsername} to a Group Chat or Community`
+            }
           >
             <RetroIcon name="group" size={15} />
-            <span>Invite to Group (Ph. 8)</span>
+            <span>{busyAction === "invite-load" ? "Loading..." : "Invite to Group"}</span>
           </button>
 
           <button
@@ -313,7 +461,7 @@ export function ContactPanel({
 
         {!isAuthenticated && (
           <p className="retro-help" style={{ marginTop: "8px" }}>
-            Sign in to add friends, save favorites, block, or report profiles.
+            Sign in to add friends, send messages, invite to communities, block, or report profiles.
           </p>
         )}
 
@@ -323,8 +471,8 @@ export function ContactPanel({
             style={{ marginTop: "8px", marginBottom: 0 }}
           >
             <strong>Block @{targetUsername}?</strong> Blocking immediately removes any friendship,
-            cancels pending requests, removes Top Friends &amp; Favorites, and hides both profiles
-            from each other.
+            cancels pending requests &amp; invitations, disconnects real-time messaging, removes Top
+            Friends &amp; Favorites, and hides both profiles from each other.
             <div className="retro-actions" style={{ marginTop: "6px" }}>
               <button
                 type="button"
@@ -337,6 +485,103 @@ export function ContactPanel({
               <button type="button" className="retro-btn" onClick={() => setConfirmBlock(false)}>
                 Cancel
               </button>
+            </div>
+          </div>
+        )}
+
+        {showInviteModal && (
+          <div
+            className="admin-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="invite-modal-title"
+          >
+            <div className="admin-modal">
+              <h2 id="invite-modal-title" style={{ margin: "0 0 8px", fontSize: "14px" }}>
+                <RetroIcon name="group" size={15} /> Invite @{targetUsername}
+              </h2>
+              <form onSubmit={(e) => void handleSubmitInvite(e)}>
+                <div className="retro-form-row">
+                  <label className="retro-label" htmlFor="invite-kind">
+                    Destination Type
+                  </label>
+                  <select
+                    id="invite-kind"
+                    className="retro-input"
+                    value={inviteTargetKind}
+                    onChange={(e) => {
+                      const nextKind = e.target.value as "group_chat" | "community";
+                      setInviteTargetKind(nextKind);
+                      if (nextKind === "community") {
+                        setSelectedInviteTarget(myCommunities[0]?.slug ?? "");
+                      } else {
+                        setSelectedInviteTarget(myGroups[0]?.conversationId ?? "");
+                      }
+                    }}
+                  >
+                    {canInviteToCommunity && <option value="community">Community</option>}
+                    {canInviteToGroup && <option value="group_chat">Group Chat</option>}
+                  </select>
+                </div>
+                <div className="retro-form-row">
+                  <label className="retro-label" htmlFor="invite-target">
+                    {inviteTargetKind === "community" ? "Select Community" : "Select Group Chat"}
+                  </label>
+                  {inviteTargetKind === "community" ? (
+                    myCommunities.length === 0 ? (
+                      <p className="retro-help">
+                        You do not currently moderate or own any communities.
+                      </p>
+                    ) : (
+                      <select
+                        id="invite-target"
+                        className="retro-input"
+                        value={selectedInviteTarget}
+                        onChange={(e) => setSelectedInviteTarget(e.target.value)}
+                      >
+                        {myCommunities.map((c) => (
+                          <option key={c.slug} value={c.slug}>
+                            {c.name} ({c.myRole})
+                          </option>
+                        ))}
+                      </select>
+                    )
+                  ) : myGroups.length === 0 ? (
+                    <p className="retro-help">
+                      You do not currently own or administer any group chats.
+                    </p>
+                  ) : (
+                    <select
+                      id="invite-target"
+                      className="retro-input"
+                      value={selectedInviteTarget}
+                      onChange={(e) => setSelectedInviteTarget(e.target.value)}
+                    >
+                      {myGroups.map((g) => (
+                        <option key={g.conversationId} value={g.conversationId}>
+                          {g.title || "Untitled Group Chat"} ({g.myRole})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div className="retro-actions">
+                  <button
+                    type="submit"
+                    className="retro-btn retro-btn-primary"
+                    disabled={!selectedInviteTarget || busyAction === "invite-send"}
+                  >
+                    {busyAction === "invite-send" ? "Sending..." : "Send Invitation"}
+                  </button>
+                  <button
+                    type="button"
+                    className="retro-btn"
+                    onClick={() => setShowInviteModal(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}

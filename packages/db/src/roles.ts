@@ -171,6 +171,26 @@ const API_MUTABLE_TABLES = [
   "forum_topic_favorites",
   "forum_topic_reads",
   "forum_board_reads",
+  "community_categories",
+  "communities",
+  "community_revisions",
+  "community_members",
+  "community_join_requests",
+  "community_invitations",
+  "community_announcements",
+  "community_activity_events",
+  "community_config",
+  "conversations",
+  "conversation_participants",
+  "group_chat_invitations",
+  "messages",
+  "message_bodies",
+  "message_attachments",
+  "message_participant_visibility",
+  "message_drafts",
+  "message_search_tokens",
+  "realtime_outbox_events",
+  "messaging_config",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -181,6 +201,8 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "evidence_access_history",
   "moderation_decisions",
   "forum_moderation_actions",
+  "community_moderation_actions",
+  "messaging_admin_actions",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -204,6 +226,9 @@ const OPS_READONLY_METADATA_TABLES = [
   "forum_category_groups",
   "forums",
   "forum_emoticons",
+  "community_categories",
+  "community_config",
+  "messaging_config",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -818,6 +843,48 @@ export async function provisionDatabaseRoles(
     await client.query(
       `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_signature_revisions" TO ${workerIdent}`,
     );
+    // Phase 8 Messaging, Group Chats & Communities worker grants (strict least-privilege):
+    // - ZERO access to private user drafts (`message_drafts`), encrypted `message_bodies`,
+    //   `message_participant_visibility`, credentials, sessions, MFA secrets, emails, or DOB!
+    // - Worker promotes approved/rejected/quarantined messages, conversations, community revisions,
+    //   announcements, join requests; maintains approved-only blind-index `message_search_tokens`;
+    //   dispatches `realtime_outbox_events` (metadata-only); and purges expired non-held records.
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "conversation_type", "community_id", "created_by_user_id", "subject_moderation_item_id", "subject_status", "title_moderation_item_id", "status", "request_state", "last_seq", "last_approved_message_at", "legal_hold", "created_at", "updated_at"])}), UPDATE (${columnList(["subject_status", "status", "last_approved_message_at", "updated_at"])}) ON "app"."conversations" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["conversation_id", "user_id", "role", "membership_status", "folder", "is_muted", "muted_until", "last_read_seq", "updated_at"])}) ON "app"."conversation_participants" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "conversation_id", "seq", "sender_user_id", "message_kind", "status", "moderation_item_id", "has_attachments", "attachment_count", "legal_hold", "retention_expires_at", "approved_at", "removed_at", "created_at", "updated_at"])}), UPDATE (${columnList(["status", "approved_at", "removed_at", "updated_at"])}), DELETE ON "app"."messages" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "message_id", "conversation_id", "media_object_id"])}) ON "app"."message_attachments" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, DELETE ON "app"."message_search_tokens" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."realtime_outbox_events" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT ON "app"."community_categories", "app"."community_config", "app"."messaging_config", "app"."community_members", "app"."community_invitations", "app"."group_chat_invitations" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "name", "description", "rules_text", "welcome_text", "theme_config_json", "avatar_media_id", "banner_media_id", "emblem_asset_slug", "published_revision_number", "discussion_count", "updated_at"])}) ON "app"."communities" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."community_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "published_at", "updated_at"])}) ON "app"."community_announcements" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status"])}) ON "app"."community_join_requests" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT ON "app"."community_activity_events" TO ${workerIdent}`,
+    );
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
@@ -826,6 +893,42 @@ export async function provisionDatabaseRoles(
     const opsIdent = quoteIdent(DATABASE_ROLES.opsReadonly);
     await client.query(`GRANT USAGE ON SCHEMA app TO ${opsIdent}`);
     await client.query(`GRANT SELECT ON ${tableList(OPS_READONLY_METADATA_TABLES)} TO ${opsIdent}`);
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "event_id",
+        "event_type",
+        "status",
+        "attempt_count",
+        "next_attempt_at",
+        "created_at",
+        "dispatched_at",
+      ])}) ON "app"."realtime_outbox_events" TO ${opsIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "conversation_type",
+        "status",
+        "request_state",
+        "last_seq",
+        "legal_hold",
+        "created_at",
+        "updated_at",
+      ])}) ON "app"."conversations" TO ${opsIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList([
+        "id",
+        "status",
+        "membership_model",
+        "content_visibility",
+        "member_count",
+        "discussion_count",
+        "legal_hold",
+        "created_at",
+      ])}) ON "app"."communities" TO ${opsIdent}`,
+    );
     await client.query(
       `GRANT SELECT (${columnList([
         "id",

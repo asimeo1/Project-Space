@@ -20,7 +20,14 @@ export type AuthRateLimitControl =
   | "social_search"
   | "media_stream"
   | "forum_write"
-  | "forum_search";
+  | "forum_search"
+  | "messaging_write"
+  | "messaging_invite"
+  | "messaging_search"
+  | "realtime_ticket"
+  | "community_write"
+  | "community_invite"
+  | "community_search";
 
 export type RateLimitDimension = "ip" | "identifier" | "account" | "session" | "global";
 
@@ -43,6 +50,13 @@ const VALID_CONTROLS = new Set<AuthRateLimitControl>([
   "media_stream",
   "forum_write",
   "forum_search",
+  "messaging_write",
+  "messaging_invite",
+  "messaging_search",
+  "realtime_ticket",
+  "community_write",
+  "community_invite",
+  "community_search",
 ]);
 
 const VALID_DIMENSIONS = new Set<RateLimitDimension>([
@@ -818,6 +832,8 @@ export class AuthRateLimitService {
 
       case "social_write":
       case "forum_write":
+      case "messaging_write":
+      case "community_write":
         if (ip) {
           buckets.push({
             control,
@@ -834,6 +850,49 @@ export class AuthRateLimitService {
             subject: accountId,
             limit: 120,
             windowSeconds: 900,
+          });
+        }
+        break;
+
+      case "messaging_invite":
+      case "community_invite":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 60,
+            windowSeconds: 3600,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: 30,
+            windowSeconds: 3600,
+          });
+        }
+        break;
+
+      case "realtime_ticket":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 120,
+            windowSeconds: 300,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: 60,
+            windowSeconds: 300,
           });
         }
         break;
@@ -882,6 +941,8 @@ export class AuthRateLimitService {
 
       case "social_search":
       case "forum_search":
+      case "messaging_search":
+      case "community_search":
         if (ip) {
           buckets.push({
             control,
