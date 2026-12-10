@@ -1,0 +1,183 @@
+{
+  "schemaVersion": "1.0.0",
+  "verifiedAt": "2026-12-10T22:04:11.962Z",
+  "zeroExternalFontCdns": true,
+  "selfHostedFontPackagesCount": 16,
+  "allVerifiedCommercialSafe": true,
+  "fonts": [
+    {
+      "packageName": "@fontsource/archivo-black",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2017 The Archivo Black Project Authors (https://github.com/Omnibus-Type/ArchivoBlack)  This Font Software is licensed under the SIL Open Font License, Version 1.1. This l",
+      "selfHostedWoff2Files": 2,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/atkinson-hyperlegible",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2020 Braille Institute of America, Inc. AtkinsonHyperlegible-Italic.ttf: Copyright 2020 Braille Institute of America, Inc. AtkinsonHyperlegible-Bold.ttf: Copyright 2020 B",
+      "selfHostedWoff2Files": 8,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/chakra-petch",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git) ChakraPetch-LightItalic.ttf: Copyright 2018 The Chakra Petch Project Authors (https://g",
+      "selfHostedWoff2Files": 40,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/dotgothic16",
+      "declaredRange": "^5.3.2",
+      "installedVersion": "5.3.2",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2020 The DotGothic16 Project Authors (https://github.com/fontworks-fonts/DotGothic16/)  This Font Software is licensed under the SIL Open Font License, Version 1.1. This ",
+      "selfHostedWoff2Files": 124,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/ibm-plex-mono",
+      "declaredRange": "^5.3.2",
+      "installedVersion": "5.3.2",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2017 IBM Corp. All rights reserved. IBMPlexMono-ThinItalic.ttf: Copyright 2017 IBM Corp. All rights reserved. IBMPlexMono-ExtraLight.ttf: Copyright 2017 IBM Corp. All rig",
+      "selfHostedWoff2Files": 84,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/inter",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)  This",
+      "selfHostedWoff2Files": 126,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/jetbrains-mono",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (ht",
+      "selfHostedWoff2Files": 96,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/lexend",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2019 The Lexend Project Authors (https://github.com/googlefonts/lexend)  This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is copi",
+      "selfHostedWoff2Files": 27,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/m-plus-rounded-1c",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2016 The Rounded M+ Project Authors. MPLUSRounded1c-Light.ttf: Copyright 2016 The Rounded M+ Project Authors. MPLUSRounded1c-Regular.ttf: Copyright 2016 The Rounded M+ Pr",
+      "selfHostedWoff2Files": 889,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/nunito",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito) Nunito-Italic[wght].ttf: Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts",
+      "selfHostedWoff2Files": 80,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/plus-jakarta-sans",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans) PlusJakartaSans-Italic[wght].ttf: Copyright 2020 The Plus Jakarta Sans Project Au",
+      "selfHostedWoff2Files": 56,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/silkscreen",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2001 The Silkscreen Project Authors (https://github.com/googlefonts/silkscreen) Silkscreen-Bold.ttf: Copyright 2001 The Silkscreen Project Authors (https://github.com/goo",
+      "selfHostedWoff2Files": 4,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/space-grotesk",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2020 The Space Grotesk Project Authors (https://github.com/floriankarsten/space-grotesk)  This Font Software is licensed under the SIL Open Font License, Version 1.1. Thi",
+      "selfHostedWoff2Files": 15,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/syne",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2019 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface)  This Font Software is licensed under the SIL Open Font License, Version 1.1. This",
+      "selfHostedWoff2Files": 15,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/vt323",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2011, The VT323 Project Authors (peter.hull@oikoi.com)  This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is copied below, and is ",
+      "selfHostedWoff2Files": 3,
+      "commercialUseVerified": true
+    },
+    {
+      "packageName": "@fontsource/work-sans",
+      "declaredRange": "^5.3.1",
+      "installedVersion": "5.3.1",
+      "licenseSpdx": "OFL-1.1",
+      "licenseFilePresent": true,
+      "licenseSummary": "Copyright 2019 The Work Sans Project Authors (https://github.com/weiweihuanghuang/Work-Sans) WorkSans-Italic[wght].ttf: Copyright 2019 The Work Sans Project Authors (https://github",
+      "selfHostedWoff2Files": 54,
+      "commercialUseVerified": true
+    }
+  ],
+  "systemFontStacks": [
+    {
+      "key": "courier-new",
+      "license": "SYSTEM-FONT-STACK",
+      "binaryRedistributed": false,
+      "notes": "Project Space Classic default — OS system font stack only."
+    },
+    {
+      "key": "verdana-admin",
+      "license": "SYSTEM-FONT-STACK",
+      "binaryRedistributed": false,
+      "notes": "Isolated .admin-shell typography — OS system font stack only."
+    }
+  ]
+}

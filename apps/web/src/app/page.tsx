@@ -122,7 +122,13 @@ export default function HomePage() {
                       </Link>
                     </div>
                   ) : (
-                    <div style={{ padding: "8px 4px", fontSize: "11px", color: "#555555" }}>
+                    <div
+                      style={{
+                        padding: "8px 4px",
+                        fontSize: "11px",
+                        color: "var(--color-text-muted)",
+                      }}
+                    >
                       <div style={{ fontWeight: 700, marginBottom: "3px" }}>Open Slot</div>
                       <div>Phase 10 Pro Supporter rankings pending</div>
                     </div>
@@ -161,7 +167,13 @@ export default function HomePage() {
                     Signed in as <strong>{session.account.displayName}</strong> (
                     <code>@{session.account.username}</code>)
                   </p>
-                  <p style={{ margin: "0 0 10px", fontSize: "11px", color: "#444444" }}>
+                  <p
+                    style={{
+                      margin: "0 0 10px",
+                      fontSize: "11px",
+                      color: "var(--color-text-muted)",
+                    }}
+                  >
                     Status: <span className="retro-badge">{session.account.accountStatus}</span>
                   </p>
                   <div className="retro-actions">
@@ -324,7 +336,9 @@ export default function HomePage() {
                     >
                       {member.displayName}
                     </Link>
-                    <div style={{ fontSize: "11px", color: "#555555" }}>@{member.username}</div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      @{member.username}
+                    </div>
                     {member.headline && (
                       <p style={{ margin: "4px 0 0", fontSize: "11.5px" }}>{member.headline}</p>
                     )}
@@ -350,7 +364,13 @@ export default function HomePage() {
         <div className="retro-panel-body">
           <div className="retro-pillars-grid">
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-panel-head-text)",
+                }}
+              >
                 <RetroIcon name="palette" size={14} /> Classic Personal Profiles
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
@@ -360,7 +380,13 @@ export default function HomePage() {
               </p>
             </div>
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-panel-head-text)",
+                }}
+              >
                 <RetroIcon name="shield" size={14} /> Safety &amp; Moderation First
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
@@ -370,7 +396,13 @@ export default function HomePage() {
               </p>
             </div>
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-panel-head-text)",
+                }}
+              >
                 <RetroIcon name="lock" size={14} /> Privacy &amp; Minor Protection
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>

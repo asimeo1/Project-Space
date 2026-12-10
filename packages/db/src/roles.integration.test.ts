@@ -341,6 +341,33 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       apiPool.query(`DELETE FROM app.progression_admin_actions`),
       "api DELETE progression_admin_actions",
     );
+    // Phase 9.5 least-privilege & append-only checks:
+    // - retro_api_runtime CANNOT UPDATE or DELETE append-only app.theme_admin_actions
+    // - retro_worker_runtime has ZERO access to user_appearance_preferences or theme_admin_actions
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.theme_admin_actions SET reason = 'tampered'`),
+      "api UPDATE theme_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.theme_admin_actions`),
+      "api DELETE theme_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.user_appearance_preferences`),
+      "worker SELECT user_appearance_preferences",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.theme_admin_actions`),
+      "worker SELECT theme_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.user_appearance_preferences`),
+      "ops SELECT user_appearance_preferences",
+    );
+    await expectInsufficientPrivilege(
+      opsPool.query(`SELECT * FROM app.theme_admin_actions`),
+      "ops SELECT theme_admin_actions",
+    );
   });
 
   it("restricts retro_ops_readonly to non-PII operational metadata and blocks audit/security/user/payload reads and all writes", async () => {

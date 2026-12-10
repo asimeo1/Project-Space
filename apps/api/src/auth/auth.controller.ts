@@ -332,7 +332,10 @@ export class AuthController {
       }
     }
 
-    res.setHeader("Set-Cookie", this.cookieService.serializeClearCookie());
+    res.setHeader("Set-Cookie", [
+      this.cookieService.serializeClearCookie(),
+      "ps_appearance=; Path=/; Max-Age=0; SameSite=Lax",
+    ]);
     return { loggedOut: true };
   }
 
@@ -360,7 +363,10 @@ export class AuthController {
       countryApprox: net.countryApprox,
     });
 
-    res.setHeader("Set-Cookie", this.cookieService.serializeClearCookie());
+    res.setHeader("Set-Cookie", [
+      this.cookieService.serializeClearCookie(),
+      "ps_appearance=; Path=/; Max-Age=0; SameSite=Lax",
+    ]);
     return { revokedCount };
   }
 

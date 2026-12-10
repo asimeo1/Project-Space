@@ -449,6 +449,26 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     description:
       "Inspect immutable progression configuration history and administrative audit logs",
   },
+  {
+    key: "themes.overview.read",
+    description:
+      "Inspect global theme registry, versioned manifests, asset provenance, and review status",
+  },
+  {
+    key: "themes.manage",
+    description:
+      "Toggle global theme availability, activate/rollback theme versions, and update review metadata",
+    requiresStepUp: true,
+  },
+  {
+    key: "themes.assets.revoke",
+    description: "Revoke global theme assets and trigger manifest invalidation and CDN purge hooks",
+    requiresStepUp: true,
+  },
+  {
+    key: "themes.audit.read",
+    description: "Inspect append-only global theme administrative audit history",
+  },
   { key: "audit.read", description: "Inspect privileged administrative audit logs" },
 ] as const;
 
@@ -553,6 +573,10 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "progression.ledger.read",
       "progression.leaderboards.manage",
       "progression.audit.read",
+      "themes.overview.read",
+      "themes.manage",
+      "themes.assets.revoke",
+      "themes.audit.read",
       "audit.read",
     ],
   },
@@ -619,6 +643,8 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "progression.fraud.review",
       "progression.adjustments.create",
       "progression.audit.read",
+      "themes.assets.revoke",
+      "themes.audit.read",
       "audit.read",
     ],
   },
@@ -710,6 +736,7 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.official.create",
       "progression.overview.read",
       "progression.achievements.manage",
+      "themes.overview.read",
     ],
   },
   {

@@ -207,6 +207,10 @@ const API_MUTABLE_TABLES = [
   "leaderboard_snapshots",
   "leaderboard_snapshot_entries",
   "progression_fraud_signals",
+  "global_themes",
+  "global_theme_versions",
+  "global_theme_assets",
+  "user_appearance_preferences",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -221,6 +225,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "messaging_admin_actions",
   "xp_ledger",
   "progression_admin_actions",
+  "theme_admin_actions",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -255,6 +260,9 @@ const OPS_READONLY_METADATA_TABLES = [
   "achievement_definitions",
   "feature_unlock_rules",
   "leaderboard_definitions",
+  "global_themes",
+  "global_theme_versions",
+  "global_theme_assets",
 ] as const;
 
 function quoteIdent(name: string): string {

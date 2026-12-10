@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
     "@retro-social/design-tokens",
     "@retro-social/config",
     "@retro-social/shared",
+    "@retro-social/themes",
   ],
   webpack(config) {
     config.resolve.extensionAlias = {
@@ -31,7 +32,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source:
-          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*|profile/edit|profile/studio|friends|favorites|layouts/:path*|u/:path*|forum|forum/:path*|messages|messages/:path*|groups|groups/:path*)",
+          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|settings/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*|profile/edit|profile/studio|friends|favorites|layouts/:path*|u/:path*|forum|forum/:path*|messages|messages/:path*|groups|groups/:path*)",
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },
           { key: "Cache-Control", value: "no-store" },

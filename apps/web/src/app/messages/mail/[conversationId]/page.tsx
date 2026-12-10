@@ -292,7 +292,7 @@ export default function MailThreadPage() {
                     key={msg.id}
                     style={{
                       border: "1px solid #9db2ce",
-                      background: "#ffffff",
+                      background: "var(--ps-panel-bg)",
                       padding: "10px",
                     }}
                   >

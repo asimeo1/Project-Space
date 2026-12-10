@@ -24,3 +24,4 @@ export * from "./forums.js";
 export * from "./communities.js";
 export * from "./messaging.js";
 export * from "./progression.js";
+export * from "./themes.js";

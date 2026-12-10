@@ -207,7 +207,7 @@ export default function StandardProfilePage() {
                       <div style={{ fontWeight: 700, fontSize: "13px" }}>
                         {profile.user.displayName}
                       </div>
-                      <div style={{ color: "#555555", marginBottom: "5px" }}>
+                      <div style={{ color: "var(--color-text-muted)", marginBottom: "5px" }}>
                         @{profile.user.username}
                       </div>
                       {profile.profile.isOnline === true && (
@@ -248,7 +248,7 @@ export default function StandardProfilePage() {
                       style={{
                         margin: "10px 0 0",
                         padding: "6px 8px",
-                        background: "#f4f7fc",
+                        background: "var(--ps-panel-muted)",
                         borderLeft: "3px solid #2f5aa0",
                         fontSize: "11.5px",
                       }}
@@ -335,7 +335,7 @@ export default function StandardProfilePage() {
                           style={{
                             imageRendering: "pixelated",
                             border: "1px solid #8a9bb5",
-                            background: "#ffffff",
+                            background: "var(--ps-panel-bg)",
                             flexShrink: 0,
                           }}
                         />
@@ -358,7 +358,7 @@ export default function StandardProfilePage() {
                             marginTop: "4px",
                             height: "8px",
                             border: "1px solid #5c76a0",
-                            background: "#ffffff",
+                            background: "var(--ps-panel-bg)",
                           }}
                         >
                           <div
@@ -385,11 +385,11 @@ export default function StandardProfilePage() {
                                 display: "inline-flex",
                                 alignItems: "center",
                                 gap: "5px",
-                                border: "1px solid #b5c4db",
-                                background: "#f7faff",
+                                border: "1px solid var(--ps-badge-border)",
+                                background: "var(--ps-badge-bg)",
                                 padding: "3px 6px",
                                 textDecoration: "none",
-                                color: "#1c2d4a",
+                                color: "var(--ps-badge-text)",
                                 fontSize: "11px",
                               }}
                             >
@@ -437,14 +437,14 @@ export default function StandardProfilePage() {
                   </h2>
                 </div>
                 <div className="retro-panel-body">
-                  <h3 style={{ margin: "0 0 4px", fontSize: "12.5px", color: "#9e4b00" }}>
+                  <h3 style={{ margin: "0 0 4px", fontSize: "12.5px", color: "var(--ps-accent)" }}>
                     About Me
                   </h3>
                   <p style={{ margin: "0 0 12px", whiteSpace: "pre-wrap" }}>
                     {profile.profile.aboutMe || "This member has not added an About Me bio yet."}
                   </p>
 
-                  <h3 style={{ margin: "0 0 4px", fontSize: "12.5px", color: "#9e4b00" }}>
+                  <h3 style={{ margin: "0 0 4px", fontSize: "12.5px", color: "var(--ps-accent)" }}>
                     Who I&apos;d Like to Meet
                   </h3>
                   <p style={{ margin: 0, whiteSpace: "pre-wrap" }}>

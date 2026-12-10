@@ -132,6 +132,16 @@ import {
   TRUST_ELIGIBILITY_SERVICE,
 } from "../progression/progression.tokens.js";
 import { TrustEligibilityService } from "../progression/trust-eligibility.service.js";
+import { LocalCdnPurgeAdapter } from "../themes/cdn-purge.adapter.js";
+import { ThemeAdminService } from "../themes/theme-admin.service.js";
+import { ThemeEngineService } from "../themes/theme-engine.service.js";
+import { ThemesAdminController } from "../themes/themes-admin.controller.js";
+import { ThemesController } from "../themes/themes.controller.js";
+import {
+  THEME_ADMIN_SERVICE,
+  THEME_CDN_PURGE_ADAPTER,
+  THEME_ENGINE_SERVICE,
+} from "../themes/themes.tokens.js";
 import { ContentVisibilityPolicyService } from "../social/content-visibility.service.js";
 import { RemovalPropagationService } from "../social/removal-propagation.service.js";
 import { SocialAdminController } from "../social/social-admin.controller.js";
@@ -562,6 +572,15 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       achievementsService.isUserEntitledToAchievementAsset(uid, assetSlug),
     );
 
+    const themeCdnPurgeAdapter = new LocalCdnPurgeAdapter();
+    const themeEngineService = new ThemeEngineService(dbHandle);
+    const themeAdminService = new ThemeAdminService(
+      dbHandle,
+      rbacService,
+      themeEngineService,
+      themeCdnPurgeAdapter,
+    );
+
     return {
       module: AuthModule,
       controllers: [
@@ -594,6 +613,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         CommunitiesAdminController,
         ProgressionController,
         ProgressionAdminController,
+        ThemesController,
+        ThemesAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -668,6 +689,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: ACHIEVEMENTS_SERVICE, useFactory: () => achievementsService },
         { provide: LEADERBOARDS_SERVICE, useFactory: () => leaderboardsService },
         { provide: PROGRESSION_ADMIN_SERVICE, useFactory: () => progressionAdminService },
+        { provide: THEME_CDN_PURGE_ADAPTER, useFactory: () => themeCdnPurgeAdapter },
+        { provide: THEME_ENGINE_SERVICE, useFactory: () => themeEngineService },
+        { provide: THEME_ADMIN_SERVICE, useFactory: () => themeAdminService },
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -736,6 +760,9 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ACHIEVEMENTS_SERVICE,
         LEADERBOARDS_SERVICE,
         PROGRESSION_ADMIN_SERVICE,
+        THEME_CDN_PURGE_ADAPTER,
+        THEME_ENGINE_SERVICE,
+        THEME_ADMIN_SERVICE,
       ],
     };
   }
