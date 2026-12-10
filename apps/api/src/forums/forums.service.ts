@@ -86,6 +86,37 @@ function assertUuid(value: string, label: string): void {
   }
 }
 
+const REDACTED_QUOTE_HTML =
+  '<blockquote class="forum-quote forum-quote-redacted"><p>[Quoted content is no longer available]</p></blockquote>';
+
+function redactBalancedBlockquoteByIndex(html: string, quoteIndex: number): string {
+  const openRe = new RegExp(`<blockquote\\b[^>]*\\bdata-quote-index="${quoteIndex}"[^>]*>`, "i");
+  const startMatch = openRe.exec(html);
+  if (!startMatch || startMatch.index === undefined) return html;
+
+  const startPos = startMatch.index;
+  const tagRe = /<\/?blockquote\b[^>]*>/gi;
+  tagRe.lastIndex = startPos;
+  let depth = 0;
+  let endPos = -1;
+  let m: RegExpExecArray | null;
+  while ((m = tagRe.exec(html)) !== null) {
+    if (m[0].startsWith("</")) {
+      depth -= 1;
+      if (depth <= 0) {
+        endPos = tagRe.lastIndex;
+        break;
+      }
+    } else {
+      depth += 1;
+    }
+  }
+  if (endPos === -1) {
+    return `${html.slice(0, startPos)}${REDACTED_QUOTE_HTML}`;
+  }
+  return `${html.slice(0, startPos)}${REDACTED_QUOTE_HTML}${html.slice(endPos)}`;
+}
+
 export class ForumsService {
   /** Inert Phase 9 XP hook (zero XP awarded in Phase 7). */
   private readonly xpEventListeners: Array<(event: ForumXpEligibleEvent) => void> = [];
@@ -1698,19 +1729,12 @@ export class ForumsService {
         continue;
       }
 
-      // Server-side live quote redaction in rendered HTML
+      // Server-side live quote redaction in rendered HTML (balanced blockquote nesting scanner)
       const rQuotes = quotesByReply.get(r.id) ?? [];
       let safeHtml = r.sanitizedHtml;
       for (const q of rQuotes) {
         if (q.redacted) {
-          const blockRe = new RegExp(
-            `<blockquote[^>]*data-quote-index="${q.quoteIndex}"[^>]*>[\\s\\S]*?<\\/blockquote>`,
-            "i",
-          );
-          safeHtml = safeHtml.replace(
-            blockRe,
-            `<blockquote class="forum-quote forum-quote-redacted"><p>[Quoted content is no longer available]</p></blockquote>`,
-          );
+          safeHtml = redactBalancedBlockquoteByIndex(safeHtml, q.quoteIndex);
         }
       }
 
@@ -2588,14 +2612,22 @@ export class ForumsService {
     return { ok: true };
   }
 
-  async setBoardSubscription(userId: string, slug: string, subscribe: boolean) {
+  async setBoardSubscription(
+    userId: string,
+    slug: string,
+    subscribe: boolean,
+    viewer?: ForumViewerContext,
+  ) {
     const [board] = await this.dbHandle.db
-      .select({ id: forums.id })
+      .select({ id: forums.id, visibility: forums.visibility, isArchived: forums.isArchived })
       .from(forums)
       .where(eq(forums.slug, slug))
       .limit(1);
     if (!board) throw new NotFoundException("Forum not found");
     if (subscribe) {
+      if (board.visibility === "staff_only" && !viewer?.isStaff) {
+        throw new NotFoundException("Forum not found");
+      }
       await this.dbHandle.db
         .insert(forumBoardSubscriptions)
         .values({ userId, forumId: board.id, notifyMode: "instant" })
@@ -2613,9 +2645,44 @@ export class ForumsService {
     return { subscribed: subscribe };
   }
 
-  async setTopicSubscription(userId: string, topicId: string, subscribe: boolean) {
+  private async assertCanInteractWithTopic(
+    userId: string,
+    topicId: string,
+    viewer?: ForumViewerContext,
+  ) {
+    const [row] = await this.dbHandle.db
+      .select({
+        id: forumTopics.id,
+        authorUserId: forumTopics.authorUserId,
+        status: forumTopics.status,
+        isLocked: forumTopics.isLocked,
+        forumVisibility: forums.visibility,
+      })
+      .from(forumTopics)
+      .innerJoin(forums, eq(forums.id, forumTopics.forumId))
+      .where(eq(forumTopics.id, topicId))
+      .limit(1);
+    if (!row) throw new NotFoundException("Topic not found");
+    const vis = await this.visibilityService.canViewForumTopic({
+      forumVisibility: row.forumVisibility as "public" | "members_only" | "staff_only",
+      authorUserId: row.authorUserId,
+      viewerUserId: userId,
+      viewerIsStaff: Boolean(viewer?.isStaff),
+      status: row.status,
+    });
+    if (!vis.allowed) throw new NotFoundException("Topic not found");
+    return row;
+  }
+
+  async setTopicSubscription(
+    userId: string,
+    topicId: string,
+    subscribe: boolean,
+    viewer?: ForumViewerContext,
+  ) {
     assertUuid(topicId, "Topic");
     if (subscribe) {
+      await this.assertCanInteractWithTopic(userId, topicId, viewer);
       await this.dbHandle.db
         .insert(forumTopicSubscriptions)
         .values({ userId, topicId, notifyMode: "instant" })
@@ -2633,9 +2700,15 @@ export class ForumsService {
     return { subscribed: subscribe };
   }
 
-  async setTopicFavorite(userId: string, topicId: string, favorite: boolean) {
+  async setTopicFavorite(
+    userId: string,
+    topicId: string,
+    favorite: boolean,
+    viewer?: ForumViewerContext,
+  ) {
     assertUuid(topicId, "Topic");
     if (favorite) {
+      await this.assertCanInteractWithTopic(userId, topicId, viewer);
       await this.dbHandle.db
         .insert(forumTopicFavorites)
         .values({ userId, topicId })
@@ -2655,10 +2728,52 @@ export class ForumsService {
     targetType: "forum_topic" | "forum_reply",
     targetId: string,
     reactionType: string | null,
+    viewer?: ForumViewerContext,
   ) {
     assertUuid(targetId, targetType);
     if (reactionType !== null && !REACTION_TYPES.has(reactionType)) {
       throw new BadRequestException("Invalid reaction type");
+    }
+
+    if (reactionType !== null) {
+      if (targetType === "forum_topic") {
+        await this.assertCanInteractWithTopic(userId, targetId, viewer);
+      } else {
+        const [rRow] = await this.dbHandle.db
+          .select({
+            id: forumReplies.id,
+            authorUserId: forumReplies.authorUserId,
+            status: forumReplies.status,
+            topicAuthorUserId: forumTopics.authorUserId,
+            topicStatus: forumTopics.status,
+            forumVisibility: forums.visibility,
+          })
+          .from(forumReplies)
+          .innerJoin(forumTopics, eq(forumTopics.id, forumReplies.topicId))
+          .innerJoin(forums, eq(forums.id, forumTopics.forumId))
+          .where(eq(forumReplies.id, targetId))
+          .limit(1);
+        if (!rRow || rRow.topicStatus !== "published") {
+          throw new NotFoundException("Reply not found");
+        }
+        const vis = await this.visibilityService.canViewForumReply({
+          forumVisibility: rRow.forumVisibility as "public" | "members_only" | "staff_only",
+          authorUserId: rRow.authorUserId,
+          viewerUserId: userId,
+          viewerIsStaff: Boolean(viewer?.isStaff),
+          status: rRow.status,
+        });
+        const topicVis = await this.visibilityService.canViewForumTopic({
+          forumVisibility: rRow.forumVisibility as "public" | "members_only" | "staff_only",
+          authorUserId: rRow.topicAuthorUserId,
+          viewerUserId: userId,
+          viewerIsStaff: Boolean(viewer?.isStaff),
+          status: rRow.topicStatus,
+        });
+        if (!vis.allowed || !topicVis.allowed) {
+          throw new NotFoundException("Reply not found");
+        }
+      }
     }
 
     await withTransaction(this.dbHandle.db, async (tx) => {
@@ -2709,38 +2824,68 @@ export class ForumsService {
     return { ok: true, reactionType };
   }
 
-  async votePoll(userId: string, topicId: string, optionIds: string[]) {
+  async votePoll(
+    userId: string,
+    topicId: string,
+    optionIds: string[],
+    viewer?: ForumViewerContext,
+  ) {
     assertUuid(topicId, "Topic");
     await this.assertPostingEligibility(userId);
     if (!Array.isArray(optionIds) || optionIds.length === 0) {
       throw new BadRequestException("Select at least one poll option");
     }
 
-    const [topic] = await this.dbHandle.db
-      .select({ id: forumTopics.id, isLocked: forumTopics.isLocked, status: forumTopics.status })
-      .from(forumTopics)
-      .where(eq(forumTopics.id, topicId))
-      .limit(1);
-    if (!topic || topic.status !== "published") throw new NotFoundException("Topic not found");
-    if (topic.isLocked) throw new ForbiddenException("Topic is locked");
-
-    const [poll] = await this.dbHandle.db
-      .select()
-      .from(forumPolls)
-      .where(eq(forumPolls.topicId, topicId))
-      .limit(1);
-    if (!poll || poll.status !== "active") throw new NotFoundException("Active poll not found");
-    if (poll.closesAt && poll.closesAt.getTime() <= Date.now()) {
-      throw new ForbiddenException("This poll has closed");
-    }
-    if (!poll.allowMultiple && optionIds.length > 1) {
-      throw new BadRequestException("Only one option may be selected");
-    }
+    // Enforce forum visibility (staff_only, members_only) and bidirectional blocks fail-closed
+    const topicRow = await this.assertCanInteractWithTopic(userId, topicId, viewer);
+    if (topicRow.status !== "published") throw new NotFoundException("Topic not found");
+    if (topicRow.isLocked) throw new ForbiddenException("Topic is locked");
 
     const uniqueOptIds = [...new Set(optionIds)];
     for (const id of uniqueOptIds) assertUuid(id, "Poll option");
 
     await withTransaction(this.dbHandle.db, async (tx) => {
+      // Lock both topic (FOR SHARE) and poll (FOR UPDATE) to prevent lock-while-voting & concurrent duplicate votes
+      const topicLockRes = await tx.execute(sql`
+        SELECT "status", "is_locked" FROM "app"."forum_topics"
+        WHERE "id" = ${topicId}::uuid FOR SHARE
+      `);
+      const lockedTopic = ((
+        topicLockRes as unknown as { rows?: Array<{ status: string; is_locked: boolean }> }
+      ).rows ?? [])[0];
+      if (!lockedTopic || lockedTopic.status !== "published") {
+        throw new NotFoundException("Topic not found");
+      }
+      if (lockedTopic.is_locked) {
+        throw new ForbiddenException("Topic is locked");
+      }
+
+      const pollLockRes = await tx.execute(sql`
+        SELECT "id", "status", "allow_multiple", "closes_at"
+        FROM "app"."forum_polls"
+        WHERE "topic_id" = ${topicId}::uuid
+        FOR UPDATE
+      `);
+      const poll = ((
+        pollLockRes as unknown as {
+          rows?: Array<{
+            id: string;
+            status: string;
+            allow_multiple: boolean;
+            closes_at: Date | string | null;
+          }>;
+        }
+      ).rows ?? [])[0];
+      if (!poll || poll.status !== "active") {
+        throw new NotFoundException("Active poll not found");
+      }
+      if (poll.closes_at && new Date(poll.closes_at).getTime() <= Date.now()) {
+        throw new ForbiddenException("This poll has closed");
+      }
+      if (!poll.allow_multiple && uniqueOptIds.length > 1) {
+        throw new BadRequestException("Only one option may be selected");
+      }
+
       const existing = await tx
         .select({ id: forumPollVotes.id })
         .from(forumPollVotes)

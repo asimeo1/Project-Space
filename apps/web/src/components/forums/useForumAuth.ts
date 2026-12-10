@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { authApiRequest } from "@/lib/auth-api";
+import { authApiRequest, type AuthSessionResponse } from "@/lib/auth-api";
 
 export interface ForumAuthUser {
   id: string;
   username: string;
   displayName: string;
+  isStaff: boolean;
 }
 
 export function useForumAuth(): {
@@ -19,14 +20,16 @@ export function useForumAuth(): {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    authApiRequest<{
-      user: ForumAuthUser;
-      session: { csrfToken: string };
-    }>("/v1/auth/me")
+    authApiRequest<AuthSessionResponse>("/session")
       .then((res) => {
-        if (res.ok) {
-          setUser(res.data.user);
-          setCsrfToken(res.data.session.csrfToken);
+        if (res.ok && res.data.authenticated && res.data.account) {
+          setUser({
+            id: res.data.account.publicAccountId,
+            username: res.data.account.username,
+            displayName: res.data.account.displayName,
+            isStaff: Boolean(res.data.isStaff),
+          });
+          setCsrfToken(res.data.csrfToken);
         }
       })
       .catch(() => {})

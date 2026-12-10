@@ -26,6 +26,9 @@ const SMTP_PORT = process.env.LOCAL_SMTP_PORT ?? "1025";
 const OWNER_USERNAME = "e2e_owner_01";
 const OWNER_EMAIL = "e2e_owner_01@example.test";
 const OWNER_PASSWORD = "Owner_Phase1G_Secure_Passphrase_2026!";
+const FORUM_MOD_USERNAME = "e2e_forum_mod";
+const FORUM_MOD_EMAIL = "e2e_forum_mod@example.test";
+const FORUM_MOD_PASSWORD = "ForumMod_Phase7_Secure_Pass_2026!";
 
 const SHARED_ENV = {
   ...process.env,
@@ -79,6 +82,8 @@ const SHARED_ENV = {
   E2E_BASE_URL: "http://127.0.0.1:3100",
   E2E_OWNER_USERNAME: OWNER_USERNAME,
   E2E_OWNER_PASSWORD: OWNER_PASSWORD,
+  E2E_FORUM_MOD_USERNAME: FORUM_MOD_USERNAME,
+  E2E_FORUM_MOD_PASSWORD: FORUM_MOD_PASSWORD,
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
@@ -201,6 +206,109 @@ async function main() {
         env: { ...SHARED_ENV, APP_ENV: "test", NODE_ENV: "test" },
         stdinInput: `${OWNER_PASSWORD}\n`,
       },
+    );
+
+    await runCmd(
+      "pnpm",
+      [
+        "--filter",
+        "@retro-social/api",
+        "exec",
+        "tsx",
+        "-e",
+        `
+      import { createDb, eq } from "@retro-social/db/client";
+      import { credentials, evaluateAgeState, mfaFactors, roleAssignmentHistory, roles, userAgeState, userEmails, userRoles, users } from "@retro-social/db";
+      import { PasswordService } from "./src/auth/password.service.ts";
+      (async () => {
+        const db = createDb({ connectionString: process.env.TEST_DATABASE_URL });
+        const pwService = new PasswordService({
+          memoryKiB: 19456,
+          timeCost: 2,
+          parallelism: 1,
+          maxConcurrency: 4,
+          maxQueueWaitMs: 5000,
+          maxVerifyMemoryKiB: 131072,
+          maxVerifyTimeCost: 6,
+          maxVerifyParallelism: 4,
+          minPasswordLength: 15,
+          maxPasswordLength: 128,
+          maxPasswordBytes: 1024,
+        });
+        const passwordHash = await pwService.hashPassword(process.env.E2E_FORUM_MOD_PASSWORD);
+        const now = new Date();
+        const ageEval = evaluateAgeState({ dateOfBirth: "1990-05-15", asOfDate: now, manualAgeLock: false });
+        const [modRole] = await db.db.select().from(roles).where(eq(roles.key, "moderator")).limit(1);
+        const [u] = await db.db.insert(users).values({
+          username: process.env.E2E_FORUM_MOD_USERNAME,
+          usernameNormalized: process.env.E2E_FORUM_MOD_USERNAME.toLowerCase(),
+          displayName: "E2E Forum Moderator",
+          accountStatus: "active",
+          emailVerifiedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        }).returning({ id: users.id });
+        await db.db.insert(userEmails).values({
+          userId: u.id,
+          email: "${FORUM_MOD_EMAIL}",
+          emailNormalized: "${FORUM_MOD_EMAIL}",
+          isPrimary: true,
+          verifiedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(userAgeState).values({
+          userId: u.id,
+          dateOfBirth: "1990-05-15",
+          ageEligibility: ageEval.ageEligibility,
+          ageBand: ageEval.ageBand,
+          ageAssuranceStatus: "self_declared",
+          ageAssuranceConfidence: null,
+          verifiedAssuranceRecordId: null,
+          ageRestrictions: ageEval.ageRestrictions,
+          manualAgeLock: false,
+          reconciledAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(credentials).values({
+          userId: u.id,
+          passwordHash,
+          passwordAlgo: "argon2id",
+          passwordChangedAt: now,
+          failedLoginCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(userRoles).values({
+          userId: u.id,
+          roleId: modRole.id,
+          assignedAt: now,
+          assignedByUserId: null,
+        });
+        await db.db.insert(roleAssignmentHistory).values({
+          actorUserId: null,
+          subjectUserId: u.id,
+          roleId: modRole.id,
+          action: "grant",
+          reason: "e2e_phase7_forum_moderator_seed",
+          createdAt: now,
+        });
+        await db.db.insert(mfaFactors).values({
+          userId: u.id,
+          method: "totp",
+          secretEncrypted: null,
+          keyVersion: null,
+          verifiedAt: null,
+          required: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.close();
+      })().catch((err) => { console.error(err); process.exit(1); });
+      `,
+      ],
+      { env: { ...SHARED_ENV, APP_ENV: "test", NODE_ENV: "test" } },
     );
 
     console.log("[e2e] 2/4 Starting built API, Worker, and Next.js Web servers...");

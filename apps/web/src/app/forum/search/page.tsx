@@ -2,29 +2,27 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { forumsApi } from "@/lib/forums-api";
+import { forumsApi, type ForumSearchReplyHit, type ForumTopicSummary } from "@/lib/forums-api";
 
 export default function ForumSearchPage() {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<
-    Array<{
-      resultType: "topic" | "reply";
-      topicId: string;
-      replyNumber: number | null;
-      forumName: string;
-      title: string;
-      excerpt: string;
-      authorUsername: string;
-    }>
-  >([]);
+  const [topics, setTopics] = useState<ForumTopicSummary[]>([]);
+  const [replies, setReplies] = useState<ForumSearchReplyHit[]>([]);
   const [searched, setSearched] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
     if (!q.trim()) return;
-    const res = await forumsApi.search({ q: q.trim() });
-    setResults(res.results);
-    setSearched(true);
+    setError(null);
+    try {
+      const res = await forumsApi.search({ q: q.trim() });
+      setTopics(res.topics ?? []);
+      setReplies(res.replies ?? []);
+      setSearched(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Search failed");
+    }
   }
 
   return (
@@ -55,25 +53,45 @@ export default function ForumSearchPage() {
         </button>
       </form>
 
+      {error && (
+        <div className="mb-3 border border-[#b91c1c] bg-[#fef2f2] p-2 text-[#991b1b]">{error}</div>
+      )}
+
       {searched && (
         <div className="border-2 border-[#7f9db9] bg-white divide-y divide-[#d8e2ee]">
-          {results.length === 0 ? (
+          {topics.length === 0 && replies.length === 0 ? (
             <div className="p-4 text-[#555]">No matching forum posts found.</div>
           ) : (
-            results.map((r, i) => (
-              <div key={`${r.topicId}-${i}`} className="p-3">
-                <div className="text-[11px] text-[#3b557a]">
-                  [{r.resultType.toUpperCase()}] in {r.forumName} by @{r.authorUsername}
+            <>
+              {topics.map((t) => (
+                <div key={`topic-${t.id}`} className="p-3">
+                  <div className="text-[11px] text-[#3b557a]">
+                    [TOPIC] in {t.forumName ?? t.forumSlug ?? "forum"} by @
+                    {t.author?.username ?? "member"}
+                  </div>
+                  <Link
+                    href={`/forum/topics/${t.id}`}
+                    className="text-sm font-bold text-[#1d3a6d] underline"
+                  >
+                    {t.title}
+                  </Link>
                 </div>
-                <Link
-                  href={`/forum/topics/${r.topicId}${r.replyNumber ? `#reply-${r.replyNumber}` : ""}`}
-                  className="text-sm font-bold text-[#1d3a6d] underline"
-                >
-                  {r.title}
-                </Link>
-                <p className="mt-1 text-[#333]">{r.excerpt}</p>
-              </div>
-            ))
+              ))}
+              {replies.map((r) => (
+                <div key={`reply-${r.id}`} className="p-3">
+                  <div className="text-[11px] text-[#3b557a]">
+                    [REPLY #{r.replyNumber}] in {r.forumSlug} by @{r.authorUsername}
+                  </div>
+                  <Link
+                    href={`/forum/topics/${r.topicId}#reply-${r.replyNumber}`}
+                    className="text-sm font-bold text-[#1d3a6d] underline"
+                  >
+                    {r.topicTitle}
+                  </Link>
+                  <p className="mt-1 text-[#333]">{r.excerpt}</p>
+                </div>
+              ))}
+            </>
           )}
         </div>
       )}

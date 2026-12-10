@@ -19,6 +19,7 @@ export default function MyForumTopicsPage() {
   const [topics, setTopics] = useState<ForumTopicSummary[]>([]);
   const [drafts, setDrafts] = useState<ForumDraftItem[]>([]);
   const [sig, setSig] = useState<ForumSignatureData | null>(null);
+  const [sigSource, setSigSource] = useState("");
   const [sigSaved, setSigSaved] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,7 +32,10 @@ export default function MyForumTopicsPage() {
     } else if (tab === "signature") {
       forumsApi
         .getMySignature()
-        .then((r) => setSig(r.signature))
+        .then((r) => {
+          setSig(r.signature);
+          setSigSource(r.latestRevision?.rawSource ?? r.signature?.plainText ?? "");
+        })
         .catch(() => {});
     } else {
       forumsApi
@@ -93,19 +97,30 @@ export default function MyForumTopicsPage() {
           <ForumComposer
             mode="signature"
             csrfToken={csrfToken}
-            initialSource={sig?.rawSource ?? ""}
+            initialSource={sigSource}
             submitLabel="Save Moderated Signature"
             onSubmit={async ({ contentFormat, rawSource }) => {
-              await forumsApi.saveMySignature(csrfToken, {
+              const saved = await forumsApi.saveMySignature(csrfToken, {
                 contentFormat,
                 rawSource,
-                isEnabled: true,
               });
-              setSigSaved("Signature saved.");
+              setSigSaved(`Signature saved (${saved.status}).`);
               const updated = await forumsApi.getMySignature();
               setSig(updated.signature);
+              setSigSource(updated.latestRevision?.rawSource ?? rawSource);
             }}
           />
+          {sig?.sanitizedHtml && (
+            <div className="border border-[#7f9db9] bg-white p-3">
+              <div className="mb-1 text-[11px] font-bold uppercase text-[#1d3a6d]">
+                Current Signature ({sig.status})
+              </div>
+              <div
+                className="prose prose-sm max-w-none font-mono"
+                dangerouslySetInnerHTML={{ __html: sig.sanitizedHtml }}
+              />
+            </div>
+          )}
         </div>
       ) : tab === "drafts" ? (
         <div className="border-2 border-[#7f9db9] bg-white divide-y divide-[#d8e2ee]">

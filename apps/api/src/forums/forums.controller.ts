@@ -21,6 +21,7 @@ import {
   AuthRateLimitGuard,
   AuthSessionGuard,
   CsrfMode,
+  OptionalAuthSessionGuard,
   RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
@@ -53,6 +54,7 @@ export class ForumsController {
   }
 
   @Get()
+  @UseGuards(OptionalAuthSessionGuard)
   async getIndex(@Req() req: AuthRequest) {
     return this.forumsService.getForumIndex(await this.buildViewer(req));
   }
@@ -63,6 +65,7 @@ export class ForumsController {
   }
 
   @Get("recent")
+  @UseGuards(OptionalAuthSessionGuard)
   async getRecent(
     @Req() req: AuthRequest,
     @Query("page") page?: string,
@@ -75,6 +78,7 @@ export class ForumsController {
   }
 
   @Get("unanswered")
+  @UseGuards(OptionalAuthSessionGuard)
   async getUnanswered(
     @Req() req: AuthRequest,
     @Query("page") page?: string,
@@ -87,7 +91,7 @@ export class ForumsController {
   }
 
   @Get("search")
-  @UseGuards(AuthRateLimitGuard)
+  @UseGuards(OptionalAuthSessionGuard, AuthRateLimitGuard)
   @RateLimitAction("forum_search")
   async search(
     @Req() req: AuthRequest,
@@ -157,6 +161,7 @@ export class ForumsController {
   }
 
   @Get("boards/:slug")
+  @UseGuards(OptionalAuthSessionGuard)
   async getBoardTopics(
     @Req() req: AuthRequest,
     @Param("slug") slug: string,
@@ -184,7 +189,12 @@ export class ForumsController {
   @CsrfMode("authenticated")
   @HttpCode(HttpStatus.OK)
   async subscribeBoard(@Req() req: AuthRequest, @Param("slug") slug: string) {
-    return this.forumsService.setBoardSubscription(req.authSession!.userId, slug, true);
+    return this.forumsService.setBoardSubscription(
+      req.authSession!.userId,
+      slug,
+      true,
+      await this.buildViewer(req),
+    );
   }
 
   @Delete("boards/:slug/subscribe")
@@ -224,6 +234,7 @@ export class ForumsController {
   }
 
   @Get("topics/:id")
+  @UseGuards(OptionalAuthSessionGuard)
   async getTopic(
     @Req() req: AuthRequest,
     @Param("id") id: string,
@@ -290,7 +301,12 @@ export class ForumsController {
   @CsrfMode("authenticated")
   @HttpCode(HttpStatus.OK)
   async subscribeTopic(@Req() req: AuthRequest, @Param("id") id: string) {
-    return this.forumsService.setTopicSubscription(req.authSession!.userId, id, true);
+    return this.forumsService.setTopicSubscription(
+      req.authSession!.userId,
+      id,
+      true,
+      await this.buildViewer(req),
+    );
   }
 
   @Delete("topics/:id/subscribe")
@@ -305,7 +321,12 @@ export class ForumsController {
   @CsrfMode("authenticated")
   @HttpCode(HttpStatus.OK)
   async favoriteTopic(@Req() req: AuthRequest, @Param("id") id: string) {
-    return this.forumsService.setTopicFavorite(req.authSession!.userId, id, true);
+    return this.forumsService.setTopicFavorite(
+      req.authSession!.userId,
+      id,
+      true,
+      await this.buildViewer(req),
+    );
   }
 
   @Delete("topics/:id/favorite")
@@ -330,6 +351,7 @@ export class ForumsController {
       "forum_topic",
       id,
       body.reactionType,
+      await this.buildViewer(req),
     );
   }
 
@@ -350,7 +372,12 @@ export class ForumsController {
     @Param("id") id: string,
     @Body() body: { optionIds: string[] },
   ) {
-    return this.forumsService.votePoll(req.authSession!.userId, id, body.optionIds);
+    return this.forumsService.votePoll(
+      req.authSession!.userId,
+      id,
+      body.optionIds,
+      await this.buildViewer(req),
+    );
   }
 
   @Post("topics/:id/replies")
@@ -404,6 +431,7 @@ export class ForumsController {
       "forum_reply",
       id,
       body.reactionType,
+      await this.buildViewer(req),
     );
   }
 

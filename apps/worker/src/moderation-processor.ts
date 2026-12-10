@@ -1475,6 +1475,7 @@ export class ModerationJobProcessor {
       "quarantined",
       "expired",
       "hidden_by_author",
+      "merged",
     ]);
 
     const checkAuthorAndMedia = async (authorUserId: string, mediaIds: string[]) => {
@@ -2101,15 +2102,15 @@ export class ModerationJobProcessor {
         author_user_id: string;
         revision_number: number;
         title: string;
-        body_format: string;
-        raw_body: string;
+        content_format: string;
         sanitized_html: string;
-        plain_text_excerpt: string;
+        plain_text: string;
         media_ids_json: string[];
+        content_sha256: string;
         status: string;
       }>(
-        `SELECT id, topic_id, author_user_id, revision_number, title, body_format, raw_body,
-                sanitized_html, plain_text_excerpt, media_ids_json, status
+        `SELECT id, topic_id, author_user_id, revision_number, title, content_format,
+                sanitized_html, plain_text, media_ids_json, content_sha256, status
          FROM app.forum_topic_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
@@ -2119,10 +2120,11 @@ export class ModerationJobProcessor {
         await client.query<{
           forum_id: string;
           status: string;
+          has_poll: boolean;
           published_revision_id: string | null;
           published_revision_number: number;
         }>(
-          `SELECT forum_id, status, published_revision_id, published_revision_number
+          `SELECT forum_id, status, has_poll, published_revision_id, published_revision_number
            FROM app.forum_topics WHERE id = $1::uuid FOR UPDATE`,
           [ftRev.topic_id],
         )
@@ -2143,6 +2145,18 @@ export class ModerationJobProcessor {
             `UPDATE app.forum_topic_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
             [ftRev.id, nowIso],
           );
+          if (Number(topic.published_revision_number) === 0) {
+            await client.query(
+              `UPDATE app.forum_topics SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [ftRev.topic_id, nowIso],
+            );
+            if (topic.has_poll) {
+              await client.query(
+                `UPDATE app.forum_polls SET status = 'rejected', updated_at = $2::timestamptz WHERE topic_id = $1::uuid`,
+                [ftRev.topic_id, nowIso],
+              );
+            }
+          }
           return;
         }
         await client.query(
@@ -2157,9 +2171,10 @@ export class ModerationJobProcessor {
         const wasNeverPublished = Number(topic.published_revision_number) === 0;
         await client.query(
           `UPDATE app.forum_topics
-           SET status = 'published', title = $2, body_format = $3, raw_body = $4,
-               sanitized_html = $5, plain_text_excerpt = $6,
+           SET status = 'published', title = $2, content_format = $3,
+               sanitized_html = $4, plain_text = $5, content_sha256 = $6,
                published_revision_id = $7::uuid, published_revision_number = $8,
+               edit_count = CASE WHEN published_revision_number > 0 THEN edit_count + 1 ELSE edit_count END,
                published_at = COALESCE(published_at, $9::timestamptz),
                last_activity_at = CASE WHEN published_revision_number = 0 THEN $9::timestamptz ELSE last_activity_at END,
                edited_at = CASE WHEN published_revision_number > 0 THEN $9::timestamptz ELSE edited_at END,
@@ -2168,15 +2183,23 @@ export class ModerationJobProcessor {
           [
             ftRev.topic_id,
             ftRev.title,
-            ftRev.body_format,
-            ftRev.raw_body,
+            ftRev.content_format,
             ftRev.sanitized_html,
-            ftRev.plain_text_excerpt,
+            ftRev.plain_text,
+            ftRev.content_sha256,
             ftRev.id,
             ftRev.revision_number,
             nowIso,
           ],
         );
+        if (topic.has_poll) {
+          await client.query(
+            `UPDATE app.forum_polls
+             SET status = 'active', updated_at = $2::timestamptz
+             WHERE topic_id = $1::uuid AND status = 'pending_moderation'`,
+            [ftRev.topic_id, nowIso],
+          );
+        }
         await client.query(`DELETE FROM app.forum_topic_media WHERE topic_id = $1::uuid`, [
           ftRev.topic_id,
         ]);
@@ -2214,6 +2237,12 @@ export class ModerationJobProcessor {
             `UPDATE app.forum_topics SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
             [ftRev.topic_id, targetState, nowIso],
           );
+          if (topic.has_poll) {
+            await client.query(
+              `UPDATE app.forum_polls SET status = $2, updated_at = $3::timestamptz WHERE topic_id = $1::uuid`,
+              [ftRev.topic_id, targetState, nowIso],
+            );
+          }
           await client.query(
             `DELETE FROM app.notifications WHERE target_type = 'forum_topic' AND target_id = $1::uuid`,
             [ftRev.topic_id],
@@ -2223,22 +2252,22 @@ export class ModerationJobProcessor {
       return;
     }
 
-    // 6. Phase 7 Forum reply revisions (re-checks topic lock/status under FOR UPDATE)
+    // 6. Phase 7 Forum reply revisions (re-checks topic lock/archive/status under FOR UPDATE)
     const frRev = (
       await client.query<{
         id: string;
         reply_id: string;
         author_user_id: string;
         revision_number: number;
-        body_format: string;
-        raw_body: string;
+        content_format: string;
         sanitized_html: string;
-        plain_text_excerpt: string;
+        plain_text: string;
         media_ids_json: string[];
+        content_sha256: string;
         status: string;
       }>(
-        `SELECT id, reply_id, author_user_id, revision_number, body_format, raw_body,
-                sanitized_html, plain_text_excerpt, media_ids_json, status
+        `SELECT id, reply_id, author_user_id, revision_number, content_format,
+                sanitized_html, plain_text, media_ids_json, content_sha256, status
          FROM app.forum_reply_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
@@ -2263,8 +2292,9 @@ export class ModerationJobProcessor {
           forum_id: string;
           status: string;
           is_locked: boolean;
+          is_archived: boolean;
         }>(
-          `SELECT forum_id, status, is_locked FROM app.forum_topics WHERE id = $1::uuid FOR UPDATE`,
+          `SELECT forum_id, status, is_locked, is_archived FROM app.forum_topics WHERE id = $1::uuid FOR UPDATE`,
           [reply.topic_id],
         )
       ).rows[0];
@@ -2276,7 +2306,8 @@ export class ModerationJobProcessor {
           frRev.status !== "pending_moderation" ||
           frRev.revision_number <= Number(reply.published_revision_number) ||
           parentTopic.status !== "published" ||
-          parentTopic.is_locked
+          parentTopic.is_locked ||
+          parentTopic.is_archived
         ) {
           return;
         }
@@ -2286,6 +2317,12 @@ export class ModerationJobProcessor {
             `UPDATE app.forum_reply_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
             [frRev.id, nowIso],
           );
+          if (Number(reply.published_revision_number) === 0) {
+            await client.query(
+              `UPDATE app.forum_replies SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [frRev.reply_id, nowIso],
+            );
+          }
           return;
         }
         await client.query(
@@ -2300,19 +2337,20 @@ export class ModerationJobProcessor {
         const wasNeverPublished = Number(reply.published_revision_number) === 0;
         await client.query(
           `UPDATE app.forum_replies
-           SET status = 'published', body_format = $2, raw_body = $3,
-               sanitized_html = $4, plain_text_excerpt = $5,
+           SET status = 'published', content_format = $2,
+               sanitized_html = $3, plain_text = $4, content_sha256 = $5,
                published_revision_id = $6::uuid, published_revision_number = $7,
+               edit_count = CASE WHEN published_revision_number > 0 THEN edit_count + 1 ELSE edit_count END,
                published_at = COALESCE(published_at, $8::timestamptz),
                edited_at = CASE WHEN published_revision_number > 0 THEN $8::timestamptz ELSE edited_at END,
                updated_at = $8::timestamptz
            WHERE id = $1::uuid`,
           [
             frRev.reply_id,
-            frRev.body_format,
-            frRev.raw_body,
+            frRev.content_format,
             frRev.sanitized_html,
-            frRev.plain_text_excerpt,
+            frRev.plain_text,
+            frRev.content_sha256,
             frRev.id,
             frRev.revision_number,
             nowIso,
@@ -2372,24 +2410,18 @@ export class ModerationJobProcessor {
       return;
     }
 
-    // 7. Phase 7 Forum signature revisions
+    // 7. Phase 7 Forum signature revisions (PK on forum_signatures is user_id)
     const fsRev = (
       await client.query<{
         id: string;
-        signature_id: string;
         user_id: string;
         revision_number: number;
-        body_format: string;
-        raw_body: string;
         sanitized_html: string;
         plain_text: string;
-        char_count: number;
-        line_count: number;
-        media_ids_json: string[];
+        media_id: string | null;
         status: string;
       }>(
-        `SELECT id, signature_id, user_id, revision_number, body_format, raw_body,
-                sanitized_html, plain_text, char_count, line_count, media_ids_json, status
+        `SELECT id, user_id, revision_number, sanitized_html, plain_text, media_id, status
          FROM app.forum_signature_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
@@ -2402,8 +2434,8 @@ export class ModerationJobProcessor {
           published_revision_number: number;
         }>(
           `SELECT status, published_revision_id, published_revision_number
-           FROM app.forum_signatures WHERE id = $1::uuid FOR UPDATE`,
-          [fsRev.signature_id],
+           FROM app.forum_signatures WHERE user_id = $1::uuid FOR UPDATE`,
+          [fsRev.user_id],
         )
       ).rows[0];
       if (!sig) return;
@@ -2416,18 +2448,24 @@ export class ModerationJobProcessor {
         ) {
           return;
         }
-        const mediaIds = Array.isArray(fsRev.media_ids_json) ? fsRev.media_ids_json : [];
+        const mediaIds = fsRev.media_id ? [fsRev.media_id] : [];
         if (!(await checkAuthorAndMedia(fsRev.user_id, mediaIds))) {
           await client.query(
             `UPDATE app.forum_signature_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
             [fsRev.id, nowIso],
           );
+          if (Number(sig.published_revision_number) === 0) {
+            await client.query(
+              `UPDATE app.forum_signatures SET status = 'rejected', updated_at = $2::timestamptz WHERE user_id = $1::uuid`,
+              [fsRev.user_id, nowIso],
+            );
+          }
           return;
         }
         await client.query(
           `UPDATE app.forum_signature_revisions SET status = 'superseded', updated_at = $2::timestamptz
-           WHERE signature_id = $1::uuid AND status = 'approved_published'`,
-          [fsRev.signature_id, nowIso],
+           WHERE user_id = $1::uuid AND status = 'approved_published'`,
+          [fsRev.user_id, nowIso],
         );
         await client.query(
           `UPDATE app.forum_signature_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
@@ -2435,32 +2473,30 @@ export class ModerationJobProcessor {
         );
         await client.query(
           `UPDATE app.forum_signatures
-           SET status = 'published', body_format = $2, raw_body = $3,
-               sanitized_html = $4, plain_text = $5, char_count = $6, line_count = $7,
-               published_revision_id = $8::uuid, published_revision_number = $9,
-               updated_at = $10::timestamptz
-           WHERE id = $1::uuid`,
+           SET status = 'published', sanitized_html = $2, plain_text = $3,
+               media_id = $4::uuid, published_revision_id = $5::uuid,
+               published_revision_number = $6,
+               published_at = COALESCE(published_at, $7::timestamptz),
+               updated_at = $7::timestamptz
+           WHERE user_id = $1::uuid`,
           [
-            fsRev.signature_id,
-            fsRev.body_format,
-            fsRev.raw_body,
+            fsRev.user_id,
             fsRev.sanitized_html,
             fsRev.plain_text,
-            fsRev.char_count,
-            fsRev.line_count,
+            fsRev.media_id,
             fsRev.id,
             fsRev.revision_number,
             nowIso,
           ],
         );
-        await client.query(`DELETE FROM app.forum_signature_media WHERE signature_id = $1::uuid`, [
-          fsRev.signature_id,
+        await client.query(`DELETE FROM app.forum_signature_media WHERE user_id = $1::uuid`, [
+          fsRev.user_id,
         ]);
-        for (const mId of mediaIds) {
+        if (fsRev.media_id) {
           await client.query(
-            `INSERT INTO app.forum_signature_media (signature_id, media_object_id, created_at)
+            `INSERT INTO app.forum_signature_media (user_id, media_object_id, created_at)
              VALUES ($1::uuid, $2::uuid, $3::timestamptz) ON CONFLICT DO NOTHING`,
-            [fsRev.signature_id, mId, nowIso],
+            [fsRev.user_id, fsRev.media_id, nowIso],
           );
         }
       } else if (
@@ -2474,8 +2510,8 @@ export class ModerationJobProcessor {
         );
         if (sig.published_revision_id === fsRev.id || Number(sig.published_revision_number) === 0) {
           await client.query(
-            `UPDATE app.forum_signatures SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
-            [fsRev.signature_id, targetState, nowIso],
+            `UPDATE app.forum_signatures SET status = $2, updated_at = $3::timestamptz WHERE user_id = $1::uuid`,
+            [fsRev.user_id, targetState, nowIso],
           );
         }
       }

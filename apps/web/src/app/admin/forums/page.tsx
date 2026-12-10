@@ -74,12 +74,12 @@ export default function AdminForumsPage() {
     } else if (activeView === "Audit Log") {
       forumsApi
         .adminAuditLog()
-        .then((r) => setAudit(r.actions))
+        .then((r) => setAudit(r.logs ?? []))
         .catch(() => {});
     } else if (activeView === "Emoticons") {
       forumsApi
         .adminEmoticons()
-        .then((r) => setEmoticons(r.emoticons))
+        .then((r) => setEmoticons(r.emoticons ?? []))
         .catch(() => {});
     }
   }, [activeView]);
@@ -192,7 +192,7 @@ export default function AdminForumsPage() {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {emoticons.map((e) => (
             <div
-              key={e.id}
+              key={e.key}
               className="flex items-center gap-2 border border-[#99b1cc] bg-white p-2 text-xs"
             >
               <span

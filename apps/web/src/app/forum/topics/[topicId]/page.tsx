@@ -19,9 +19,15 @@ export default function ForumTopicPage() {
   const [selectedPollOpts, setSelectedPollOpts] = useState<string[]>([]);
   const [replyDraft, setReplyDraft] = useState("");
   const [pendingQuotes, setPendingQuotes] = useState<
-    Array<{ sourceType: "topic" | "reply"; sourceId: string; quoteIndex: number }>
+    Array<{
+      sourceType: "topic" | "reply";
+      sourceId: string;
+      excerptText: string;
+      quoteDepth?: number;
+    }>
   >([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadThread = useCallback(() => {
     setLoading(true);
@@ -39,25 +45,34 @@ export default function ForumTopicPage() {
   function quoteReply(reply: ForumReplyItem) {
     const author = reply.author?.username ?? "member";
     const snippet = (reply.plainText ?? "").slice(0, 220);
-    const quoteIdx = pendingQuotes.length;
     setPendingQuotes((prev) => [
       ...prev,
-      { sourceType: "reply", sourceId: reply.id, quoteIndex: quoteIdx },
+      { sourceType: "reply", sourceId: reply.id, excerptText: snippet, quoteDepth: 1 },
     ]);
-    setReplyDraft((prev) => `${prev}[quote=${author}]${snippet}[/quote]\n`);
+    setReplyDraft((prev) => `${prev}[quote="${author}" reply="${reply.id}"]${snippet}[/quote]\n`);
   }
 
   async function handleVotePoll() {
     if (!csrfToken || !thread || selectedPollOpts.length === 0) return;
-    await forumsApi.votePoll(csrfToken, thread.topic.id, selectedPollOpts);
-    setStatusMsg("Your vote has been recorded.");
-    loadThread();
+    setActionError(null);
+    try {
+      await forumsApi.votePoll(csrfToken, thread.topic.id, selectedPollOpts);
+      setStatusMsg("Your vote has been recorded.");
+      loadThread();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Failed to cast vote");
+    }
   }
 
   async function handleDeleteReply(replyId: string) {
     if (!csrfToken) return;
-    await forumsApi.deleteReply(csrfToken, replyId);
-    loadThread();
+    setActionError(null);
+    try {
+      await forumsApi.deleteReply(csrfToken, replyId);
+      loadThread();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Failed to delete reply");
+    }
   }
 
   return (
@@ -96,13 +111,13 @@ export default function ForumTopicPage() {
                     await forumsApi.toggleTopicSubscription(
                       csrfToken,
                       thread.topic.id,
-                      !thread.viewerState.isSubscribed,
+                      !thread.topic.isSubscribed,
                     );
                     loadThread();
                   }}
                   className="border border-white/60 bg-white/10 px-2 py-0.5 hover:bg-white/20"
                 >
-                  {thread.viewerState.isSubscribed ? "Unsubscribe" : "Subscribe"}
+                  {thread.topic.isSubscribed ? "Unsubscribe" : "Subscribe"}
                 </button>
                 <button
                   type="button"
@@ -110,13 +125,13 @@ export default function ForumTopicPage() {
                     await forumsApi.toggleTopicFavorite(
                       csrfToken,
                       thread.topic.id,
-                      !thread.viewerState.isFavorited,
+                      !thread.topic.isFavorited,
                     );
                     loadThread();
                   }}
                   className="border border-white/60 bg-white/10 px-2 py-0.5 hover:bg-white/20"
                 >
-                  {thread.viewerState.isFavorited ? "Unfavorite" : "Favorite"}
+                  {thread.topic.isFavorited ? "Unfavorite" : "Favorite"}
                 </button>
               </div>
             )}
@@ -125,6 +140,11 @@ export default function ForumTopicPage() {
           {statusMsg && (
             <div className="mb-3 border border-[#065f46] bg-[#ecfdf5] p-2 text-[#065f46]">
               {statusMsg}
+            </div>
+          )}
+          {actionError && (
+            <div className="mb-3 border border-[#b91c1c] bg-[#fef2f2] p-2 text-[#991b1b]">
+              {actionError}
             </div>
           )}
 

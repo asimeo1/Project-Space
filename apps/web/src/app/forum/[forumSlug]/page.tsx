@@ -29,8 +29,8 @@ export default function ForumBoardPage() {
         setForum(res.forum);
         setGroupName(res.group?.name ?? "");
         setTopics(res.topics);
-        setCanCreateTopic(res.canCreateTopic);
-        setIsSubscribed(res.isSubscribed);
+        setCanCreateTopic(Boolean(res.forum.canCreateTopic));
+        setIsSubscribed(Boolean(res.forum.isSubscribed));
         setTotalPages(res.pagination.totalPages);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forum"))

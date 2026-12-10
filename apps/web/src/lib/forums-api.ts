@@ -5,13 +5,13 @@ async function apiFetch<T>(
   options?: {
     method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     csrfToken?: string;
-    body?: string;
+    body?: unknown;
   },
 ): Promise<T> {
   const res = await publicApiRequest<T>(path, {
     method: options?.method ?? "GET",
     csrfToken: options?.csrfToken,
-    body: options?.body ? JSON.parse(options.body) : undefined,
+    body: options?.body,
   });
   if (!res.ok) {
     throw new Error(res.error?.message ?? `Request failed (${res.status})`);
@@ -20,7 +20,7 @@ async function apiFetch<T>(
 }
 
 export interface ForumEmoticon {
-  id: string;
+  id?: string;
   key: string;
   shortcode: string;
   label: string;
@@ -46,6 +46,8 @@ export interface ForumBoardSummary {
   repliesCount: number;
   lastTopicId: string | null;
   lastActivityAt: string | null;
+  isSubscribed?: boolean;
+  canCreateTopic?: boolean;
 }
 
 export interface ForumIndexGroup {
@@ -77,8 +79,8 @@ export interface ForumTopicSummary {
     id: string;
     username: string;
     displayName: string;
-    avatarUrl: string | null;
-    staffBadge: string | null;
+    avatarUrl?: string | null;
+    staffBadge?: string | null;
   } | null;
 }
 
@@ -86,13 +88,14 @@ export interface ForumAuthorSidebar {
   id: string;
   username: string;
   displayName: string;
-  avatarUrl: string | null;
-  staffBadge: string | null;
+  avatarUrl?: string | null;
+  avatarMediaId?: string | null;
+  staffBadge?: string | null;
   joinedAt: string;
   forumPostCount: number;
   signatureHtml: string | null;
-  progression: null;
-  proSupporter: null;
+  progression?: null;
+  proSupporter?: null;
 }
 
 export interface ForumReplyItem {
@@ -107,8 +110,8 @@ export interface ForumReplyItem {
   editCount: number;
   editedAt: string | null;
   createdAt: string;
-  canEdit: boolean;
-  canDelete: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 export interface ForumPollData {
@@ -144,6 +147,7 @@ export interface ForumThreadResponse {
     status: string;
     isPinned: boolean;
     isAnnouncement: boolean;
+    isGlobalAnnouncement?: boolean;
     isLocked: boolean;
     hasPoll: boolean;
     sanitizedHtml: string;
@@ -154,34 +158,44 @@ export interface ForumThreadResponse {
     editCount: number;
     editedAt: string | null;
     createdAt: string;
+    isSubscribed: boolean;
+    isFavorited: boolean;
+    canReply: boolean;
     canEdit: boolean;
     canDelete: boolean;
     author: ForumAuthorSidebar | null;
   };
   poll: ForumPollData | null;
   replies: ForumReplyItem[];
+  firstUnreadReplyId?: string | null;
   pagination: {
     page: number;
     limit: number;
-    totalReplies: number;
+    total: number;
     totalPages: number;
-  };
-  viewerState: {
-    isSubscribed: boolean;
-    isFavorited: boolean;
-    hideSignatures: boolean;
   };
 }
 
 export interface ForumSignatureData {
+  userId?: string;
+  sanitizedHtml: string;
+  plainText?: string;
+  status: string;
+  publishedRevisionNumber?: number;
+  latestRevisionNumber?: number;
+  updatedAt?: string;
+}
+
+export interface ForumSignatureRevisionData {
   id: string;
-  bodyFormat: string;
+  revisionNumber: number;
+  contentFormat: "rich_text" | "bbcode";
   rawSource: string;
   sanitizedHtml: string;
-  status: string;
-  isEnabled: boolean;
+  plainText: string;
   charCount: number;
   lineCount: number;
+  status: string;
 }
 
 export interface ForumDraftItem {
@@ -195,61 +209,67 @@ export interface ForumDraftItem {
   updatedAt: string;
 }
 
-export const forumsApi = {
-  getIndex: () => apiFetch<{ groups: ForumIndexGroup[] }>("/v1/forums"),
+export interface ForumSearchReplyHit {
+  id: string;
+  topicId: string;
+  topicTitle: string;
+  forumSlug: string;
+  replyNumber: number;
+  excerpt: string;
+  authorUsername: string;
+  createdAt: string;
+}
 
-  getEmoticons: () => apiFetch<{ emoticons: ForumEmoticon[] }>("/v1/forums/emoticons"),
+export const forumsApi = {
+  getIndex: () =>
+    apiFetch<{
+      groups: ForumIndexGroup[];
+      statistics?: {
+        totalBoards: number;
+        totalTopics: number;
+        totalReplies: number;
+        activeTopicsLast24h: number;
+      };
+    }>("/forums"),
+
+  getEmoticons: () => apiFetch<{ emoticons: ForumEmoticon[] }>("/forums/emoticons"),
 
   getRecent: (page = 1) =>
-    apiFetch<{ topics: ForumTopicSummary[]; pagination: { page: number; totalPages: number } }>(
-      `/v1/forums/recent?page=${page}`,
+    apiFetch<{ topics: ForumTopicSummary[]; pagination: { page: number; limit: number } }>(
+      `/forums/recent?page=${page}`,
     ),
 
   getUnanswered: (page = 1) =>
-    apiFetch<{ topics: ForumTopicSummary[]; pagination: { page: number; totalPages: number } }>(
-      `/v1/forums/unanswered?page=${page}`,
+    apiFetch<{ topics: ForumTopicSummary[]; pagination: { page: number; limit: number } }>(
+      `/forums/unanswered?page=${page}`,
     ),
 
   search: (params: { q: string; forumSlug?: string; author?: string; page?: number }) => {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);
     if (params.forumSlug) qs.set("forumSlug", params.forumSlug);
-    if (params.author) qs.set("author", params.author);
+    if (params.author) qs.set("authorUsername", params.author);
     if (params.page) qs.set("page", String(params.page));
     return apiFetch<{
-      results: Array<{
-        resultType: "topic" | "reply";
-        topicId: string;
-        replyId: string | null;
-        replyNumber: number | null;
-        forumSlug: string;
-        forumName: string;
-        title: string;
-        excerpt: string;
-        authorUsername: string;
-        createdAt: string;
-      }>;
-      pagination: { page: number; totalPages: number };
-    }>(`/v1/forums/search?${qs.toString()}`);
+      topics: ForumTopicSummary[];
+      replies: ForumSearchReplyHit[];
+      pagination: { page: number; limit: number };
+    }>(`/forums/search?${qs.toString()}`);
   },
 
   getBoard: (slug: string, page = 1, sort = "latest_activity") =>
     apiFetch<{
       group: { id: string; groupKey: string; name: string } | null;
-      forum: ForumBoardSummary;
-      canCreateTopic: boolean;
-      isSubscribed: boolean;
+      forum: ForumBoardSummary & { isSubscribed: boolean; canCreateTopic: boolean };
       topics: ForumTopicSummary[];
-      pagination: { page: number; totalPages: number; totalTopics: number };
-    }>(
-      `/v1/forums/boards/${encodeURIComponent(slug)}?page=${page}&sort=${encodeURIComponent(sort)}`,
-    ),
+      pagination: { page: number; limit: number; total: number; totalPages: number };
+    }>(`/forums/boards/${encodeURIComponent(slug)}?page=${page}&sort=${encodeURIComponent(sort)}`),
 
   getTopic: (topicId: string, page = 1, jump?: "latest" | "unread") => {
     const qs = new URLSearchParams({ page: String(page) });
     if (jump) qs.set("jump", jump);
     return apiFetch<ForumThreadResponse>(
-      `/v1/forums/topics/${encodeURIComponent(topicId)}?${qs.toString()}`,
+      `/forums/topics/${encodeURIComponent(topicId)}?${qs.toString()}`,
     );
   },
 
@@ -266,10 +286,14 @@ export const forumsApi = {
       plainText: string;
       warnings: string[];
       unsupportedTags: string[];
-    }>("/v1/forums/preview", {
+    }>("/forums/preview", {
       method: "POST",
       csrfToken,
-      body: JSON.stringify(body),
+      body: {
+        format: body.contentFormat,
+        rawSource: body.rawSource,
+        mode: body.mode,
+      },
     }),
 
   createTopic: (
@@ -283,11 +307,11 @@ export const forumsApi = {
     },
   ) =>
     apiFetch<{ topicId: string; status: string }>(
-      `/v1/forums/boards/${encodeURIComponent(forumSlug)}/topics`,
+      `/forums/boards/${encodeURIComponent(forumSlug)}/topics`,
       {
         method: "POST",
         csrfToken,
-        body: JSON.stringify(body),
+        body,
       },
     ),
 
@@ -297,71 +321,83 @@ export const forumsApi = {
     body: {
       contentFormat: "rich_text" | "bbcode";
       rawSource: string;
-      quotes?: Array<{ sourceType: "topic" | "reply"; sourceId: string; quoteIndex: number }>;
+      quotes?: Array<{
+        sourceType: "topic" | "reply";
+        sourceId: string;
+        excerptText: string;
+        quoteDepth?: number;
+      }>;
     },
   ) =>
     apiFetch<{ replyId: string; replyNumber: number; status: string }>(
-      `/v1/forums/topics/${encodeURIComponent(topicId)}/replies`,
+      `/forums/topics/${encodeURIComponent(topicId)}/replies`,
       {
         method: "POST",
         csrfToken,
-        body: JSON.stringify(body),
+        body,
       },
     ),
 
   deleteReply: (csrfToken: string, replyId: string) =>
-    apiFetch<{ ok: boolean }>(`/v1/forums/replies/${encodeURIComponent(replyId)}`, {
+    apiFetch<{ ok: boolean }>(`/forums/replies/${encodeURIComponent(replyId)}`, {
       method: "DELETE",
       csrfToken,
     }),
 
   votePoll: (csrfToken: string, topicId: string, optionIds: string[]) =>
-    apiFetch<{ ok: boolean; totalVotes: number }>(
-      `/v1/forums/topics/${encodeURIComponent(topicId)}/poll/vote`,
+    apiFetch<{ ok: boolean; totalVotes?: number }>(
+      `/forums/topics/${encodeURIComponent(topicId)}/poll/vote`,
       {
         method: "POST",
         csrfToken,
-        body: JSON.stringify({ optionIds }),
+        body: { optionIds },
       },
     ),
 
   toggleTopicSubscription: (csrfToken: string, topicId: string, subscribe: boolean) =>
-    apiFetch<{ ok: boolean }>(`/v1/forums/topics/${encodeURIComponent(topicId)}/subscribe`, {
+    apiFetch<{ ok: boolean }>(`/forums/topics/${encodeURIComponent(topicId)}/subscribe`, {
       method: subscribe ? "POST" : "DELETE",
       csrfToken,
-      body: subscribe ? JSON.stringify({ notifyMode: "instant" }) : undefined,
+      body: subscribe ? { notifyMode: "instant" } : undefined,
     }),
 
   toggleTopicFavorite: (csrfToken: string, topicId: string, favorite: boolean) =>
-    apiFetch<{ ok: boolean }>(`/v1/forums/topics/${encodeURIComponent(topicId)}/favorite`, {
+    apiFetch<{ ok: boolean }>(`/forums/topics/${encodeURIComponent(topicId)}/favorite`, {
       method: favorite ? "POST" : "DELETE",
       csrfToken,
     }),
 
   toggleBoardSubscription: (csrfToken: string, slug: string, subscribe: boolean) =>
-    apiFetch<{ ok: boolean }>(`/v1/forums/boards/${encodeURIComponent(slug)}/subscribe`, {
+    apiFetch<{ ok: boolean }>(`/forums/boards/${encodeURIComponent(slug)}/subscribe`, {
       method: subscribe ? "POST" : "DELETE",
       csrfToken,
-      body: subscribe ? JSON.stringify({ notifyMode: "instant" }) : undefined,
+      body: subscribe ? { notifyMode: "instant" } : undefined,
     }),
 
   getMySignature: () =>
-    apiFetch<{ signature: ForumSignatureData | null }>("/v1/forums/me/signature"),
+    apiFetch<{
+      signature: ForumSignatureData | null;
+      latestRevision: ForumSignatureRevisionData | null;
+    }>("/forums/me/signature"),
 
   saveMySignature: (
     csrfToken: string,
-    body: { contentFormat: "rich_text" | "bbcode"; rawSource: string; isEnabled: boolean },
+    body: { contentFormat: "rich_text" | "bbcode"; rawSource: string },
   ) =>
-    apiFetch<{ signatureId: string; status: string }>("/v1/forums/me/signature", {
+    apiFetch<{ status: string; revisionNumber?: number }>("/forums/me/signature", {
       method: "PUT",
       csrfToken,
-      body: JSON.stringify(body),
+      body,
     }),
 
-  getMyTopics: (tab: "topics" | "replies" | "subscribed" | "favorites" = "topics") =>
-    apiFetch<{ topics: ForumTopicSummary[] }>(`/v1/forums/me/topics?tab=${tab}`),
+  getMyTopics: (tab: "topics" | "replies" | "subscribed" | "favorites" = "topics") => {
+    const apiTab = tab === "topics" ? "created" : tab === "replies" ? "participated" : tab;
+    return apiFetch<{ topics: ForumTopicSummary[] }>(
+      `/forums/me/activity?tab=${encodeURIComponent(apiTab)}`,
+    );
+  },
 
-  getDrafts: () => apiFetch<{ drafts: ForumDraftItem[] }>("/v1/forums/drafts"),
+  getDrafts: () => apiFetch<{ drafts: ForumDraftItem[] }>("/forums/drafts"),
 
   saveDraft: (
     csrfToken: string,
@@ -374,10 +410,10 @@ export const forumsApi = {
       rawSource: string;
     },
   ) =>
-    apiFetch<{ draft: ForumDraftItem }>("/v1/forums/drafts", {
+    apiFetch<{ draft: ForumDraftItem }>("/forums/drafts", {
       method: "POST",
       csrfToken,
-      body: JSON.stringify(body),
+      body,
     }),
 
   reportContent: (
@@ -389,23 +425,17 @@ export const forumsApi = {
       details?: string;
     },
   ) =>
-    apiFetch<{ ok: boolean; reportId: string }>("/v1/forums/reports", {
+    apiFetch<{ ok: boolean; reportId: string }>("/forums/reports", {
       method: "POST",
       csrfToken,
-      body: JSON.stringify(body),
+      body,
     }),
 
   // Admin 14-view endpoints
-  adminOverview: () => apiFetch<{ overview: Record<string, number> }>("/v1/admin/forums/overview"),
+  adminOverview: () => apiFetch<{ overview: Record<string, number> }>("/admin/forums/overview"),
   adminBoards: () =>
-    apiFetch<{ groups: ForumIndexGroup[]; forums: ForumBoardSummary[] }>("/v1/admin/forums/boards"),
-  adminQueue: () =>
-    apiFetch<{
-      topics: Array<{ id: string; title: string; status: string; createdAt: string }>;
-      replies: Array<{ id: string; topicId: string; status: string; createdAt: string }>;
-      signatures: Array<{ id: string; userId: string; status: string; updatedAt: string }>;
-    }>("/v1/admin/forums/queue"),
-  adminTopics: () =>
+    apiFetch<{ groups: ForumIndexGroup[]; forums: ForumBoardSummary[] }>("/admin/forums/boards"),
+  adminTopics: (filter = "all") =>
     apiFetch<{
       topics: Array<{
         id: string;
@@ -416,20 +446,62 @@ export const forumsApi = {
         repliesCount: number;
         createdAt: string;
       }>;
-    }>("/v1/admin/forums/topics"),
+    }>(`/admin/forums/topics?filter=${encodeURIComponent(filter)}`),
+  adminReplies: (filter = "all") =>
+    apiFetch<{
+      replies: Array<{
+        id: string;
+        topicId: string;
+        status: string;
+        replyNumber: number;
+        createdAt: string;
+      }>;
+    }>(`/admin/forums/replies?filter=${encodeURIComponent(filter)}`),
   adminTopicAction: (
     csrfToken: string,
     topicId: string,
     body: { action: string; reason: string; targetForumId?: string },
   ) =>
-    apiFetch<{ ok: boolean }>(`/v1/admin/forums/topics/${encodeURIComponent(topicId)}/action`, {
+    apiFetch<{ ok: boolean }>(`/admin/forums/topics/${encodeURIComponent(topicId)}/action`, {
       method: "POST",
       csrfToken,
-      body: JSON.stringify(body),
+      body,
     }),
+  adminReports: () =>
+    apiFetch<{
+      reports: Array<{
+        id: string;
+        targetResourceType: string;
+        targetResourceId: string;
+        reasonCategory: string;
+        status: string;
+        createdAt: string;
+      }>;
+    }>("/admin/forums/reports"),
+  adminSignatures: () =>
+    apiFetch<{
+      signatures: Array<{
+        userId: string;
+        username?: string;
+        status: string;
+        plainText: string;
+        updatedAt: string;
+      }>;
+    }>("/admin/forums/signatures"),
+  adminAnalytics: () =>
+    apiFetch<{
+      topBoards: Array<{
+        id: string;
+        slug: string;
+        name: string;
+        topicsCount: number;
+        repliesCount: number;
+      }>;
+      unansweredTopicsCount: number;
+    }>("/admin/forums/analytics"),
   adminAuditLog: () =>
     apiFetch<{
-      actions: Array<{
+      logs: Array<{
         id: string;
         actionType: string;
         targetType: string;
@@ -437,6 +509,6 @@ export const forumsApi = {
         reason: string;
         createdAt: string;
       }>;
-    }>("/v1/admin/forums/audit"),
-  adminEmoticons: () => apiFetch<{ emoticons: ForumEmoticon[] }>("/v1/admin/forums/emoticons"),
+    }>("/admin/forums/logs"),
+  adminEmoticons: () => apiFetch<{ emoticons: ForumEmoticon[] }>("/forums/emoticons"),
 };

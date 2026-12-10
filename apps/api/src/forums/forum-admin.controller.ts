@@ -31,7 +31,7 @@ function toActor(req: AuthRequest): ForumAdminActor {
     sessionId: s.sessionId,
     privilegeTier: s.sessionPrivilegeTier,
     mfaVerifiedAt: s.mfaVerifiedAt,
-    lastReauthAt: null,
+    lastStepUpAt: s.lastStepUpAt,
     requestId: req.requestId ?? "unknown",
   };
 }

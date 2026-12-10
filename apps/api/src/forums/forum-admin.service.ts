@@ -29,7 +29,8 @@ export interface ForumAdminActor {
   sessionId: string;
   privilegeTier: string;
   mfaVerifiedAt: Date | null;
-  lastReauthAt: Date | null;
+  lastStepUpAt?: Date | null;
+  lastReauthAt?: Date | null;
   requestId: string;
 }
 import { RemovalPropagationService } from "../social/removal-propagation.service.js";
@@ -57,7 +58,7 @@ export class ForumAdminService {
       sessionPrivilegeTier: actor.privilegeTier,
       privilegeTier: actor.privilegeTier,
       mfaVerifiedAt: actor.mfaVerifiedAt,
-      lastReauthAt: actor.lastReauthAt,
+      lastStepUpAt: actor.lastStepUpAt ?? actor.lastReauthAt ?? null,
     } as unknown as Parameters<RbacService["assertAuthorized"]>[0];
     return this.rbacService.assertAuthorized(
       sessionLike,
@@ -95,7 +96,7 @@ export class ForumAdminService {
         (SELECT count(*)::int FROM "app"."forum_signatures" WHERE "status" = 'pending_moderation') AS pending_signatures,
         (SELECT count(*)::int FROM "app"."forum_topics" WHERE "status" = 'quarantined') AS quarantined_topics,
         (SELECT count(*)::int FROM "app"."forum_topics" WHERE "is_locked" = true AND "status" = 'published') AS locked_topics,
-        (SELECT count(*)::int FROM "app"."moderation_reports" WHERE "target_type" IN ('forum_topic', 'forum_reply', 'forum_signature') AND "status" = 'open') AS open_reports
+        (SELECT count(*)::int FROM "app"."moderation_reports" WHERE "target_resource_type" IN ('forum_topic', 'forum_reply', 'forum_signature') AND "status" IN ('submitted', 'under_review')) AS open_reports
     `);
     const row = ((res as unknown as { rows?: Array<Record<string, number>> }).rows ?? [])[0] ?? {};
     return {

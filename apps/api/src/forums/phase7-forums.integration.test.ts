@@ -412,4 +412,164 @@ describe("Phase 7 Classic Forums API & Admin integration", () => {
     expect(bobDrafts.status).toBe(200);
     expect(bobDrafts.body.drafts).toHaveLength(0);
   });
+
+  it("security regressions: OptionalAuthSessionGuard, admin overview SQL, bidirectional block fail-closed on poll/reactions/subscriptions, nested quote redaction, and concurrent poll vote integrity", async () => {
+    const alice = await registerUser("alice_sec", "alice_sec@example.test");
+    const bob = await registerUser("bob_sec", "bob_sec@example.test");
+    const charlie = await registerUser("charlie_sec", "charlie_sec@example.test");
+    const admin = await registerUser("diana_sec", "diana_sec@example.test");
+    await promoteToSuperAdmin(admin);
+
+    // 1. Admin overview works with live moderation_reports column (`target_resource_type`)
+    const overviewRes = await request(app.getHttpServer())
+      .get("/v1/admin/forums/overview")
+      .set("Cookie", admin.cookie);
+    expect(overviewRes.status).toBe(200);
+    expect(typeof overviewRes.body.overview.openReports).toBe("number");
+
+    // 2. OptionalAuthSessionGuard populates authenticated viewer state on public GET routes
+    const anonBoard = await request(app.getHttpServer()).get(
+      "/v1/forums/boards/general-discussion",
+    );
+    expect(anonBoard.status).toBe(200);
+    expect(anonBoard.body.forum.canCreateTopic).toBe(false);
+
+    const authBoard = await request(app.getHttpServer())
+      .get("/v1/forums/boards/general-discussion")
+      .set("Cookie", alice.cookie);
+    expect(authBoard.status).toBe(200);
+    expect(authBoard.body.forum.canCreateTopic).toBe(true);
+
+    // 3. Create topic with single-choice poll
+    const createRes = await request(app.getHttpServer())
+      .post("/v1/forums/boards/general-discussion/topics")
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("x-csrf-token", alice.csrf)
+      .send({
+        title: "Security Poll and Nested Quote Thread",
+        contentFormat: "bbcode",
+        rawSource: "Testing poll concurrency, blocks, and nested quotes.",
+        poll: {
+          question: "Pick one option?",
+          options: ["Alpha", "Beta"],
+          allowMultiple: false,
+        },
+      });
+    expect(createRes.status).toBe(201);
+    const topicId = createRes.body.topicId as string;
+
+    const threadRes = await request(app.getHttpServer())
+      .get(`/v1/forums/topics/${topicId}`)
+      .set("Cookie", charlie.cookie);
+    expect(threadRes.status).toBe(200);
+    const [optA, optB] = threadRes.body.poll.options as Array<{ id: string }>;
+
+    // 4. Concurrent single-choice poll vote attempt by Charlie -> strictly 1 succeeds, 1 returns 409
+    const [vote1, vote2] = await Promise.all([
+      request(app.getHttpServer())
+        .post(`/v1/forums/topics/${topicId}/poll/vote`)
+        .set("Origin", ORIGIN)
+        .set("Cookie", charlie.cookie)
+        .set("x-csrf-token", charlie.csrf)
+        .send({ optionIds: [optA!.id] }),
+      request(app.getHttpServer())
+        .post(`/v1/forums/topics/${topicId}/poll/vote`)
+        .set("Origin", ORIGIN)
+        .set("Cookie", charlie.cookie)
+        .set("x-csrf-token", charlie.csrf)
+        .send({ optionIds: [optB!.id] }),
+    ]);
+    const voteStatuses = [vote1.status, vote2.status].sort();
+    expect(voteStatuses).toEqual([200, 409]);
+
+    const afterVotes = await request(app.getHttpServer())
+      .get(`/v1/forums/topics/${topicId}`)
+      .set("Cookie", charlie.cookie);
+    expect(afterVotes.body.poll.totalVotes).toBe(1);
+
+    // 5. Bidirectional block: Alice blocks Bob -> Bob gets 404 on poll vote, reaction, subscribe, favorite
+    await adminDb.pool.query(
+      `INSERT INTO "app"."user_blocks" ("blocker_user_id", "blocked_user_id") VALUES ($1::uuid, $2::uuid)`,
+      [alice.id, bob.id],
+    );
+
+    const blockedVote = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/poll/vote`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", bob.cookie)
+      .set("x-csrf-token", bob.csrf)
+      .send({ optionIds: [optA!.id] });
+    expect(blockedVote.status).toBe(404);
+
+    const blockedReact = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/reactions`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", bob.cookie)
+      .set("x-csrf-token", bob.csrf)
+      .send({ reactionType: "like" });
+    expect(blockedReact.status).toBe(404);
+
+    const blockedSub = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/subscribe`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", bob.cookie)
+      .set("x-csrf-token", bob.csrf);
+    expect(blockedSub.status).toBe(404);
+
+    const blockedFav = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/favorite`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", bob.cookie)
+      .set("x-csrf-token", bob.csrf);
+    expect(blockedFav.status).toBe(404);
+
+    // 6. Nested quote redaction: Charlie posts reply, Alice quotes Charlie with a nested quote inside -> Charlie deletes -> zero leakage!
+    const charlieReply = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/replies`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", charlie.cookie)
+      .set("x-csrf-token", charlie.csrf)
+      .send({ contentFormat: "bbcode", rawSource: "SENSITIVE_CHARLIE_TEXT" });
+    expect(charlieReply.status).toBe(201);
+    const charlieReplyId = charlieReply.body.replyId as string;
+
+    const nestedQuoteReply = await request(app.getHttpServer())
+      .post(`/v1/forums/topics/${topicId}/replies`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", alice.cookie)
+      .set("x-csrf-token", alice.csrf)
+      .send({
+        contentFormat: "bbcode",
+        rawSource: `[quote="charlie_sec" reply="${charlieReplyId}"][quote="inner_user"]INNER_SECRET[/quote]TRAILING_OUTER_SECRET[/quote]\nClean commentary`,
+        quotes: [
+          {
+            sourceType: "reply",
+            sourceId: charlieReplyId,
+            excerptText: "INNER_SECRET TRAILING_OUTER_SECRET",
+            quoteDepth: 1,
+          },
+        ],
+      });
+    expect(nestedQuoteReply.status).toBe(201);
+    const nestedQuoteId = nestedQuoteReply.body.replyId as string;
+
+    const delCharlie = await request(app.getHttpServer())
+      .delete(`/v1/forums/replies/${charlieReplyId}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", charlie.cookie)
+      .set("x-csrf-token", charlie.csrf);
+    expect(delCharlie.status).toBe(200);
+
+    const threadAfterNestedDel = await request(app.getHttpServer())
+      .get(`/v1/forums/topics/${topicId}`)
+      .set("Cookie", alice.cookie);
+    const nestedRow = threadAfterNestedDel.body.replies.find(
+      (r: { id: string }) => r.id === nestedQuoteId,
+    );
+    expect(nestedRow.sanitizedHtml).toContain("Quoted content is no longer available");
+    expect(nestedRow.sanitizedHtml).not.toContain("INNER_SECRET");
+    expect(nestedRow.sanitizedHtml).not.toContain("TRAILING_OUTER_SECRET");
+    expect(nestedRow.sanitizedHtml).toContain("Clean commentary");
+  });
 });

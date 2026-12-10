@@ -87,6 +87,10 @@ export function ForumComposer({
         rawSource,
         poll,
       });
+      if (mode === "reply") {
+        setRawSource("");
+        setPreviewHtml(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
     } finally {
@@ -201,7 +205,7 @@ export function ForumComposer({
           <div className="flex flex-wrap gap-1.5">
             {emoticons.map((em) => (
               <button
-                key={em.id}
+                key={em.key}
                 type="button"
                 title={`${em.label} (${em.shortcode})`}
                 onClick={() => setRawSource((prev) => `${prev} ${em.shortcode} `)}
