@@ -18,6 +18,7 @@ import {
   posts,
 } from "@retro-social/db";
 import { and, eq, sql } from "@retro-social/db/client";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import {
   assessBlogQuality,
   DEFAULT_BLOG_QUALITY_CONFIG,
@@ -355,6 +356,17 @@ export async function applyPhase6SocialModerationOutcomeInTx(
       const authorIsAdult = await isAuthorAdultVerifiedInTx(tx, postRev.author_user_id);
       const isPublicEligible = postRev.visibility === "public" && authorIsAdult;
       await syncHashtagsInTx(tx, "post", post.id, tags, params.now, isPublicEligible);
+      if (!isEdit) {
+        await enqueueProgressionEventSafe(tx, {
+          userId: postRev.author_user_id,
+          eventType: "post_published",
+          sourceEntityType: "post",
+          sourceEntityId: post.id,
+          idempotencyKey: `post_published:${post.id}`,
+          metadata: { charLength: postRev.body_text.length },
+          occurredAt: params.now,
+        });
+      }
       return {
         handled: true,
         entityType: "post",
@@ -513,6 +525,15 @@ export async function applyPhase6SocialModerationOutcomeInTx(
           .where(eq(contentComments.id, comment.id));
 
         if (!wasPublished) {
+          await enqueueProgressionEventSafe(tx, {
+            userId: comment.author_user_id,
+            eventType: "comment_created",
+            sourceEntityType: "comment",
+            sourceEntityId: comment.id,
+            idempotencyKey: `comment_created:${comment.id}`,
+            metadata: { charLength: cRev.body_text.length, targetType: comment.target_type },
+            occurredAt: params.now,
+          });
           if (comment.parent_comment_id) {
             await tx.execute(sql`
               UPDATE app.content_comments
@@ -964,6 +985,18 @@ export async function applyPhase6SocialModerationOutcomeInTx(
           }
         }
 
+        if (nextBlogStatus === "published") {
+          await enqueueProgressionEventSafe(tx, {
+            userId: blog.author_user_id,
+            eventType: "blog_published",
+            sourceEntityType: "blog_entry",
+            sourceEntityId: blog.id,
+            idempotencyKey: `blog_published:${blog.id}`,
+            metadata: { charLength: String(bRev.plain_text ?? "").length },
+            occurredAt: params.now,
+          });
+        }
+
         return {
           handled: true,
           entityType: "blog_entry",
@@ -1161,6 +1194,17 @@ export async function applyPhase6SocialModerationOutcomeInTx(
             createdAt: params.now,
           })
           .onConflictDoNothing();
+      }
+      if (Number(bul.published_revision_number) === 0) {
+        await enqueueProgressionEventSafe(tx, {
+          userId: bulRev.author_user_id,
+          eventType: "bulletin_posted",
+          sourceEntityType: "bulletin",
+          sourceEntityId: bul.id,
+          idempotencyKey: `bulletin_posted:${bul.id}`,
+          metadata: { charLength: bulRev.body_text.length },
+          occurredAt: params.now,
+        });
       }
       return {
         handled: true,

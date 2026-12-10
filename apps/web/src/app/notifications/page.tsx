@@ -160,6 +160,7 @@ export default function NotificationsPage() {
                   ["notifyGroupInvites", "Group Chat Invitations"],
                   ["notifyCommunityInvites", "Community Invitations"],
                   ["notifyCommunityAnnouncements", "Community Announcements"],
+                  ["notifyProgression", "Level-ups, rank promotions & achievements"],
                 ] as const
               ).map(([key, label]) => (
                 <label key={key} style={{ display: "flex", gap: "8px" }}>

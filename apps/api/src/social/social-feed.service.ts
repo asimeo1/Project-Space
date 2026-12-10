@@ -23,6 +23,7 @@ import {
 import { and, eq, inArray, sql, withTransaction, type DbHandle } from "@retro-social/db/client";
 import { extractHashtags, normalizeHashtag } from "@retro-social/moderation";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
 import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
@@ -792,7 +793,7 @@ export class SocialFeedService {
       "posts_and_comments",
       now,
     );
-    await this.getPostById(session, postId, now);
+    const postView = await this.getPostById(session, postId, now);
 
     const reactionsCount = await withTransaction(this.dbHandle.db, async (tx) => {
       const [existing] = await tx
@@ -825,6 +826,26 @@ export class SocialFeedService {
           SET reactions_count = reactions_count + 1, updated_at = ${now.toISOString()}::timestamptz
           WHERE id = ${postId}::uuid
         `);
+        await enqueueProgressionEventSafe(tx, {
+          userId: session.userId,
+          actorUserId: session.userId,
+          eventType: "reaction_given",
+          sourceEntityType: "reaction",
+          sourceEntityId: `${postId}:${session.userId}`,
+          idempotencyKey: `reaction_given:post:${postId}:${session.userId}`,
+          occurredAt: now,
+        });
+        if (postView.author.id !== session.userId) {
+          await enqueueProgressionEventSafe(tx, {
+            userId: postView.author.id,
+            actorUserId: session.userId,
+            eventType: "received_reaction",
+            sourceEntityType: "reaction",
+            sourceEntityId: `${postId}:${session.userId}`,
+            idempotencyKey: `received_reaction:post:${postId}:${session.userId}`,
+            occurredAt: now,
+          });
+        }
       }
 
       const [updated] = await tx

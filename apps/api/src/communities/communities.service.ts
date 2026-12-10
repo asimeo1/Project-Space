@@ -44,6 +44,7 @@ import {
   type CommunityThemeConfig,
 } from "@retro-social/moderation";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { MessagingPolicyService } from "../messaging/messaging-policy.service.js";
 import { applyPhase8ModerationOutcomeInTx } from "../messaging/phase8-promotion.js";
@@ -79,6 +80,13 @@ export interface CommunityCreationEligibility {
     minAccountAgeDays: number;
     maxOwnedCommunitiesPerUser: number;
     currentOwnedCount: number;
+    minCreationLevel?: number;
+  };
+  progression?: {
+    currentLevel: number;
+    requiredLevel: number;
+    approvedForProduction: boolean;
+    checks: Array<{ code: string; label: string; passed: boolean; message: string }>;
   };
 }
 
@@ -86,6 +94,48 @@ export interface CommunityCreationEligibility {
  * Canonical Phase 8 Communities (Groups) & Community Discussions Service.
  */
 export class CommunitiesService {
+  private trustEligibilityEvaluator:
+    | ((
+        userId: string,
+        now?: Date,
+      ) => Promise<{
+        eligible: boolean;
+        approvedForProduction: boolean;
+        currentLevel: number;
+        requiredLevel: number;
+        checks: Array<{ code: string; label: string; passed: boolean; message: string }>;
+        reasons: Array<{ code: string; message: string }>;
+        limits?: {
+          minAccountAgeDays: number;
+          maxOwnedCommunitiesPerUser: number;
+          currentOwnedCount: number;
+          minCreationLevel: number;
+        };
+      }>)
+    | null = null;
+
+  private progressionEventHook:
+    | ((evt: {
+        userId: string;
+        actorUserId?: string | null;
+        eventType: string;
+        sourceEntityType: string;
+        sourceEntityId: string;
+        idempotencyKey: string;
+        metadata?: Record<string, unknown>;
+      }) => Promise<void> | void)
+    | null = null;
+
+  setTrustEligibilityEvaluator(
+    fn: NonNullable<CommunitiesService["trustEligibilityEvaluator"]>,
+  ): void {
+    this.trustEligibilityEvaluator = fn;
+  }
+
+  setProgressionEventHook(fn: NonNullable<CommunitiesService["progressionEventHook"]>): void {
+    this.progressionEventHook = fn;
+  }
+
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly config: ServerConfig,
@@ -165,6 +215,27 @@ export class CommunitiesService {
     const currentOwnedCount = ownedRow?.count ?? 0;
 
     if (mode === "phase9_progression_required") {
+      if (this.trustEligibilityEvaluator) {
+        const evalRes = await this.trustEligibilityEvaluator(userId, now);
+        return {
+          eligible: evalRes.eligible,
+          mode,
+          reasons: evalRes.reasons,
+          limits: {
+            minAccountAgeDays: evalRes.limits?.minAccountAgeDays ?? cfg.minAccountAgeDays,
+            maxOwnedCommunitiesPerUser:
+              evalRes.limits?.maxOwnedCommunitiesPerUser ?? cfg.maxOwnedCommunitiesPerUser,
+            currentOwnedCount: evalRes.limits?.currentOwnedCount ?? currentOwnedCount,
+            minCreationLevel: evalRes.requiredLevel,
+          },
+          progression: {
+            currentLevel: evalRes.currentLevel,
+            requiredLevel: evalRes.requiredLevel,
+            approvedForProduction: evalRes.approvedForProduction,
+            checks: evalRes.checks,
+          },
+        };
+      }
       reasons.push({
         code: "PROGRESSION_SERVICE_NOT_YET_LAUNCHED",
         message:
@@ -991,6 +1062,14 @@ export class CommunitiesService {
             updatedAt: now,
           },
         });
+      await enqueueProgressionEventSafe(tx, {
+        userId,
+        eventType: "community_joined",
+        sourceEntityType: "community_member",
+        sourceEntityId: `${communityId}:${userId}`,
+        idempotencyKey: `community_joined:${communityId}:${userId}`,
+        occurredAt: now,
+      });
 
       await tx.execute(sql`
         UPDATE app.communities

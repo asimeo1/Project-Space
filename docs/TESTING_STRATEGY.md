@@ -119,4 +119,13 @@ CI must exist **before** substantial auth implementation completes (milestone 1A
 - Bounded local workstation benchmarks (`scripts/benchmark-phase6-social.mjs` — explicitly local workstation baselines only)
 - Headless Chromium E2E spec (`apps/web/e2e/phase6-social-blogs-bulletins.spec.ts` desktop + `390x844` mobile, zero external requests, Courier New vs Verdana `.admin-shell` isolation)
 
+### Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards verification suite
+
+- Shared deterministic progression math unit tests (`packages/shared/src/progression.test.ts`: level curve, grandfathering, rarity bonuses, `<100` completion-rate suppression, deterministic tie-breakers)
+- Database migration `0020` & least-privilege role enforcement (`packages/db/src/*.integration.test.ts` on PG 16 & PG 17: 21 migrations, 166 `app` tables, 0 `public` tables, append-only `xp_ledger` & `progression_admin_actions`)
+- Progression API integration tests (`apps/api/src/progression/phase9-progression.integration.test.ts`: server-authoritative awards, idempotency, cooldown/daily caps, 48h pending hold release & void, moderation & `<24h` anti-churn reversals, zero-XP private messages/reports, 104 achievements + all 8 `BLOG-ACHIEVEMENTS` + hidden masking + `<100` honest rate + 64×64 PNG streaming + featured ownership/slot cap, host-controlled `/u/[username]` visibility/block checks, live `community.create` gate + non-deletion on level drop, 7 opt-in adult-only leaderboards + live block filtering, Admin RBAC/Step-Up MFA/anti-self-award/`±5000` cap/grandfathering/reconciliation, and `StudioAssetsService` achievement entitlement with fail-closed `pro_supporter`)
+- Worker integration tests (`apps/worker/src/phase9-workers.integration.test.ts`: all 6 workers under `retro_worker_runtime`, permission-denied verification on `message_bodies`/`message_drafts`, shared-IP non-auto-punish)
+- Bounded local workstation benchmarks (`scripts/benchmark-phase9-progression.mjs`)
+- Headless Chromium E2E spec (`apps/web/e2e/phase9-trust-progression.spec.ts`: `/progression`, `/achievements`, `/achievements/[slug]`, `/leaderboards`, host-controlled `/u/[username]`, `/groups/new` checklist, and `/admin/progression` denial for non-staff)
+
 Do not claim tests passed unless executed.

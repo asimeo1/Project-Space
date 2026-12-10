@@ -20,6 +20,7 @@ import {
   type DbHandle,
 } from "@retro-social/db/client";
 import { AuthApiError } from "../auth/auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
 import { canonicalPair, ProfileVisibilityPolicyService } from "./profile-visibility.service.js";
@@ -522,6 +523,27 @@ export class SocialGraphService {
         .insert(friendships)
         .values({ userLowId: low, userHighId: high, createdAt: now })
         .onConflictDoNothing();
+
+      await Promise.all([
+        enqueueProgressionEventSafe(tx, {
+          userId: low,
+          actorUserId: high,
+          eventType: "friendship_accepted",
+          sourceEntityType: "friendship",
+          sourceEntityId: `${low}:${high}`,
+          idempotencyKey: `friendship:${low}:${high}`,
+          occurredAt: now,
+        }),
+        enqueueProgressionEventSafe(tx, {
+          userId: high,
+          actorUserId: low,
+          eventType: "friendship_accepted",
+          sourceEntityType: "friendship",
+          sourceEntityId: `${low}:${high}`,
+          idempotencyKey: `friendship:${high}:${low}`,
+          occurredAt: now,
+        }),
+      ]);
 
       return { requestId: req.id, status: "accepted" as const };
     });

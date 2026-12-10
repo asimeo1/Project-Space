@@ -944,6 +944,7 @@ export class BulletinsNotificationsService {
       notifyInstantMessages: prefs?.inAppInstantMessages ?? true,
       notifyGroupChats: prefs?.inAppGroupChats ?? true,
       notifyCommunities: prefs?.inAppCommunities ?? true,
+      notifyProgression: prefs?.inAppProgression ?? true,
       emailPrivateMail: prefs?.emailPrivateMail ?? false,
       emailCommunities: prefs?.emailCommunities ?? false,
     };
@@ -962,6 +963,7 @@ export class BulletinsNotificationsService {
       notifyInstantMessages: boolean;
       notifyGroupChats: boolean;
       notifyCommunities: boolean;
+      notifyProgression: boolean;
       emailPrivateMail: boolean;
       emailCommunities: boolean;
     }>,
@@ -979,6 +981,7 @@ export class BulletinsNotificationsService {
       notifyInstantMessages: input.notifyInstantMessages ?? current.notifyInstantMessages,
       notifyGroupChats: input.notifyGroupChats ?? current.notifyGroupChats,
       notifyCommunities: input.notifyCommunities ?? current.notifyCommunities,
+      notifyProgression: input.notifyProgression ?? current.notifyProgression,
       emailPrivateMail: input.emailPrivateMail ?? current.emailPrivateMail,
       emailCommunities: input.emailCommunities ?? current.emailCommunities,
     };
@@ -996,6 +999,7 @@ export class BulletinsNotificationsService {
         inAppInstantMessages: next.notifyInstantMessages,
         inAppGroupChats: next.notifyGroupChats,
         inAppCommunities: next.notifyCommunities,
+        inAppProgression: next.notifyProgression,
         emailPrivateMail: next.emailPrivateMail,
         emailCommunities: next.emailCommunities,
         updatedAt: now,
@@ -1012,6 +1016,7 @@ export class BulletinsNotificationsService {
           inAppInstantMessages: next.notifyInstantMessages,
           inAppGroupChats: next.notifyGroupChats,
           inAppCommunities: next.notifyCommunities,
+          inAppProgression: next.notifyProgression,
           emailPrivateMail: next.emailPrivateMail,
           emailCommunities: next.emailCommunities,
           updatedAt: now,

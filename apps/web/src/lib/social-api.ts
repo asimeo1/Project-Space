@@ -201,6 +201,7 @@ export interface NotificationPrefsDto {
   notifyGroupInvites?: boolean;
   notifyCommunityInvites?: boolean;
   notifyCommunityAnnouncements?: boolean;
+  notifyProgression?: boolean;
 }
 
 export interface BlogPreferencesDto {

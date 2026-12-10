@@ -259,6 +259,10 @@ export const communityConfig = appSchema.table("community_config", {
   version: integer("version").notNull().unique(),
   isActive: boolean("is_active").notNull().default(false),
   eligibilityMode: text("eligibility_mode").notNull().default("phase9_progression_required"),
+  minCreationLevel: integer("min_creation_level").notNull().default(5),
+  progressionApprovedForProduction: boolean("progression_approved_for_production")
+    .notNull()
+    .default(false),
   minAccountAgeDays: integer("min_account_age_days").notNull().default(7),
   maxOwnedCommunitiesPerUser: integer("max_owned_communities_per_user").notNull().default(3),
   maxCommunityInvitesPerDay: integer("max_community_invites_per_day").notNull().default(20),

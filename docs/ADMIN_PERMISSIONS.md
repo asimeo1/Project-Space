@@ -139,6 +139,17 @@ Pro Supporter is an **entitlement**, not a staff role.
   - `communities.categories.manage` — create, edit, or toggle official community categories
   - `communities.config.manage` — publish versioned `app.community_config` creation eligibility & limit policies (Step-Up MFA)
 
+### Phase 9 Progression & Trust Permissions (`/admin/progression`, 16 views)
+- `progression.overview.read` — inspect live progression dashboard metrics, rules, curves, ranks, unlocks, and artwork catalogue
+- `progression.ledger.read` — inspect user progression lookup, XP ledger history, pending 48h holds, and reconciliation status
+- `progression.config.manage` — publish versioned XP rule sets, non-regressive level curves, rank metadata, feature unlock rules, and trigger reconciliation (Step-Up MFA)
+- `progression.achievements.manage` — activate, disable, retire, or tune achievement catalogue entries (Step-Up MFA)
+- `progression.achievements.grant` — grant or revoke individual user achievements with mandatory reason & anti-self-grant enforcement (Step-Up MFA)
+- `progression.leaderboards.manage` — refresh snapshots or exclude users from public leaderboards (Step-Up MFA)
+- `progression.fraud.review` — review and resolve progression anti-farming signals (shared IP is review-only, never auto-punished; Step-Up MFA for XP invalidation/freeze)
+- `progression.adjustments.create` — create bounded `[-5000, +5000]` XP manual ledger adjustments with mandatory reason & anti-self-award enforcement (Step-Up MFA)
+- `progression.audit.read` — inspect immutable `app.progression_admin_actions` audit log
+
 Solo-owner mode: dual approval skipped with audit note `sole_owner_auto_approve`.
 
 ## Emergency administrator recovery

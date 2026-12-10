@@ -10,11 +10,13 @@ import {
   type CommunityCategoryItem,
   type CommunityEligibilityResponse,
 } from "@/lib/phase8-api";
+import { fetchMyProgression, type FeatureEligibilityView } from "@/lib/phase9-api";
 
 export default function CreateCommunityPage() {
   const router = useRouter();
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [eligibility, setEligibility] = useState<CommunityEligibilityResponse | null>(null);
+  const [progressionRule, setProgressionRule] = useState<FeatureEligibilityView | null>(null);
   const [categories, setCategories] = useState<CommunityCategoryItem[]>([]);
 
   const [name, setName] = useState("");
@@ -42,9 +44,14 @@ export default function CreateCommunityPage() {
           void Promise.all([
             phase8Api.getCommunityCreationEligibility(),
             phase8Api.listCommunityCategories(),
-          ]).then(([eligRes, catRes]) => {
+            fetchMyProgression(),
+          ]).then(([eligRes, catRes, progRes]) => {
             if (eligRes.ok) setEligibility(eligRes.data);
             if (catRes.ok) setCategories(catRes.data.items);
+            if (progRes.ok) {
+              const rule = progRes.data.eligibility.find((r) => r.unlockKey === "community.create");
+              if (rule) setProgressionRule(rule);
+            }
           });
         }
       }
@@ -123,6 +130,33 @@ export default function CreateCommunityPage() {
                         <li key={r}>{r}</li>
                       ))}
                     </ul>
+                  )}
+                  {progressionRule && (
+                    <div
+                      data-testid="community-progression-checklist"
+                      style={{
+                        marginTop: "8px",
+                        paddingTop: "8px",
+                        borderTop: "1px solid #c5b89a",
+                        fontSize: "11.5px",
+                      }}
+                    >
+                      <strong>
+                        Trust &amp; Progression Checklist (Level {progressionRule.currentLevel} /{" "}
+                        {progressionRule.requiredLevel} required):
+                      </strong>
+                      <ul style={{ margin: "4px 0 0", paddingLeft: "18px" }}>
+                        {progressionRule.checks.map((chk) => (
+                          <li key={chk.code}>
+                            <strong>{chk.passed ? "[PASS]" : "[NEEDED]"}</strong> {chk.label}:{" "}
+                            {chk.message}
+                          </li>
+                        ))}
+                      </ul>
+                      <div style={{ marginTop: "6px" }}>
+                        <Link href="/progression">View full progression dashboard &raquo;</Link>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}

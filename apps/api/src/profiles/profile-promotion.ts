@@ -9,6 +9,7 @@ import { eq, sql } from "@retro-social/db/client";
 import type { ModerationLifecycleState } from "@retro-social/moderation";
 import type { ValidatedProfileSnapshot } from "./profile-validation.js";
 import { isProfileCompleteForShowcase } from "./profile-validation.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 
 // Drizzle transaction handle compatible with `withTransaction` callback parameter
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -172,6 +173,16 @@ export async function applyProfileModerationOutcomeInTx(
         `);
 
         revisionPromoted = true;
+        if (completed) {
+          await enqueueProgressionEventSafe(tx, {
+            userId: rev.user_id,
+            eventType: "profile_completed",
+            sourceEntityType: "profile",
+            sourceEntityId: rev.user_id,
+            idempotencyKey: `profile_completed:${rev.user_id}`,
+            occurredAt: params.now,
+          });
+        }
       }
     } else if (
       params.targetState === "rejected" ||

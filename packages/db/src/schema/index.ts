@@ -23,3 +23,4 @@ export * from "./bulletins-notifications.js";
 export * from "./forums.js";
 export * from "./communities.js";
 export * from "./messaging.js";
+export * from "./progression.js";

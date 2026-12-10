@@ -307,6 +307,40 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       workerPool.query(`SELECT * FROM app.blog_drafts`),
       "worker SELECT blog_drafts",
     );
+    // Phase 9 least-privilege & append-only: worker CANNOT mutate/delete xp_ledger, CANNOT read private message_bodies/drafts
+    await expectInsufficientPrivilege(
+      workerPool.query(`UPDATE app.xp_ledger SET xp_delta = 9999`),
+      "worker UPDATE xp_ledger",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`DELETE FROM app.xp_ledger`),
+      "worker DELETE xp_ledger",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.message_bodies`),
+      "worker SELECT message_bodies",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.message_drafts`),
+      "worker SELECT message_drafts",
+    );
+    // API runtime also CANNOT mutate/delete append-only xp_ledger or progression_admin_actions
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.xp_ledger SET xp_delta = 9999`),
+      "api UPDATE xp_ledger",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.xp_ledger`),
+      "api DELETE xp_ledger",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.progression_admin_actions SET reason = 'tampered'`),
+      "api UPDATE progression_admin_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.progression_admin_actions`),
+      "api DELETE progression_admin_actions",
+    );
   });
 
   it("restricts retro_ops_readonly to non-PII operational metadata and blocks audit/security/user/payload reads and all writes", async () => {

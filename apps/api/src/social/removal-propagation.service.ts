@@ -20,6 +20,7 @@ import {
   realtimeOutboxEvents,
 } from "@retro-social/db";
 import { and, desc, eq, sql, type DbHandle } from "@retro-social/db/client";
+import { reverseProgressionXpForSourceInTx } from "../progression/progression-hooks.js";
 
 export type RemovalTargetType =
   | "post"
@@ -60,6 +61,27 @@ export class RemovalPropagationService {
     },
   ): Promise<void> {
     const nowIso = params.now.toISOString();
+
+    // Phase 9: Append-only compensating XP reversal on moderation removal/quarantine/rejection
+    // OR <24h voluntary anti-churn deletion (never touches private messages/conversations).
+    if (
+      params.targetType !== "message" &&
+      params.targetType !== "conversation" &&
+      params.targetType !== "forum_signature"
+    ) {
+      const isVoluntaryDelete =
+        params.newStatus === "deleted" || params.newStatus === "hidden_by_author";
+      await reverseProgressionXpForSourceInTx(tx, {
+        sourceEntityType: params.targetType,
+        sourceEntityId: params.targetId,
+        reasonCode: isVoluntaryDelete ? "VOLUNTARY_DELETE_ANTI_CHURN" : "MODERATION_REMOVAL",
+        reasonText: isVoluntaryDelete
+          ? `XP reversed because ${params.targetType} was deleted within 24 hours`
+          : `XP reversed following moderation ${params.newStatus} of ${params.targetType}`,
+        maxAgeHours: isVoluntaryDelete ? 24 : undefined,
+        now: params.now,
+      });
+    }
 
     if (params.targetType === "post") {
       await tx

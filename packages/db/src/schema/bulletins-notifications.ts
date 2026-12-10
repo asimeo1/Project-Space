@@ -126,6 +126,7 @@ export const notificationPreferences = appSchema.table("notification_preferences
   inAppInstantMessages: boolean("in_app_instant_messages").notNull().default(true),
   inAppGroupChats: boolean("in_app_group_chats").notNull().default(true),
   inAppCommunities: boolean("in_app_communities").notNull().default(true),
+  inAppProgression: boolean("in_app_progression").notNull().default(true),
   emailComments: boolean("email_comments").notNull().default(false),
   emailBlogs: boolean("email_blogs").notNull().default(false),
   emailModeration: boolean("email_moderation").notNull().default(true),

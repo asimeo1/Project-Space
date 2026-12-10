@@ -21,6 +21,8 @@ export * from "./phase6-seed.js";
 export * from "./phase7-emoticons.js";
 export * from "./phase7-seed.js";
 export * from "./phase8-seed.js";
+export * from "./progression-artwork.js";
+export * from "./phase9-seed.js";
 export * from "./message-crypto.js";
 export * from "./identity.js";
 export * from "./age.js";

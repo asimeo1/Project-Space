@@ -9,6 +9,7 @@ import {
 import { eq, recordAuditLog, sql, withTransaction, type DbHandle } from "@retro-social/db/client";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
+import { reverseProgressionXpForSourceInTx } from "../progression/progression-hooks.js";
 
 export interface RevocationOutcome {
   revocationId: string;
@@ -276,6 +277,14 @@ export class SecurityRevocationService {
           updatedAt: now,
         })
         .where(eq(communityLayoutRevisions.layoutId, layoutId));
+
+      await reverseProgressionXpForSourceInTx(tx, {
+        sourceEntityType: "community_layout",
+        sourceEntityId: layoutId,
+        reasonCode: "SECURITY_REVOCATION",
+        reasonText: `XP reversed because community layout was revoked: ${cleanReason}`,
+        now,
+      });
 
       // 2. Immediately revoke all sandbox preview bundles for this layout, derived profile revisions, AND derived drafts (P5-CLS-02)
       const revokedBundlesRes = await tx.execute(sql`

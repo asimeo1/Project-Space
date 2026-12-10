@@ -83,6 +83,28 @@ function escapeLikePattern(raw: string): string {
  */
 export class StudioAssetsService {
   private seededOnce = false;
+  private achievementEntitlementChecker:
+    ((userId: string, assetSlug: string) => Promise<boolean>) | null = null;
+
+  setAchievementEntitlementChecker(
+    fn: (userId: string, assetSlug: string) => Promise<boolean>,
+  ): void {
+    this.achievementEntitlementChecker = fn;
+  }
+
+  async isAssetEntitledForUser(
+    entitlementTier: string,
+    userId: string | null,
+    assetSlug: string,
+  ): Promise<boolean> {
+    if (isAssetTierEntitledForUser(entitlementTier)) return true;
+    // Phase 9 unlocks `achievement`-tier cosmetic assets when genuinely earned.
+    // `pro_supporter` remains STRICTLY FAIL-CLOSED until Phase 10 billing launch!
+    if (entitlementTier === "achievement" && userId && this.achievementEntitlementChecker) {
+      return this.achievementEntitlementChecker(userId, assetSlug);
+    }
+    return false;
+  }
 
   constructor(
     private readonly dbHandle: DbHandle,
@@ -606,7 +628,10 @@ export class StudioAssetsService {
     return { assetId, lastUsedAt: now.toISOString() };
   }
 
-  async loadAssetSpecsBySlugs(slugs: string[]): Promise<Record<string, ResolvedAssetSpec>> {
+  async loadAssetSpecsBySlugs(
+    slugs: string[],
+    ownerUserId?: string | null,
+  ): Promise<Record<string, ResolvedAssetSpec>> {
     await this.ensureStarterAssetsSeeded();
     const unique = [...new Set(slugs.filter(Boolean))];
     if (unique.length === 0) return {};
@@ -632,7 +657,7 @@ export class StudioAssetsService {
         r.availabilityStatus === "active" &&
         r.moderationStatus === "approved" &&
         !r.revokedAt &&
-        isAssetTierEntitledForUser(r.entitlementTier)
+        (await this.isAssetEntitledForUser(r.entitlementTier, ownerUserId ?? null, r.slug))
       ) {
         map[r.slug] = {
           slug: r.slug,
@@ -661,7 +686,7 @@ export class StudioAssetsService {
     const uniqueSlugs = [...new Set(params.assetSlugs.filter(Boolean))];
     const uniqueMediaIds = [...new Set(params.mediaIds.filter(Boolean))];
 
-    const assetSpecsBySlug = await this.loadAssetSpecsBySlugs(uniqueSlugs);
+    const assetSpecsBySlug = await this.loadAssetSpecsBySlugs(uniqueSlugs, params.ownerUserId);
     const invalidAssetSlugs = uniqueSlugs.filter((s) => !assetSpecsBySlug[s]);
 
     const resolvedMediaUrls: Record<string, string> = {};

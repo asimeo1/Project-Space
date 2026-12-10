@@ -20,6 +20,14 @@ import {
   purgePhase8ExpiredRecords,
   RealtimeOutboxWorker,
 } from "./phase8-workers.js";
+import {
+  AchievementEvaluationWorker,
+  LeaderboardSnapshotWorker,
+  PendingHoldReleaseWorker,
+  ProgressionEventWorker,
+  ProgressionFraudWorker,
+  ProgressionReconciliationWorker,
+} from "./phase9-workers.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -290,6 +298,111 @@ async function main() {
         phase8Running = false;
       });
   }, 15_000);
+
+  // Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards workers
+  const progressionEventWorker = new ProgressionEventWorker(dbHandle);
+  const pendingHoldReleaseWorker = new PendingHoldReleaseWorker(dbHandle);
+  const achievementEvaluationWorker = new AchievementEvaluationWorker(dbHandle);
+  const progressionFraudWorker = new ProgressionFraudWorker(dbHandle);
+  const leaderboardSnapshotWorker = new LeaderboardSnapshotWorker(dbHandle);
+  const progressionReconciliationWorker = new ProgressionReconciliationWorker(dbHandle);
+
+  let p9EventsRunning = false;
+  setInterval(() => {
+    if (!ready || p9EventsRunning) return;
+    p9EventsRunning = true;
+    void progressionEventWorker
+      .runBatch()
+      .then((res) => {
+        if (res.claimed > 0) logger.info("worker_phase9_events", { ...res });
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_phase9_events_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p9EventsRunning = false;
+      });
+  }, 2_000);
+
+  let p9AchRunning = false;
+  setInterval(() => {
+    if (!ready || p9AchRunning) return;
+    p9AchRunning = true;
+    void achievementEvaluationWorker
+      .runBatch()
+      .then((res) => {
+        if (res.unlockedCount > 0) logger.info("worker_phase9_achievements", { ...res });
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_phase9_achievements_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p9AchRunning = false;
+      });
+  }, 10_000);
+
+  let p9HoldsFraudRunning = false;
+  setInterval(() => {
+    if (!ready || p9HoldsFraudRunning) return;
+    p9HoldsFraudRunning = true;
+    void (async () => {
+      const holdRes = await pendingHoldReleaseWorker.runBatch();
+      const fraudRes = await progressionFraudWorker.runBatch();
+      if (holdRes.released > 0 || holdRes.voided > 0 || fraudRes.signalsCreated > 0) {
+        logger.info("worker_phase9_holds_fraud", { holdRes, fraudRes });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase9_holds_fraud_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p9HoldsFraudRunning = false;
+      });
+  }, 60_000);
+
+  let p9LeaderboardsRunning = false;
+  setInterval(() => {
+    if (!ready || p9LeaderboardsRunning) return;
+    p9LeaderboardsRunning = true;
+    void leaderboardSnapshotWorker
+      .runBatch()
+      .then((res) => {
+        if (res.boardsRefreshed > 0) logger.info("worker_phase9_leaderboards", { ...res });
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_phase9_leaderboards_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p9LeaderboardsRunning = false;
+      });
+  }, 300_000);
+
+  let p9ReconcileRunning = false;
+  setInterval(() => {
+    if (!ready || p9ReconcileRunning) return;
+    p9ReconcileRunning = true;
+    void progressionReconciliationWorker
+      .runBatch()
+      .then((res) => {
+        if (res.repairedUsers > 0) logger.info("worker_phase9_reconciliation", { ...res });
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_phase9_reconciliation_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p9ReconcileRunning = false;
+      });
+  }, 900_000);
 
   setInterval(() => {
     if (!ready) return;

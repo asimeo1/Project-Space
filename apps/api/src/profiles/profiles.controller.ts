@@ -107,6 +107,9 @@ const updatePrivacySchema = z
     communityInvitePolicy: z.enum(["everyone", "friends_only", "none"]).optional(),
     typingIndicatorsEnabled: z.boolean().optional(),
     readReceiptsEnabled: z.boolean().optional(),
+    progressionVisibility: z.enum(["public", "members_only", "friends_only", "private"]).optional(),
+    leaderboardOptIn: z.boolean().optional(),
+    showAchievementsOnProfile: z.boolean().optional(),
   })
   .strict();
 

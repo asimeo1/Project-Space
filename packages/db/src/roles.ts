@@ -191,6 +191,22 @@ const API_MUTABLE_TABLES = [
   "message_search_tokens",
   "realtime_outbox_events",
   "messaging_config",
+  "xp_rule_versions",
+  "xp_event_rules",
+  "progression_level_configs",
+  "progression_rank_configs",
+  "progression_events",
+  "user_progression_state",
+  "achievement_artwork_assets",
+  "achievement_definitions",
+  "user_achievements",
+  "user_achievement_progress",
+  "user_featured_achievements",
+  "feature_unlock_rules",
+  "leaderboard_definitions",
+  "leaderboard_snapshots",
+  "leaderboard_snapshot_entries",
+  "progression_fraud_signals",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -203,6 +219,8 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "forum_moderation_actions",
   "community_moderation_actions",
   "messaging_admin_actions",
+  "xp_ledger",
+  "progression_admin_actions",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -229,6 +247,14 @@ const OPS_READONLY_METADATA_TABLES = [
   "community_categories",
   "community_config",
   "messaging_config",
+  "xp_rule_versions",
+  "xp_event_rules",
+  "progression_level_configs",
+  "progression_rank_configs",
+  "achievement_artwork_assets",
+  "achievement_definitions",
+  "feature_unlock_rules",
+  "leaderboard_definitions",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -884,6 +910,28 @@ export async function provisionDatabaseRoles(
     );
     await client.query(
       `GRANT SELECT, INSERT ON "app"."community_activity_events" TO ${workerIdent}`,
+    );
+    // Phase 9 Trust, XP Ledger, Levels, Ranks, Achievements & Leaderboards worker grants:
+    // - Append-only SELECT, INSERT on `xp_ledger` (ZERO UPDATE/DELETE).
+    // - ZERO access to private message_bodies, message_drafts, credentials, sessions.token_hash, user_emails, MFA, or DOB!
+    await client.query(
+      `GRANT SELECT ON "app"."xp_rule_versions", "app"."xp_event_rules", "app"."progression_level_configs", "app"."progression_rank_configs", "app"."achievement_artwork_assets", "app"."feature_unlock_rules", "app"."leaderboard_definitions", "app"."user_featured_achievements" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["user_id", "profile_visibility", "progression_visibility", "leaderboard_opt_in", "show_achievements_on_profile"])}) ON "app"."privacy_settings" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT (${columnList(["id", "email_verified_at", "account_status", "created_at"])}) ON "app"."users" TO ${workerIdent}`,
+    );
+    await client.query(`GRANT SELECT, INSERT ON "app"."xp_ledger" TO ${workerIdent}`);
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["observed_unlock_count", "observed_active_population", "observed_completion_rate_bps", "updated_at"])}) ON "app"."achievement_definitions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."progression_events", "app"."user_progression_state", "app"."user_achievements", "app"."user_achievement_progress", "app"."progression_fraud_signals" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."leaderboard_snapshots", "app"."leaderboard_snapshot_entries" TO ${workerIdent}`,
     );
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 

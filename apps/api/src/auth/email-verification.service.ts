@@ -15,6 +15,7 @@ import {
   type DbHandle,
 } from "@retro-social/db/client";
 import { AuthApiError } from "./auth.errors.js";
+import { enqueueProgressionEventSafe } from "../progression/progression-hooks.js";
 import type {
   EmailResendRequest,
   EmailVerifyRequest,
@@ -191,6 +192,15 @@ export class EmailVerificationService {
           updatedAt: now,
         })
         .where(eq(users.id, userRow.id));
+
+      await enqueueProgressionEventSafe(tx, {
+        userId: userRow.id,
+        eventType: "email_verified",
+        sourceEntityType: "user",
+        sourceEntityId: userRow.id,
+        idempotencyKey: `email_verified:${userRow.id}`,
+        occurredAt: now,
+      });
 
       // Revoke any sibling unconsumed email_verification tokens for this user.
       await tx
