@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   completeStudioMediaUpload,
   fetchStudioAssetCollections,
@@ -68,12 +68,15 @@ export function AssetBrowserModal({
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
   useEffect(() => {
+    if (!open) return;
     setTab(initialFilterType);
     setPage(1);
     setCollectionSlug("");
-  }, [initialFilterType]);
+    setSearch("");
+  }, [initialFilterType, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,9 +87,11 @@ export function AssetBrowserModal({
 
   const loadAssets = useCallback(async () => {
     if (!open) return;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     if (tab === "uploads") {
       const res = await fetchStudioMedia();
+      if (seq !== requestSeqRef.current) return;
       if (res.ok) setMediaItems(res.data.items);
     } else if (tab === "collections" && !collectionSlug) {
       setLoading(false);
@@ -103,6 +108,7 @@ export function AssetBrowserModal({
         page,
         limit: PAGE_SIZE,
       });
+      if (seq !== requestSeqRef.current) return;
       if (res.ok) {
         setAssets(res.data.items);
         setTotal(res.data.total);
@@ -116,7 +122,9 @@ export function AssetBrowserModal({
         }
       }
     }
-    setLoading(false);
+    if (seq === requestSeqRef.current) {
+      setLoading(false);
+    }
   }, [open, tab, collectionSlug, aesthetic, search, freeOnly, favoritesOnly, page]);
 
   useEffect(() => {
