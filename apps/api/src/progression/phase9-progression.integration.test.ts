@@ -5,6 +5,7 @@ import request from "supertest";
 import type Redis from "ioredis";
 import { loadServerConfig, type ServerConfig } from "@retro-social/config";
 import {
+  achievementArtworkAssets,
   achievementDefinitions,
   auditLogs,
   communityCategories,
@@ -14,10 +15,16 @@ import {
   communityLayouts,
   featureUnlockRules,
   legalPolicies,
+  MANUAL_OR_ARCHIVED_ACHIEVEMENT_METRICS,
+  PHASE9_ACHIEVEMENTS_V1,
+  privacySettings,
   progressionAdminActions,
+  progressionFraudSignals,
+  progressionRankConfigs,
   roles,
   seedPhase7ForumCatalogue,
   seedPhase9Progression,
+  userAgeState,
   userBlocks,
   userProgressionState,
   userRoles,
@@ -35,7 +42,9 @@ import {
   truncateAllAppTables,
 } from "@retro-social/db/test-utils";
 import { createConfiguredApiApp } from "../bootstrap.js";
-import { AUTH_REDIS_CLIENT } from "../auth/auth.tokens.js";
+import { AUTH_DB_HANDLE, AUTH_REDIS_CLIENT } from "../auth/auth.tokens.js";
+import { SAFETY_ACCOUNT_ENFORCEMENT_SERVICE } from "../safety/safety.tokens.js";
+import type { AccountEnforcementService } from "../safety/account-enforcement.service.js";
 import { STUDIO_ASSETS_SERVICE } from "../studio/studio.tokens.js";
 import type { StudioAssetsService } from "../studio/studio-assets.service.js";
 import {
@@ -47,7 +56,8 @@ import {
 import type { ProgressionLedgerService } from "./progression-ledger.service.js";
 import type { AchievementsService } from "./achievements.service.js";
 import type { LeaderboardsService } from "./leaderboards.service.js";
-import type { TrustEligibilityService } from "./trust-eligibility.service.js";
+import { TrustEligibilityService } from "./trust-eligibility.service.js";
+import { restoreModerationReversedXpInTx } from "./progression-hooks.js";
 
 const ORIGIN = "http://127.0.0.1:3000";
 const REDIS_URL = process.env.REDIS_URL ?? "redis://:local_dev_only_redis@127.0.0.1:6379";
@@ -112,6 +122,7 @@ async function seedBaseFixtures(adminDb: DbHandle): Promise<void> {
 
 describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Integration", () => {
   let adminDb: DbHandle;
+  let apiConfig: ServerConfig;
   let app: INestApplication;
   let redis: Redis;
   let ledgerService: ProgressionLedgerService;
@@ -169,6 +180,7 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
       RATE_LIMIT_SESSION_CREATE_PER_IP_HOUR: "200",
     });
 
+    apiConfig = config;
     app = await createConfiguredApiApp(config);
     await app.init();
     redis = app.get<Redis>(AUTH_REDIS_CLIENT);
@@ -256,6 +268,40 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
     const cookie = extractCookieValue(login.headers["set-cookie"]);
     const csrfToken = login.body.csrfToken as string;
     return { userId, cookie, csrfToken };
+  }
+
+  async function verifyAdultAndPublicProfile(userId: string): Promise<void> {
+    const rec = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.age_assurance_records (user_id, status, confidence, provider, evidence_meta)
+       VALUES ($1::uuid, 'verified', 99, 'synthetic_local', '{}'::jsonb)
+       RETURNING id`,
+      [userId],
+    );
+    await adminDb.db
+      .update(userAgeState)
+      .set({
+        ageBand: "adult",
+        ageEligibility: "eligible_16_plus",
+        ageAssuranceStatus: "verified",
+        ageAssuranceConfidence: 99,
+        verifiedAssuranceRecordId: rec.rows[0]!.id,
+        manualAgeLock: false,
+        ageRestrictions: {
+          allowPublicShowcase: true,
+          allowSearchIndexing: true,
+          allowUnsolicitedAdultMessages: false,
+          allowPublicSocialHandles: true,
+          allowAdultCapabilities: true,
+        },
+      })
+      .where(eq(userAgeState.userId, userId));
+    await adminDb.db
+      .insert(privacySettings)
+      .values({ userId, profileVisibility: "public", progressionVisibility: "public" })
+      .onConflictDoUpdate({
+        target: privacySettings.userId,
+        set: { profileVisibility: "public", progressionVisibility: "public" },
+      });
   }
 
   async function grantRoleAndStepUp(
@@ -758,6 +804,38 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
       .send({ leaderboardOptIn: true });
     expect(minorOptIn.status).toBe(403);
 
+    // Unverified (self_declared) adult ALSO cannot opt in under age-assurance policy
+    const unverifiedOptIn = await request(app.getHttpServer())
+      .patch("/v1/progression/me/privacy")
+      .set("Origin", ORIGIN)
+      .set("Cookie", adult1.cookie)
+      .set("X-CSRF-Token", adult1.csrfToken)
+      .send({ leaderboardOptIn: true, progressionVisibility: "public" });
+    expect(unverifiedOptIn.status).toBe(403);
+    expect(unverifiedOptIn.body.code).toBe("LEADERBOARD_ADULT_AGE_REQUIRED");
+
+    // Verify adult age assurance, then test hidden profile restriction
+    await verifyAdultAndPublicProfile(adult1.userId);
+    await verifyAdultAndPublicProfile(adult2.userId);
+    await adminDb.db
+      .update(privacySettings)
+      .set({ profileVisibility: "friends_only" })
+      .where(eq(privacySettings.userId, adult1.userId));
+    const hiddenProfileOptIn = await request(app.getHttpServer())
+      .patch("/v1/progression/me/privacy")
+      .set("Origin", ORIGIN)
+      .set("Cookie", adult1.cookie)
+      .set("X-CSRF-Token", adult1.csrfToken)
+      .send({ leaderboardOptIn: true, progressionVisibility: "public" });
+    expect(hiddenProfileOptIn.status).toBe(403);
+    expect(hiddenProfileOptIn.body.code).toBe("LEADERBOARD_PUBLIC_PROFILE_REQUIRED");
+
+    // Restore public profile -> verified adults can opt in
+    await adminDb.db
+      .update(privacySettings)
+      .set({ profileVisibility: "public" })
+      .where(eq(privacySettings.userId, adult1.userId));
+
     await awardDirectXp(adult1.userId, 500, "Alpha leaderboard XP");
     await awardDirectXp(adult2.userId, 800, "Beta leaderboard XP");
 
@@ -784,6 +862,7 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
       .get("/v1/leaderboards/general_overall")
       .set("Cookie", adult1.cookie);
     expect(overall.status).toBe(200);
+    const snapshotId = overall.body.snapshot.id as string;
     expect(overall.body.entries.map((e: { username: string }) => e.username)).toEqual([
       "lb_beta",
       "lb_alpha",
@@ -791,7 +870,43 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
     expect(overall.body.topThree[0].medal).toBe("gold");
     expect(overall.body.topThree[1].medal).toBe("silver");
 
-    // Bidirectional block immediately hides blocked user at query time
+    // Historical snapshot privacy revalidation: hiding profile removes user from historical snapshot & search!
+    await adminDb.db
+      .update(privacySettings)
+      .set({ profileVisibility: "private" })
+      .where(eq(privacySettings.userId, adult2.userId));
+    const afterHideProfile = await request(app.getHttpServer())
+      .get(`/v1/leaderboards/general_overall?snapshotId=${snapshotId}&q=lb_beta`)
+      .set("Cookie", adult1.cookie);
+    expect(afterHideProfile.status).toBe(200);
+    expect(afterHideProfile.body.entries).toHaveLength(0);
+
+    // Restore public profile, then open high-severity fraud signal immediately hides user from historical snapshot!
+    await adminDb.db
+      .update(privacySettings)
+      .set({ profileVisibility: "public" })
+      .where(eq(privacySettings.userId, adult2.userId));
+    await adminDb.db.insert(progressionFraudSignals).values({
+      userId: adult2.userId,
+      signalType: "velocity_burst",
+      severity: "high",
+      confidenceScore: 90,
+      status: "open",
+      evidenceSummaryJson: { test: true },
+    });
+    const afterFraudFlag = await request(app.getHttpServer())
+      .get(`/v1/leaderboards/general_overall?snapshotId=${snapshotId}`)
+      .set("Cookie", adult1.cookie);
+    expect(afterFraudFlag.status).toBe(200);
+    expect(afterFraudFlag.body.entries.map((e: { username: string }) => e.username)).toEqual([
+      "lb_alpha",
+    ]);
+
+    // Dismiss fraud flag & test bidirectional block
+    await adminDb.db
+      .update(progressionFraudSignals)
+      .set({ status: "dismissed" })
+      .where(eq(progressionFraudSignals.userId, adult2.userId));
     await adminDb.db.insert(userBlocks).values({
       blockerUserId: adult1.userId,
       blockedUserId: adult2.userId,
@@ -960,5 +1075,284 @@ describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards API Inte
         "retro_medal_border_v1",
       ),
     ).toBe(true);
+  });
+
+  it("7. Phase 9 closure security regressions: 104 achievement coverage, artwork checksum, concurrent award caps, moderation restoration, reversal-vs-grandfathering, rank anti-impersonation, owner-only production approval & fail-closed production gate", async () => {
+    const member = await registerUser({
+      username: "p9_reg_member",
+      email: "p9_reg_member@example.test",
+      accountAgeDays: 30,
+    });
+    const superAdmin = await registerUser({
+      username: "p9_reg_alpha",
+      email: "p9_reg_alpha@example.test",
+    });
+    const owner = await registerUser({
+      username: "p9_reg_beta",
+      email: "p9_reg_beta@example.test",
+    });
+    await grantRoleAndStepUp(superAdmin.userId, "super_admin", superAdmin.cookie);
+    await grantRoleAndStepUp(owner.userId, "owner", owner.cookie);
+
+    // 7a. ALL 104 seeded achievements map to either a real computed metric or an explicit manual/archived type
+    const collectedMetrics = await achievementsService.collectUserMetrics(member.userId);
+    expect(PHASE9_ACHIEVEMENTS_V1).toHaveLength(104);
+    for (const ach of PHASE9_ACHIEVEMENTS_V1) {
+      const metricKey = String((ach.criteriaJson as Record<string, unknown>).metric ?? "");
+      expect(metricKey.length).toBeGreaterThan(0);
+      if (!MANUAL_OR_ARCHIVED_ACHIEVEMENT_METRICS.has(metricKey)) {
+        expect(metricKey in collectedMetrics, `Unmapped achievement metric: ${metricKey}`).toBe(
+          true,
+        );
+      }
+    }
+
+    // 7b. Artwork checksum integrity fails closed on mismatch
+    const origArt = await adminDb.db
+      .select({ sha256Hash: achievementArtworkAssets.sha256Hash })
+      .from(achievementArtworkAssets)
+      .where(eq(achievementArtworkAssets.slug, "rank_guestbook_signer"))
+      .limit(1);
+    await adminDb.db
+      .update(achievementArtworkAssets)
+      .set({ sha256Hash: "0".repeat(64) })
+      .where(eq(achievementArtworkAssets.slug, "rank_guestbook_signer"));
+    const tamperedArt = await request(app.getHttpServer()).get(
+      "/v1/progression/artwork/rank_guestbook_signer",
+    );
+    expect(tamperedArt.status).toBe(500);
+    await adminDb.db
+      .update(achievementArtworkAssets)
+      .set({ sha256Hash: origArt[0]!.sha256Hash })
+      .where(eq(achievementArtworkAssets.slug, "rank_guestbook_signer"));
+
+    // 7c. Concurrent award processing cannot bypass one-time / daily caps
+    const concurrentEvents = await Promise.all(
+      Array.from({ length: 5 }).map((_, i) =>
+        ledgerService.enqueueEvent({
+          userId: member.userId,
+          eventType: "onboarding.email_verified",
+          sourceEntityType: "user_email",
+          sourceEntityId: `${member.userId}-${i}`,
+          idempotencyKey: `conc:email:${member.userId}:${i}`,
+        }),
+      ),
+    );
+    const concurrentResults = await Promise.all(
+      concurrentEvents.map((e) => ledgerService.processEventById(e.id!)),
+    );
+    const awardedCount = concurrentResults.filter((r) => r.outcome === "processed").length;
+    expect(awardedCount).toBe(1);
+    const afterConc = await ledgerService.getMyProgressionSummary(member.userId);
+    expect(afterConc.totalXp).toBe(25);
+
+    // 7d. Moderation removal -> restoration (idempotent anti-farming) + single-reversal guarantee
+    const postId = randomUUID();
+    const postEv = await ledgerService.enqueueEvent({
+      userId: member.userId,
+      eventType: "post.approved_meaningful",
+      sourceEntityType: "post",
+      sourceEntityId: postId,
+      idempotencyKey: `post:restore:${postId}`,
+      metadata: { charLength: 100 },
+    });
+    await ledgerService.processEventById(postEv.id!);
+    expect((await ledgerService.getMyProgressionSummary(member.userId)).totalXp).toBe(40);
+
+    // Double reversal under concurrency only reverses ONCE (single-reversal guarantee)
+    const [rev1, rev2] = await Promise.all([
+      ledgerService.reverseLedgerEntriesForSource({
+        sourceEntityType: "post",
+        sourceEntityId: postId,
+        reasonCode: "MODERATION_REMOVAL",
+        reasonText: "Moderated post",
+        reversalType: "reversal",
+      }),
+      ledgerService.reverseLedgerEntriesForSource({
+        sourceEntityType: "post",
+        sourceEntityId: postId,
+        reasonCode: "MODERATION_REMOVAL",
+        reasonText: "Duplicate concurrent reversal",
+        reversalType: "reversal",
+      }),
+    ]);
+    expect(rev1.reversedCount + rev2.reversedCount).toBe(1);
+    expect((await ledgerService.getMyProgressionSummary(member.userId)).totalXp).toBe(25);
+
+    // Moderation restoration restores XP ONCE; repeated restore cannot farm duplicate XP
+    const r1 = await withTransaction(adminDb.db, (tx) =>
+      restoreModerationReversedXpInTx(tx, {
+        sourceEntityType: "post",
+        sourceEntityId: postId,
+        reasonText: "Post restored after appeal",
+        now: new Date(),
+      }),
+    );
+    const r2 = await withTransaction(adminDb.db, (tx) =>
+      restoreModerationReversedXpInTx(tx, {
+        sourceEntityType: "post",
+        sourceEntityId: postId,
+        reasonText: "Duplicate restore attempt",
+        now: new Date(),
+      }),
+    );
+    expect(r1.restoredCount).toBe(1);
+    expect(r2.restoredCount).toBe(0);
+    expect((await ledgerService.getMyProgressionSummary(member.userId)).totalXp).toBe(40);
+
+    // Fraud invalidation shares the single-reversal idempotency key (no double-reversal)
+    // and can NEVER be auto-restored by moderation appeal restoration
+    const fraudPostId = randomUUID();
+    await withTransaction(adminDb.db, async (tx) => {
+      await ledgerService.appendDirectLedgerEntryInTx(tx, {
+        userId: member.userId,
+        entryType: "award",
+        sourceEventType: "post.approved_meaningful",
+        sourceEntityType: "post",
+        sourceEntityId: fraudPostId,
+        xpDelta: 10,
+        reasonCode: "test_award",
+        reasonText: "Award later invalidated for fraud",
+        idempotencyKey: `post:fraud:${fraudPostId}`,
+      });
+    });
+    const fraudRev = await ledgerService.reverseLedgerEntriesForSource({
+      sourceEntityType: "post",
+      sourceEntityId: fraudPostId,
+      reasonCode: "FRAUD_INVALIDATION",
+      reasonText: "Confirmed farming fraud",
+      reversalType: "fraud_invalidation",
+    });
+    const dupModRev = await ledgerService.reverseLedgerEntriesForSource({
+      sourceEntityType: "post",
+      sourceEntityId: fraudPostId,
+      reasonCode: "MODERATION_REMOVAL",
+      reasonText: "Attempted second reversal after fraud invalidation",
+      reversalType: "reversal",
+    });
+    expect(fraudRev.reversedCount).toBe(1);
+    expect(dupModRev.reversedCount).toBe(0);
+    const fraudRestore = await withTransaction(adminDb.db, (tx) =>
+      restoreModerationReversedXpInTx(tx, {
+        sourceEntityType: "post",
+        sourceEntityId: fraudPostId,
+        reasonText: "Fraud invalidation must never restore",
+        now: new Date(),
+      }),
+    );
+    expect(fraudRestore.restoredCount).toBe(0);
+    expect((await ledgerService.getMyProgressionSummary(member.userId)).totalXp).toBe(40);
+
+    // 7e. XP reversal accurately reduces level & clamps grandfatheredMinLevel
+    await awardDirectXp(member.userId, 600, "Reach Level 5 before grandfathering");
+    const preGrand = await ledgerService.getMyProgressionSummary(member.userId);
+    expect(preGrand.currentLevel).toBeGreaterThanOrEqual(4);
+    await request(app.getHttpServer())
+      .post("/v1/admin/progression/levels/versions")
+      .set("Origin", ORIGIN)
+      .set("Cookie", owner.cookie)
+      .set("X-CSRF-Token", owner.csrfToken)
+      .send({
+        levels: [
+          { level: 1, cumulativeXp: 0, xpToNext: 1000 },
+          { level: 2, cumulativeXp: 1000, xpToNext: 2000 },
+          { level: 3, cumulativeXp: 3000, xpToNext: 3000 },
+          { level: 4, cumulativeXp: 6000, xpToNext: 4000 },
+          { level: 5, cumulativeXp: 10000, xpToNext: 5000 },
+        ],
+        reason: "Tighten curve to verify reversal clamps grandfathering",
+      })
+      .expect(200);
+    expect((await ledgerService.getMyProgressionSummary(member.userId)).currentLevel).toBe(
+      preGrand.currentLevel,
+    );
+    // Reverse 640 XP -> net 0 XP -> MUST drop back to Level 1!
+    await awardDirectXp(member.userId, -640, "Reverse fraudulent XP");
+    const postRev = await ledgerService.getMyProgressionSummary(member.userId);
+    expect(postRev.totalXp).toBe(0);
+    expect(postRev.currentLevel).toBe(1);
+    expect(postRev.grandfatheredMinLevel).toBe(1);
+
+    // 7f. Rank name impersonation blocked
+    const [firstRank] = await adminDb.db.select().from(progressionRankConfigs).limit(1);
+    const badRank = await request(app.getHttpServer())
+      .post(`/v1/admin/progression/ranks/${firstRank!.id}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", owner.cookie)
+      .set("X-CSRF-Token", owner.csrfToken)
+      .send({ name: "Official Staff Moderator", reason: "Testing impersonation guard" });
+    expect(badRank.status).toBe(400);
+    expect(badRank.body.code).toBe("RANK_NAME_IMPERSONATION_FORBIDDEN");
+
+    const badAgeRank = await request(app.getHttpServer())
+      .post(`/v1/admin/progression/ranks/${firstRank!.id}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", owner.cookie)
+      .set("X-CSRF-Token", owner.csrfToken)
+      .send({ name: "Age Verified 18+", reason: "Testing age indicator impersonation guard" });
+    expect(badAgeRank.status).toBe(400);
+
+    // 7g. Unauthorized production rule approval blocked for super_admin (requires owner platform.config)
+    const unauthRuleApprove = await request(app.getHttpServer())
+      .post("/v1/admin/progression/rules/versions")
+      .set("Origin", ORIGIN)
+      .set("Cookie", superAdmin.cookie)
+      .set("X-CSRF-Token", superAdmin.csrfToken)
+      .send({
+        dailyRepeatableCap: 150,
+        approvedForProduction: true,
+        reason: "Super admin attempting unauthorized production approval",
+      });
+    expect(unauthRuleApprove.status).toBe(403);
+
+    const unauthUnlockApprove = await request(app.getHttpServer())
+      .post("/v1/admin/progression/unlocks/community.create")
+      .set("Origin", ORIGIN)
+      .set("Cookie", superAdmin.cookie)
+      .set("X-CSRF-Token", superAdmin.csrfToken)
+      .send({
+        approvedForProduction: true,
+        reason: "Super admin attempting unauthorized unlock production approval",
+      });
+    expect(unauthUnlockApprove.status).toBe(403);
+
+    // Verify approved_for_production remains false in DB
+    const [unlockAfterUnauth] = await adminDb.db
+      .select({ approvedForProduction: featureUnlockRules.approvedForProduction })
+      .from(featureUnlockRules)
+      .where(eq(featureUnlockRules.unlockKey, "community.create"))
+      .limit(1);
+    expect(unlockAfterUnauth?.approvedForProduction).toBe(false);
+
+    // 7h. Fail-closed production enforcement while approved_for_production = false
+    const prodCandidate = await registerUser({
+      username: "p9_prod_failclosed",
+      email: "p9_prod_failclosed@example.test",
+      accountAgeDays: 90,
+    });
+    await verifyAdultAndPublicProfile(prodCandidate.userId);
+    await awardDirectXp(prodCandidate.userId, 2000, "Reach high level for prod fail-closed check");
+    const prodEligibility = new TrustEligibilityService(
+      adminDb,
+      { ...apiConfig, public: { ...apiConfig.public, appEnv: "production" } },
+      app.get<AccountEnforcementService>(SAFETY_ACCOUNT_ENFORCEMENT_SERVICE),
+      ledgerService,
+    );
+    const prodEval = await prodEligibility.evaluateFeature(
+      prodCandidate.userId,
+      "community.create",
+    );
+    expect(prodEval.eligible).toBe(false);
+    expect(prodEval.approvedForProduction).toBe(false);
+    expect(prodEval.reasons.some((r) => r.code === "PROGRESSION_CONFIG_UNAPPROVED")).toBe(true);
+
+    // 7i. API runtime database role (retro_api_runtime) cannot UPDATE or DELETE app.xp_ledger
+    const apiRuntimeDb = app.get<DbHandle>(AUTH_DB_HANDLE);
+    await expect(
+      apiRuntimeDb.pool.query(`UPDATE app.xp_ledger SET xp_delta = 999999`),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(apiRuntimeDb.pool.query(`DELETE FROM app.xp_ledger`)).rejects.toThrow(
+      /permission denied/i,
+    );
   });
 });

@@ -2,6 +2,7 @@ import { HttpStatus } from "@nestjs/common";
 import {
   communityLayoutApplications,
   communityLayouts,
+  computeEffectiveAgePermissions,
   notificationPreferences,
   notifications,
   privacySettings,
@@ -16,6 +17,9 @@ import {
   xpEventRules,
   xpLedger,
   xpRuleVersions,
+  type AgeAssuranceStatus,
+  type AgeBand,
+  type AgeEligibility,
 } from "@retro-social/db";
 import {
   and,
@@ -357,7 +361,15 @@ export class ProgressionLedgerService {
     const pendingXp = Math.max(0, Number(r?.pending_net ?? 0));
 
     const { curveVersion, rows: curve } = await this.loadActiveLevelCurveInTx(tx);
-    const levelInfo = computeLevelFromXp(totalXp, curve, prev.grandfathered_min_level);
+    // When XP decreases (e.g. reversal, fraud invalidation, negative admin adjustment),
+    // clamp grandfatheredMinLevel down to the raw earned level so XP reversals ALWAYS
+    // accurately lower the user's level and rank.
+    const rawLevelInfo = computeLevelFromXp(totalXp, curve, 1);
+    const effectiveGrandfather =
+      totalXp < prev.total_xp
+        ? Math.min(prev.grandfathered_min_level, rawLevelInfo.level)
+        : prev.grandfathered_min_level;
+    const levelInfo = computeLevelFromXp(totalXp, curve, effectiveGrandfather);
     const rank = await this.resolveRankForLevelInTx(tx, levelInfo.level);
     const prevRank = prev.current_rank_key
       ? (
@@ -397,6 +409,7 @@ export class ProgressionLedgerService {
         lifetimeEarnedXp,
         lifetimeReversedXp,
         currentLevel: levelInfo.level,
+        grandfatheredMinLevel: effectiveGrandfather,
         currentRankKey: rank?.rankKey ?? "guestbook_signer",
         curveVersion,
         levelReachedAt: leveledUp
@@ -806,10 +819,16 @@ export class ProgressionLedgerService {
       let totalXpReversed = 0;
       let pendingXpVoided = 0;
 
+      const lockedUsers = new Set<string>();
       for (const orig of candidates) {
         if (input.maxAgeHours !== undefined) {
           const ageHours = (now.getTime() - orig.createdAt.getTime()) / 3_600_000;
           if (ageHours > input.maxAgeHours) continue;
+        }
+
+        if (!lockedUsers.has(orig.recipientUserId)) {
+          await this.lockOrCreateUserStateInTx(tx, orig.recipientUserId, now);
+          lockedUsers.add(orig.recipientUserId);
         }
 
         const existingRev = await tx
@@ -835,7 +854,7 @@ export class ProgressionLedgerService {
         const inserted = await tx
           .insert(xpLedger)
           .values({
-            idempotencyKey: `rev:${entryType}:${orig.id}`,
+            idempotencyKey: `rev:${orig.id}`,
             entryType,
             sourceEventType: orig.sourceEventType,
             sourceEntityType: orig.sourceEntityType,
@@ -1116,6 +1135,7 @@ export class ProgressionLedgerService {
 
     const [priv] = await this.dbHandle.db
       .select({
+        profileVisibility: privacySettings.profileVisibility,
         progressionVisibility: privacySettings.progressionVisibility,
         leaderboardOptIn: privacySettings.leaderboardOptIn,
         showAchievementsOnProfile: privacySettings.showAchievementsOnProfile,
@@ -1125,13 +1145,33 @@ export class ProgressionLedgerService {
       .limit(1);
 
     const [ageRow] = await this.dbHandle.db
-      .select({
-        ageEligibility: userAgeState.ageEligibility,
-        ageBand: userAgeState.ageBand,
-      })
+      .select()
       .from(userAgeState)
       .where(eq(userAgeState.userId, userId))
       .limit(1);
+
+    let verifiedAdultForLeaderboards = false;
+    if (ageRow) {
+      const computed = computeEffectiveAgePermissions(
+        {
+          dateOfBirth: ageRow.dateOfBirth,
+          ageEligibility: ageRow.ageEligibility as AgeEligibility,
+          ageBand: ageRow.ageBand as AgeBand,
+          ageAssuranceStatus: ageRow.ageAssuranceStatus as AgeAssuranceStatus,
+          ageAssuranceConfidence:
+            ageRow.ageAssuranceConfidence === null ? null : Number(ageRow.ageAssuranceConfidence),
+          verifiedAssuranceRecordId: ageRow.verifiedAssuranceRecordId,
+          manualAgeLock: ageRow.manualAgeLock,
+          ageRestrictions: ageRow.ageRestrictions,
+        },
+        now,
+      );
+      verifiedAdultForLeaderboards =
+        computed.evaluated.ageEligibility === "eligible_16_plus" &&
+        computed.evaluated.ageBand === "adult" &&
+        computed.evaluated.ageAssuranceStatus === "verified" &&
+        computed.effective.allowAdultCapabilities === true;
+    }
 
     const style = (state.rank?.visualStyleJson ?? {}) as Record<string, unknown>;
     const colorHex = typeof style.accentHex === "string" ? style.accentHex : "#003399";
@@ -1179,8 +1219,7 @@ export class ProgressionLedgerService {
         progressionVisibility: (priv?.progressionVisibility ?? "public") as ProgressionVisibility,
         leaderboardOptIn: priv?.leaderboardOptIn ?? false,
         showAchievementsOnProfile: priv?.showAchievementsOnProfile ?? true,
-        canOptInLeaderboards:
-          ageRow?.ageEligibility === "eligible_16_plus" && ageRow?.ageBand === "adult",
+        canOptInLeaderboards: verifiedAdultForLeaderboards && priv?.profileVisibility === "public",
       },
       entitlementContract: PHASE9_ENTITLEMENT_CONTRACT,
     };
@@ -1262,20 +1301,59 @@ export class ProgressionLedgerService {
     now: Date = new Date(),
   ) {
     if (input.leaderboardOptIn === true) {
-      const [age] = await this.dbHandle.db
-        .select({
-          ageEligibility: userAgeState.ageEligibility,
-          ageBand: userAgeState.ageBand,
-        })
-        .from(userAgeState)
-        .where(eq(userAgeState.userId, userId))
-        .limit(1);
+      const [[age], [currentPriv]] = await Promise.all([
+        this.dbHandle.db
+          .select()
+          .from(userAgeState)
+          .where(eq(userAgeState.userId, userId))
+          .limit(1),
+        this.dbHandle.db
+          .select({
+            profileVisibility: privacySettings.profileVisibility,
+            progressionVisibility: privacySettings.progressionVisibility,
+          })
+          .from(privacySettings)
+          .where(eq(privacySettings.userId, userId))
+          .limit(1),
+      ]);
 
-      if (!age || age.ageEligibility !== "eligible_16_plus" || age.ageBand !== "adult") {
+      let verifiedAdult = false;
+      if (age) {
+        const computed = computeEffectiveAgePermissions(
+          {
+            dateOfBirth: age.dateOfBirth,
+            ageEligibility: age.ageEligibility as AgeEligibility,
+            ageBand: age.ageBand as AgeBand,
+            ageAssuranceStatus: age.ageAssuranceStatus as AgeAssuranceStatus,
+            ageAssuranceConfidence:
+              age.ageAssuranceConfidence === null ? null : Number(age.ageAssuranceConfidence),
+            verifiedAssuranceRecordId: age.verifiedAssuranceRecordId,
+            manualAgeLock: age.manualAgeLock,
+            ageRestrictions: age.ageRestrictions,
+          },
+          now,
+        );
+        verifiedAdult =
+          computed.evaluated.ageEligibility === "eligible_16_plus" &&
+          computed.evaluated.ageBand === "adult" &&
+          computed.evaluated.ageAssuranceStatus === "verified" &&
+          computed.effective.allowAdultCapabilities === true;
+      }
+
+      if (!verifiedAdult) {
         throw new AuthApiError({
           statusCode: HttpStatus.FORBIDDEN,
           code: "LEADERBOARD_ADULT_AGE_REQUIRED",
-          message: "Public leaderboard opt-in is only available to eligible adult accounts.",
+          message:
+            "Public leaderboard opt-in is only available to verified adult accounts under platform age-assurance policy.",
+        });
+      }
+
+      if (currentPriv?.profileVisibility !== "public") {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "LEADERBOARD_PUBLIC_PROFILE_REQUIRED",
+          message: "Your profile visibility must be set to Public before opting into leaderboards.",
         });
       }
     }

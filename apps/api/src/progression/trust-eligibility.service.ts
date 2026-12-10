@@ -200,7 +200,9 @@ export class TrustEligibilityService {
       if (rule?.requireAdultEligibility) {
         ageAllowed =
           evaluated.evaluated.ageEligibility === "eligible_16_plus" &&
-          evaluated.evaluated.ageBand === "adult";
+          evaluated.evaluated.ageBand === "adult" &&
+          evaluated.evaluated.ageAssuranceStatus === "verified" &&
+          evaluated.effective.allowAdultCapabilities === true;
       } else {
         ageAllowed = evaluated.evaluated.ageEligibility === "eligible_16_plus";
       }

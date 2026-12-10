@@ -1011,6 +1011,7 @@ export class ProfileService {
       requestedLeaderboardOptIn &&
       canOptInPublicAdultFeatures &&
       !current.isMinorOrUnverified &&
+      clampedVisibility === "public" &&
       progressionVisibility === "public";
     const showAchievementsOnProfile =
       input.showAchievementsOnProfile ?? existingPriv?.showAchievementsOnProfile ?? true;

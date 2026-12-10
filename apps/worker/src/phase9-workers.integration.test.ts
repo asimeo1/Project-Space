@@ -74,6 +74,12 @@ describe("Phase 9 Workers & Least-Privilege Isolation (retro_worker_runtime)", (
         emailVerifiedAt: new Date(),
       })
       .returning({ id: users.id });
+    const rec = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.age_assurance_records (user_id, status, confidence, provider, evidence_meta)
+       VALUES ($1::uuid, 'verified', 99, 'synthetic_local', '{}'::jsonb)
+       RETURNING id`,
+      [u!.id],
+    );
     await adminDb.db
       .insert(userAgeState)
       .values({
@@ -81,12 +87,24 @@ describe("Phase 9 Workers & Least-Privilege Isolation (retro_worker_runtime)", (
         ageBand: "adult",
         ageEligibility: "eligible_16_plus",
         dateOfBirth: "1990-05-15",
+        ageAssuranceStatus: "verified",
+        ageAssuranceConfidence: 99,
+        verifiedAssuranceRecordId: rec.rows[0]!.id,
+        manualAgeLock: false,
+        ageRestrictions: {
+          allowPublicShowcase: true,
+          allowSearchIndexing: true,
+          allowUnsolicitedAdultMessages: false,
+          allowPublicSocialHandles: true,
+          allowAdultCapabilities: true,
+        },
       })
       .onConflictDoNothing();
     await adminDb.db
       .insert(privacySettings)
       .values({
         userId: u!.id,
+        profileVisibility: "public",
         progressionVisibility: "public",
         leaderboardOptIn: true,
         showAchievementsOnProfile: true,
@@ -95,12 +113,20 @@ describe("Phase 9 Workers & Least-Privilege Isolation (retro_worker_runtime)", (
     return u!.id;
   }
 
-  it("enforces least-privilege: retro_worker_runtime CANNOT read private message_bodies or message_drafts", async () => {
+  it("enforces least-privilege: retro_worker_runtime CANNOT read private message_bodies/message_drafts or UPDATE/DELETE xp_ledger", async () => {
     await expect(workerDb.pool.query("SELECT count(*) FROM app.message_bodies")).rejects.toThrow(
       /permission denied/i,
     );
 
     await expect(workerDb.pool.query("SELECT count(*) FROM app.message_drafts")).rejects.toThrow(
+      /permission denied/i,
+    );
+
+    await expect(workerDb.pool.query("UPDATE app.xp_ledger SET xp_delta = 9999")).rejects.toThrow(
+      /permission denied/i,
+    );
+
+    await expect(workerDb.pool.query("DELETE FROM app.xp_ledger")).rejects.toThrow(
       /permission denied/i,
     );
   });

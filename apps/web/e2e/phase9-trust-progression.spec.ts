@@ -89,9 +89,9 @@ test.describe("Phase 9 Trust, XP, Levels, Ranks, Achievements & Leaderboards Bro
     await expect(page.getByTestId("progression-xp-summary")).toBeVisible();
     await expect(page.getByTestId("eligibility-card-community.create")).toBeVisible();
 
-    // Opt in to public leaderboards & set progression visibility public
+    // Fresh unverified account: leaderboard opt-in stays fail-closed disabled until adult verification + public profile
     await page.selectOption("#prog-visibility", "public");
-    await page.getByTestId("leaderboard-opt-in-checkbox").check();
+    await expect(page.getByTestId("leaderboard-opt-in-checkbox")).toBeDisabled();
     await page.getByTestId("save-progression-privacy-btn").click();
     await expect(page.getByText(/preferences saved/i)).toBeVisible({ timeout: 10_000 });
 

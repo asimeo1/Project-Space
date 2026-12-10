@@ -1,7 +1,10 @@
 import {
   achievementDefinitions,
+  collectProgressionAchievementMetrics,
   communityLayoutApplications,
   communityLayouts,
+  computeEffectiveAgePermissions,
+  evaluateAchievementDefinitionCriteria,
   leaderboardDefinitions,
   leaderboardSnapshotEntries,
   leaderboardSnapshots,
@@ -20,6 +23,9 @@ import {
   xpEventRules,
   xpLedger,
   xpRuleVersions,
+  type AgeAssuranceStatus,
+  type AgeBand,
+  type AgeEligibility,
 } from "@retro-social/db";
 import {
   and,
@@ -224,7 +230,12 @@ async function recomputeUserProjectionInTx(
     .where(eq(progressionLevelConfigs.isActive, true))
     .orderBy(asc(progressionLevelConfigs.level));
 
-  const newLevel = computeLevelFromCurve(totalXp, curveRows, prev.grandfathered_min_level);
+  const rawLevel = computeLevelFromCurve(totalXp, curveRows, 1);
+  const effectiveGrandfather =
+    totalXp < prev.total_xp
+      ? Math.min(prev.grandfathered_min_level, rawLevel)
+      : prev.grandfathered_min_level;
+  const newLevel = computeLevelFromCurve(totalXp, curveRows, effectiveGrandfather);
   const [rank] = await tx
     .select()
     .from(progressionRankConfigs)
@@ -270,6 +281,7 @@ async function recomputeUserProjectionInTx(
       lifetimeEarnedXp,
       lifetimeReversedXp,
       currentLevel: newLevel,
+      grandfatheredMinLevel: effectiveGrandfather,
       currentRankKey: rank?.rankKey ?? "guestbook_signer",
       curveVersion: curveRows[0]?.curveVersion ?? 1,
       levelReachedAt: leveledUp
@@ -436,12 +448,36 @@ export class ProgressionEventWorker {
         return markSkipped("AGE_INELIGIBLE");
       }
 
-      const [stateRow] = await tx
-        .select({ fraudRestrictedUntil: userProgressionState.fraudRestrictedUntil })
-        .from(userProgressionState)
-        .where(eq(userProgressionState.userId, ev.recipientUserId))
-        .limit(1);
-      if (stateRow?.fraudRestrictedUntil && stateRow.fraudRestrictedUntil > now) {
+      // Serialize all concurrent XP awards for this user via row-level FOR UPDATE lock
+      // BEFORE evaluating one-time, cooldown, daily, weekly, and global repeatable caps.
+      await tx
+        .insert(userProgressionState)
+        .values({
+          userId: ev.recipientUserId,
+          totalXp: 0,
+          pendingXp: 0,
+          lifetimeEarnedXp: 0,
+          lifetimeReversedXp: 0,
+          currentLevel: 1,
+          grandfatheredMinLevel: 1,
+          currentRankKey: "guestbook_signer",
+          curveVersion: 1,
+          levelReachedAt: now,
+          achievementsEarnedCount: 0,
+          leaderboardExcluded: false,
+          reconciledAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing({ target: userProgressionState.userId });
+
+      const lockedState = await tx.execute<{ fraud_restricted_until: Date | null }>(sql`
+        SELECT fraud_restricted_until
+        FROM app.user_progression_state
+        WHERE user_id = ${ev.recipientUserId}::uuid
+        FOR UPDATE
+      `);
+      const fraudRestrictedUntil = lockedState.rows[0]?.fraud_restricted_until;
+      if (fraudRestrictedUntil && new Date(fraudRestrictedUntil) > now) {
         return markSkipped("PROGRESSION_FRAUD_RESTRICTED");
       }
 
@@ -473,6 +509,13 @@ export class ProgressionEventWorker {
 
       if (criteria.disallowSelf === true && ev.actorUserId === ev.recipientUserId) {
         return markSkipped("SELF_INTERACTION_EXCLUDED");
+      }
+
+      if (rule.minAccountAgeDays > 0) {
+        const accountAgeDays = (now.getTime() - u.createdAt.getTime()) / 86_400_000;
+        if (accountAgeDays < rule.minAccountAgeDays) {
+          return markSkipped("ACCOUNT_AGE_BELOW_RULE_MIN");
+        }
       }
 
       const minChars =
@@ -521,6 +564,20 @@ export class ProgressionEventWorker {
         `);
         if (Number(dayCnt.rows[0]?.n ?? 0) >= rule.dailyCap) {
           return markSkipped("DAILY_RULE_CAP_REACHED");
+        }
+      }
+
+      if (rule.weeklyCap !== null && rule.weeklyCap > 0) {
+        const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+        const weekCnt = await tx.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM app.xp_ledger
+          WHERE recipient_user_id = ${ev.recipientUserId}::uuid
+            AND source_event_type = ${canonicalKey}
+            AND entry_type IN ('award','pending_hold')
+            AND created_at >= ${weekAgo}
+        `);
+        if (Number(weekCnt.rows[0]?.n ?? 0) >= rule.weeklyCap) {
+          return markSkipped("WEEKLY_RULE_CAP_REACHED");
         }
       }
 
@@ -630,13 +687,14 @@ export class PendingHoldReleaseWorker {
 
     for (const hold of due.rows) {
       await withTransaction(this.dbHandle.db, async (tx) => {
-        const [st] = await tx
-          .select({ fraudRestrictedUntil: userProgressionState.fraudRestrictedUntil })
-          .from(userProgressionState)
-          .where(eq(userProgressionState.userId, hold.recipient_user_id))
-          .limit(1);
-
-        let valid = !st?.fraudRestrictedUntil || st.fraudRestrictedUntil <= now;
+        const lockedHoldState = await tx.execute<{ fraud_restricted_until: Date | null }>(sql`
+          SELECT fraud_restricted_until
+          FROM app.user_progression_state
+          WHERE user_id = ${hold.recipient_user_id}::uuid
+          FOR UPDATE
+        `);
+        const restrictedUntil = lockedHoldState.rows[0]?.fraud_restricted_until;
+        let valid = !restrictedUntil || new Date(restrictedUntil) <= now;
 
         if (valid) {
           const [severe] = await tx
@@ -760,32 +818,14 @@ export class AchievementEvaluationWorker {
     let unlockedCount = 0;
 
     for (const userId of userIds) {
-      const metricsRes = await this.dbHandle.pool.query<Record<string, number>>(
-        `SELECT
-          CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END::int AS email_verified,
-          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ($2::timestamptz - u.created_at)) / 86400))::int AS account_age_days,
-          COALESCE((SELECT CASE WHEN p.profile_completed_at IS NOT NULL THEN 1 ELSE 0 END FROM app.profiles p WHERE p.user_id = $1::uuid LIMIT 1), 0)::int AS profile_completed,
-          (SELECT count(*)::int FROM app.profile_layout_revisions plr WHERE plr.user_id = $1::uuid AND plr.status = 'approved_published') AS approved_studio_revisions,
-          (SELECT count(*)::int FROM app.friendships f WHERE f.user_low_id = $1::uuid OR f.user_high_id = $1::uuid) AS mutual_friends_count,
-          (SELECT count(*)::int FROM app.posts po WHERE po.author_user_id = $1::uuid AND po.status = 'published') AS approved_posts,
-          (SELECT count(*)::int FROM app.blogs b WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS discoverable_blogs,
-          (SELECT COALESCE(SUM(b.kudos_count), 0)::int FROM app.blogs b WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS verified_blog_kudos_received,
-          (SELECT count(*)::int FROM app.blog_featured_entries bf INNER JOIN app.blogs b ON b.id = bf.blog_id WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS editorial_featured_blogs,
-          (SELECT count(*)::int FROM app.forum_topics ft INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE ft.author_user_id = $1::uuid AND ft.status = 'published' AND fo.scope_type = 'global') AS approved_forum_topics,
-          (SELECT count(*)::int FROM app.forum_replies fr INNER JOIN app.forum_topics ft ON ft.id = fr.topic_id INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE fr.author_user_id = $1::uuid AND fr.status = 'published' AND fo.scope_type = 'global') AS approved_forum_replies,
-          (SELECT count(*)::int FROM app.community_members cm WHERE cm.user_id = $1::uuid AND cm.status = 'active') AS active_communities_joined,
-          (SELECT count(*)::int FROM app.communities c WHERE c.owner_user_id = $1::uuid AND c.status = 'active') AS active_communities_owned,
-          (SELECT count(*)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published') AS approved_community_layouts,
-          (SELECT COALESCE(SUM(cl.qualified_apply_count), 0)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published') AS qualified_layout_adoptions,
-          COALESCE((SELECT ups.current_level FROM app.user_progression_state ups WHERE ups.user_id = $1::uuid LIMIT 1), 1)::int AS current_level,
-          (SELECT count(*)::int FROM app.user_achievements ua WHERE ua.user_id = $1::uuid AND ua.status = 'earned' AND ua.revoked_at IS NULL) AS achievements_earned_count
-        FROM app.users u
-        WHERE u.id = $1::uuid AND u.account_status IN ('active','restricted')
-        LIMIT 1`,
-        [userId, now.toISOString()],
-      );
-      const metrics = metricsRes.rows[0];
-      if (!metrics) continue;
+      const [u] = await this.dbHandle.db
+        .select({ accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1);
+      if (!u || (u.accountStatus !== "active" && u.accountStatus !== "restricted")) continue;
+
+      const metrics = await collectProgressionAchievementMetrics(this.dbHandle.pool, userId, now);
 
       const existing = await this.dbHandle.db
         .select({ achievementId: userAchievements.achievementId })
@@ -800,35 +840,29 @@ export class AchievementEvaluationWorker {
       const earnedSet = new Set(existing.map((r) => r.achievementId));
 
       for (const def of defs) {
-        const criteria = (def.criteriaJson ?? {}) as Record<string, unknown>;
-        const metricKey = typeof criteria.metric === "string" ? criteria.metric : null;
-        const target = typeof criteria.target === "number" ? criteria.target : 1;
-        if (!metricKey || !(metricKey in metrics)) continue;
-        if (def.seasonStartsAt && now < def.seasonStartsAt) continue;
-        if (def.seasonEndsAt && now > def.seasonEndsAt) continue;
-
-        const currentValue = Math.max(0, Number(metrics[metricKey] ?? 0));
+        const evaluation = evaluateAchievementDefinitionCriteria(def, metrics, now);
+        if (!evaluation.computable || !evaluation.metricKey) continue;
 
         await this.dbHandle.db
           .insert(userAchievementProgress)
           .values({
             userId,
             achievementId: def.id,
-            currentValue: Math.min(currentValue, target),
-            targetValue: target,
-            progressMetaJson: { metric: metricKey },
+            currentValue: evaluation.currentValue,
+            targetValue: evaluation.targetValue,
+            progressMetaJson: { metric: evaluation.metricKey },
             updatedAt: now,
           })
           .onConflictDoUpdate({
             target: [userAchievementProgress.userId, userAchievementProgress.achievementId],
             set: {
-              currentValue: Math.min(currentValue, target),
-              targetValue: target,
+              currentValue: evaluation.currentValue,
+              targetValue: evaluation.targetValue,
               updatedAt: now,
             },
           });
 
-        if (currentValue >= target && !earnedSet.has(def.id)) {
+        if (evaluation.qualified && !earnedSet.has(def.id)) {
           const ok = await withTransaction(this.dbHandle.db, async (tx) => {
             const ins = await tx
               .insert(userAchievements)
@@ -1112,9 +1146,20 @@ export class LeaderboardSnapshotWorker {
         current_rank_key: string;
         level_reached_at: Date;
         score_xp: string;
+        date_of_birth: string;
+        age_eligibility: string;
+        age_band: string;
+        age_assurance_status: string;
+        age_assurance_confidence: number | null;
+        verified_assurance_record_id: string | null;
+        manual_age_lock: boolean;
+        age_restrictions: Record<string, unknown> | null;
       }>(
         `SELECT u.id AS user_id, ups.current_level, ups.total_xp, ups.current_rank_key,
-                ups.level_reached_at, GREATEST(0, (${scoreSql}))::text AS score_xp
+                ups.level_reached_at, GREATEST(0, (${scoreSql}))::text AS score_xp,
+                ua.date_of_birth::text AS date_of_birth, ua.age_eligibility, ua.age_band, ua.age_assurance_status,
+                ua.age_assurance_confidence, ua.verified_assurance_record_id, ua.manual_age_lock,
+                ua.age_restrictions
          FROM app.users u
          INNER JOIN app.user_progression_state ups ON ups.user_id = u.id
          INNER JOIN app.privacy_settings ps ON ps.user_id = u.id
@@ -1124,8 +1169,11 @@ export class LeaderboardSnapshotWorker {
            AND (ups.fraud_restricted_until IS NULL OR ups.fraud_restricted_until <= now())
            AND ps.leaderboard_opt_in = true
            AND ps.progression_visibility = 'public'
+           AND ps.profile_visibility = 'public'
            AND ua.age_eligibility = 'eligible_16_plus'
            AND ua.age_band = 'adult'
+           AND ua.age_assurance_status = 'verified'
+           AND ua.manual_age_lock = false
            AND NOT EXISTS (
              SELECT 1 FROM app.progression_fraud_signals pfs
              WHERE pfs.user_id = u.id AND pfs.status = 'open' AND pfs.severity IN ('high','critical')
@@ -1136,7 +1184,29 @@ export class LeaderboardSnapshotWorker {
       const floor = Math.max(1, def.minWindowXp);
       const isPeriodic = def.boardKey !== "general_overall";
       const candidates = rowsRes.rows
-        .filter((r) => Number(r.score_xp) >= floor)
+        .filter((r) => {
+          if (Number(r.score_xp) < floor) return false;
+          const computed = computeEffectiveAgePermissions(
+            {
+              dateOfBirth: r.date_of_birth,
+              ageEligibility: r.age_eligibility as AgeEligibility,
+              ageBand: r.age_band as AgeBand,
+              ageAssuranceStatus: r.age_assurance_status as AgeAssuranceStatus,
+              ageAssuranceConfidence:
+                r.age_assurance_confidence === null ? null : Number(r.age_assurance_confidence),
+              verifiedAssuranceRecordId: r.verified_assurance_record_id,
+              manualAgeLock: r.manual_age_lock,
+              ageRestrictions: r.age_restrictions,
+            },
+            now,
+          );
+          return (
+            computed.evaluated.ageEligibility === "eligible_16_plus" &&
+            computed.evaluated.ageBand === "adult" &&
+            computed.evaluated.ageAssuranceStatus === "verified" &&
+            computed.effective.allowAdultCapabilities === true
+          );
+        })
         .sort((a, b) => {
           if (isPeriodic) {
             const sDiff = Number(b.score_xp) - Number(a.score_xp);

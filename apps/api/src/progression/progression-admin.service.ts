@@ -45,6 +45,36 @@ export interface ProgressionAdminActor {
 
 const MAX_MANUAL_XP_ADJUSTMENT_ABS = 5_000;
 
+/**
+ * Rank names MUST strictly represent community progression and NEVER impersonate staff,
+ * moderators, official platform roles, or age-verification badges.
+ */
+const FORBIDDEN_RANK_NAME_PATTERNS: readonly RegExp[] = [
+  /\b(admin|administrator|super[\s_-]*admin|staff|moderator|mod|owner|founder|official|support|trust\s*&?\s*safety)\b/i,
+  /\b(verified|age[\s_-]*verified|adult[\s_-]*verified|18\+|21\+|id[\s_-]*verified|kyc)\b/i,
+];
+
+function validateRankDisplayName(name: string): string {
+  const clean = name.trim();
+  if (clean.length < 2 || clean.length > 48) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "INVALID_RANK_NAME",
+      message: "Rank name must be between 2 and 48 characters.",
+    });
+  }
+  for (const re of FORBIDDEN_RANK_NAME_PATTERNS) {
+    if (re.test(clean)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "RANK_NAME_IMPERSONATION_FORBIDDEN",
+        message: "Rank names cannot impersonate staff roles or age-verification indicators.",
+      });
+    }
+  }
+  return clean;
+}
+
 function requireReason(reason: unknown): string {
   const clean = typeof reason === "string" ? reason.trim() : "";
   if (clean.length < 5 || clean.length > 500) {
@@ -363,6 +393,10 @@ export class ProgressionAdminService {
     now: Date = new Date(),
   ) {
     await this.requireAuth(actor, { permission: "progression.config.manage", requireStepUp: true });
+    if (input.approvedForProduction === true) {
+      // Production rule approval requires owner-level `platform.config` authority + MFA step-up.
+      await this.requireAuth(actor, { permission: "platform.config", requireStepUp: true });
+    }
     const reason = requireReason(input.reason);
     await this.ledgerService.ensureSeeded();
 
@@ -507,12 +541,23 @@ export class ProgressionAdminService {
       const prevVer = maxVerRow?.maxVer ?? 1;
       const nextVer = prevVer + 1;
 
-      // NON-REGRESSIVE GUARANTEE (§29.10): grandfather every existing user's current earned level!
+      // NON-REGRESSIVE GUARANTEE (§29.10): grandfather ONLY active accounts in good standing
+      // (never fraud-restricted accounts or accounts with open high/critical fraud signals).
       await tx.execute(sql`
-        UPDATE app.user_progression_state
-        SET grandfathered_min_level = GREATEST(grandfathered_min_level, current_level),
+        UPDATE app.user_progression_state ups
+        SET grandfathered_min_level = GREATEST(ups.grandfathered_min_level, ups.current_level),
             curve_version = ${nextVer},
             updated_at = ${now}
+        FROM app.users u
+        WHERE u.id = ups.user_id
+          AND u.account_status = 'active'
+          AND (ups.fraud_restricted_until IS NULL OR ups.fraud_restricted_until <= ${now})
+          AND NOT EXISTS (
+            SELECT 1 FROM app.progression_fraud_signals pfs
+            WHERE pfs.user_id = ups.user_id
+              AND pfs.status = 'open'
+              AND pfs.severity IN ('high','critical')
+          )
       `);
 
       await tx.update(progressionLevelConfigs).set({ isActive: false });
@@ -593,6 +638,8 @@ export class ProgressionAdminService {
         });
       }
 
+      const nextName =
+        input.name !== undefined ? validateRankDisplayName(input.name) : existing.name;
       const nextSlots =
         input.featuredBadgeSlots !== undefined
           ? Math.max(1, Math.min(8, Math.floor(input.featuredBadgeSlots)))
@@ -601,7 +648,7 @@ export class ProgressionAdminService {
       const [updated] = await tx
         .update(progressionRankConfigs)
         .set({
-          name: input.name?.trim() || existing.name,
+          name: nextName,
           unlockSummary:
             input.unlockSummary !== undefined ? input.unlockSummary.trim() : existing.unlockSummary,
           featuredBadgeSlots: nextSlots,
@@ -653,6 +700,10 @@ export class ProgressionAdminService {
     now: Date = new Date(),
   ) {
     await this.requireAuth(actor, { permission: "progression.config.manage", requireStepUp: true });
+    if (input.approvedForProduction === true) {
+      // Production feature-unlock approval requires owner-level `platform.config` authority + MFA step-up.
+      await this.requireAuth(actor, { permission: "platform.config", requireStepUp: true });
+    }
     const reason = requireReason(input.reason);
     await this.ledgerService.ensureSeeded();
 
@@ -1081,6 +1132,14 @@ export class ProgressionAdminService {
     });
     const reason = requireReason(input.reason);
     await this.ledgerService.ensureSeeded();
+
+    if (actor.userId === input.targetUserId && !input.excluded) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "SELF_LEADERBOARD_RESTORE_FORBIDDEN",
+        message: "Staff cannot restore their own account to public leaderboards.",
+      });
+    }
 
     return withTransaction(this.dbHandle.db, async (tx) => {
       const prev = await this.ledgerService.lockOrCreateUserStateInTx(tx, input.targetUserId, now);

@@ -915,7 +915,7 @@ export async function provisionDatabaseRoles(
     // - Append-only SELECT, INSERT on `xp_ledger` (ZERO UPDATE/DELETE).
     // - ZERO access to private message_bodies, message_drafts, credentials, sessions.token_hash, user_emails, MFA, or DOB!
     await client.query(
-      `GRANT SELECT ON "app"."xp_rule_versions", "app"."xp_event_rules", "app"."progression_level_configs", "app"."progression_rank_configs", "app"."achievement_artwork_assets", "app"."feature_unlock_rules", "app"."leaderboard_definitions", "app"."user_featured_achievements" TO ${workerIdent}`,
+      `GRANT SELECT ON "app"."xp_rule_versions", "app"."xp_event_rules", "app"."progression_level_configs", "app"."progression_rank_configs", "app"."achievement_artwork_assets", "app"."feature_unlock_rules", "app"."leaderboard_definitions", "app"."user_featured_achievements", "app"."featured_friends", "app"."favorites", "app"."user_favorite_assets", "app"."saved_posts" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList(["user_id", "profile_visibility", "progression_visibility", "leaderboard_opt_in", "show_achievements_on_profile"])}) ON "app"."privacy_settings" TO ${workerIdent}`,

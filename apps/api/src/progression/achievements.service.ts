@@ -2,6 +2,8 @@ import { HttpStatus } from "@nestjs/common";
 import {
   achievementArtworkAssets,
   achievementDefinitions,
+  collectProgressionAchievementMetrics,
+  evaluateAchievementDefinitionCriteria,
   getRenderedProgressionArtworkBySlug,
   privacySettings,
   userAchievementProgress,
@@ -111,6 +113,14 @@ export class AchievementsService {
       });
     }
 
+    if (asset.sha256Hash && rendered.sha256 !== asset.sha256Hash) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
+        code: "PROGRESSION_ARTWORK_CHECKSUM_MISMATCH",
+        message: "Badge artwork checksum verification failed.",
+      });
+    }
+
     return {
       buffer: rendered.png,
       mimeType: "image/png",
@@ -121,7 +131,8 @@ export class AchievementsService {
   }
 
   /**
-   * Computes authoritative user metrics from public/community tables.
+   * Computes authoritative user metrics from public/community tables via the canonical
+   * shared collector used identically by API and Worker.
    * NEVER reads private messages (`app.messages`, `app.message_bodies`, `app.conversations`)
    * or moderation reports!
    */
@@ -129,71 +140,7 @@ export class AchievementsService {
     userId: string,
     now: Date = new Date(),
   ): Promise<Record<string, number>> {
-    const res = await this.dbHandle.pool.query<Record<string, number>>(
-      `SELECT
-        CASE WHEN u.email_verified_at IS NOT NULL THEN 1 ELSE 0 END::int AS email_verified,
-        GREATEST(0, FLOOR(EXTRACT(EPOCH FROM ($2::timestamptz - u.created_at)) / 86400))::int AS account_age_days,
-        COALESCE((SELECT CASE WHEN p.profile_completed_at IS NOT NULL THEN 1 ELSE 0 END FROM app.profiles p WHERE p.user_id = $1::uuid LIMIT 1), 0)::int AS profile_completed,
-        COALESCE((SELECT CASE WHEN p.banner_media_id IS NOT NULL THEN 1 ELSE 0 END FROM app.profiles p WHERE p.user_id = $1::uuid LIMIT 1), 0)::int AS profile_banner_approved,
-        (SELECT count(*)::int FROM app.profile_sections ps WHERE ps.user_id = $1::uuid) AS approved_profile_sections,
-        (SELECT count(*)::int FROM app.featured_friends ff WHERE ff.user_id = $1::uuid) AS featured_friends_count,
-        (SELECT count(*)::int FROM app.profile_layout_revisions plr WHERE plr.user_id = $1::uuid AND plr.status = 'approved_published') AS approved_studio_revisions,
-        (SELECT count(*)::int FROM app.user_favorite_assets ufa WHERE ufa.user_id = $1::uuid AND ufa.is_favorite = true) AS favorited_assets_count,
-        (SELECT count(*)::int FROM app.forum_signatures fs WHERE fs.user_id = $1::uuid AND fs.status = 'published') AS approved_forum_signature,
-        (SELECT count(*)::int FROM app.friendships f WHERE f.user_low_id = $1::uuid OR f.user_high_id = $1::uuid) AS mutual_friends_count,
-        (SELECT count(*)::int FROM app.posts po WHERE po.author_user_id = $1::uuid AND po.status = 'published') AS approved_posts,
-        (SELECT count(DISTINCT pm.post_id)::int FROM app.post_media pm INNER JOIN app.posts po ON po.id = pm.post_id WHERE po.author_user_id = $1::uuid AND po.status = 'published') AS approved_media_posts,
-        (SELECT count(*)::int FROM app.content_comments cc WHERE cc.author_user_id = $1::uuid AND cc.status = 'published') AS approved_post_comments,
-        (SELECT count(*)::int FROM app.bulletins bu WHERE bu.author_user_id = $1::uuid AND bu.status = 'published') AS approved_bulletins,
-        (SELECT count(*)::int FROM app.blogs b WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS discoverable_blogs,
-        (SELECT COALESCE(SUM(b.kudos_count), 0)::int FROM app.blogs b WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS verified_blog_kudos_received,
-        (SELECT count(DISTINCT b.category_id)::int FROM app.blogs b WHERE b.author_user_id = $1::uuid AND b.status = 'published' AND b.category_id IS NOT NULL) AS distinct_blog_categories,
-        (SELECT count(*)::int FROM app.blog_subscriptions bs WHERE bs.author_user_id = $1::uuid) AS blog_subscribers_count,
-        (SELECT count(*)::int FROM app.blog_subscriptions bs WHERE bs.subscriber_user_id = $1::uuid) AS blogs_subscribed_to,
-        (SELECT count(*)::int FROM app.blog_featured_entries bf INNER JOIN app.blogs b ON b.id = bf.blog_id WHERE b.author_user_id = $1::uuid AND b.status = 'published') AS editorial_featured_blogs,
-        (SELECT count(*)::int FROM app.forum_topics ft INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE ft.author_user_id = $1::uuid AND ft.status = 'published' AND fo.scope_type = 'global') AS approved_forum_topics,
-        (SELECT count(*)::int FROM app.forum_replies fr INNER JOIN app.forum_topics ft ON ft.id = fr.topic_id INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE fr.author_user_id = $1::uuid AND fr.status = 'published' AND fo.scope_type = 'global') AS approved_forum_replies,
-        (SELECT count(DISTINCT ft.forum_id)::int FROM app.forum_topics ft WHERE ft.author_user_id = $1::uuid AND ft.status = 'published') AS distinct_forum_boards,
-        (SELECT count(*)::int FROM app.forum_poll_votes fpv WHERE fpv.user_id = $1::uuid) AS forum_polls_voted,
-        (SELECT count(*)::int FROM app.community_members cm WHERE cm.user_id = $1::uuid AND cm.status = 'active') AS active_communities_joined,
-        (SELECT count(*)::int FROM app.communities c WHERE c.owner_user_id = $1::uuid AND c.status = 'active') AS active_communities_owned,
-        COALESCE((SELECT MAX(c.member_count)::int FROM app.communities c WHERE c.owner_user_id = $1::uuid AND c.status = 'active'), 0)::int AS max_owned_community_members,
-        (SELECT count(*)::int FROM app.forum_topics ft INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE ft.author_user_id = $1::uuid AND ft.status = 'published' AND fo.scope_type = 'community') AS approved_community_topics,
-        (SELECT count(*)::int FROM app.forum_replies fr INNER JOIN app.forum_topics ft ON ft.id = fr.topic_id INNER JOIN app.forums fo ON fo.id = ft.forum_id WHERE fr.author_user_id = $1::uuid AND fr.status = 'published' AND fo.scope_type = 'community') AS approved_community_replies,
-        (SELECT count(*)::int FROM app.community_announcements ca WHERE ca.author_user_id = $1::uuid AND ca.status = 'published') AS approved_community_announcements,
-        (SELECT count(*)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid) AS submitted_community_layouts,
-        (SELECT count(*)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published') AS approved_community_layouts,
-        (SELECT count(*)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published' AND cl.is_featured = true) AS featured_community_layouts,
-        (SELECT COALESCE(SUM(cl.qualified_apply_count), 0)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published') AS qualified_layout_adoptions,
-        (SELECT COALESCE(SUM(cl.favorites_count), 0)::int FROM app.community_layouts cl WHERE cl.creator_user_id = $1::uuid AND cl.status = 'published') AS layout_favorites_received,
-        COALESCE((SELECT ups.current_level FROM app.user_progression_state ups WHERE ups.user_id = $1::uuid LIMIT 1), 1)::int AS current_level,
-        (SELECT count(*)::int FROM app.user_achievements ua WHERE ua.user_id = $1::uuid AND ua.status = 'earned' AND ua.revoked_at IS NULL) AS achievements_earned_count
-      FROM app.users u
-      WHERE u.id = $1::uuid
-      LIMIT 1`,
-      [userId, now.toISOString()],
-    );
-
-    const row = res.rows[0] ?? {};
-    const distinctSurfaces =
-      (Number(row.approved_posts ?? 0) > 0 ? 1 : 0) +
-      (Number(row.discoverable_blogs ?? 0) > 0 ? 1 : 0) +
-      (Number(row.approved_forum_topics ?? 0) + Number(row.approved_forum_replies ?? 0) > 0
-        ? 1
-        : 0) +
-      (Number(row.active_communities_joined ?? 0) > 0 ? 1 : 0) +
-      (Number(row.approved_studio_revisions ?? 0) + Number(row.approved_community_layouts ?? 0) > 0
-        ? 1
-        : 0);
-
-    return {
-      ...row,
-      distinct_surfaces: distinctSurfaces,
-      creative_trifecta:
-        (Number(row.approved_studio_revisions ?? 0) > 0 ? 1 : 0) +
-        (Number(row.discoverable_blogs ?? 0) > 0 ? 1 : 0) +
-        (Number(row.approved_posts ?? 0) > 0 ? 1 : 0),
-    };
+    return collectProgressionAchievementMetrics(this.dbHandle.pool, userId, now);
   }
 
   async evaluateUserAchievements(
@@ -232,36 +179,29 @@ export class AchievementsService {
     const unlockedSlugs: string[] = [];
 
     for (const def of defs) {
-      const criteria = (def.criteriaJson ?? {}) as Record<string, unknown>;
-      const metricKey = typeof criteria.metric === "string" ? criteria.metric : null;
-      const target = typeof criteria.target === "number" ? criteria.target : 1;
-      if (!metricKey || metricKey === "manual_or_era_grant") continue;
-
-      if (def.seasonStartsAt && now < def.seasonStartsAt) continue;
-      if (def.seasonEndsAt && now > def.seasonEndsAt) continue;
-
-      const currentValue = Math.max(0, Number(metrics[metricKey] ?? 0));
+      const evaluation = evaluateAchievementDefinitionCriteria(def, metrics, now);
+      if (!evaluation.computable || !evaluation.metricKey) continue;
 
       await this.dbHandle.db
         .insert(userAchievementProgress)
         .values({
           userId,
           achievementId: def.id,
-          currentValue: Math.min(currentValue, target),
-          targetValue: target,
-          progressMetaJson: { metric: metricKey },
+          currentValue: evaluation.currentValue,
+          targetValue: evaluation.targetValue,
+          progressMetaJson: { metric: evaluation.metricKey },
           updatedAt: now,
         })
         .onConflictDoUpdate({
           target: [userAchievementProgress.userId, userAchievementProgress.achievementId],
           set: {
-            currentValue: Math.min(currentValue, target),
-            targetValue: target,
+            currentValue: evaluation.currentValue,
+            targetValue: evaluation.targetValue,
             updatedAt: now,
           },
         });
 
-      if (currentValue >= target && !existingSet.has(def.id)) {
+      if (evaluation.qualified && !existingSet.has(def.id)) {
         const newlyUnlocked = await withTransaction(this.dbHandle.db, async (tx) => {
           const inserted = await tx
             .insert(userAchievements)

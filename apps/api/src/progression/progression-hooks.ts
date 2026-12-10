@@ -100,12 +100,22 @@ export async function reverseProgressionXpForSourceInTx(
   if (candidates.length === 0) return { reversedCount: 0 };
 
   const affectedUsers = new Set<string>();
+  const lockedUsers = new Set<string>();
   let reversedCount = 0;
 
   for (const orig of candidates) {
     if (params.maxAgeHours !== undefined) {
       const ageHours = (params.now.getTime() - new Date(orig.createdAt).getTime()) / 3_600_000;
       if (ageHours > params.maxAgeHours) continue;
+    }
+
+    if (!lockedUsers.has(orig.recipientUserId)) {
+      await tx.execute(sql`
+        SELECT user_id FROM app.user_progression_state
+        WHERE user_id = ${orig.recipientUserId}::uuid
+        FOR UPDATE
+      `);
+      lockedUsers.add(orig.recipientUserId);
     }
 
     const existingRev = await tx
@@ -131,7 +141,7 @@ export async function reverseProgressionXpForSourceInTx(
     const inserted = await tx
       .insert(xpLedger)
       .values({
-        idempotencyKey: `rev:reversal:${orig.id}`,
+        idempotencyKey: `rev:${orig.id}`,
         entryType: "reversal",
         sourceEventType: orig.sourceEventType,
         sourceEntityType: orig.sourceEntityType,
@@ -156,68 +166,179 @@ export async function reverseProgressionXpForSourceInTx(
   }
 
   if (affectedUsers.size > 0) {
-    const curve = await tx
-      .select({
-        level: progressionLevelConfigs.level,
-        cumulativeXp: progressionLevelConfigs.cumulativeXp,
-        xpToNext: progressionLevelConfigs.xpToNext,
-      })
-      .from(progressionLevelConfigs)
-      .where(eq(progressionLevelConfigs.isActive, true))
-      .orderBy(asc(progressionLevelConfigs.level));
-
-    for (const uid of affectedUsers) {
-      const agg = await tx.execute(sql`
-        SELECT
-          COALESCE(SUM(xp_delta), 0)::text AS posted_net,
-          COALESCE(SUM(CASE WHEN xp_delta < 0 THEN ABS(xp_delta) ELSE 0 END), 0)::text AS lifetime_reversed,
-          COALESCE(SUM(pending_xp_delta), 0)::text AS pending_net
-        FROM app.xp_ledger
-        WHERE recipient_user_id = ${uid}::uuid
-      `);
-      const r = agg.rows[0] as
-        { posted_net: string; lifetime_reversed: string; pending_net: string } | undefined;
-      const totalXp = Math.max(0, Number(r?.posted_net ?? 0));
-      const lifetimeReversedXp = Math.max(0, Number(r?.lifetime_reversed ?? 0));
-      const pendingXp = Math.max(0, Number(r?.pending_net ?? 0));
-
-      const [stateRow] = await tx
-        .select({ grandfatheredMinLevel: userProgressionState.grandfatheredMinLevel })
-        .from(userProgressionState)
-        .where(eq(userProgressionState.userId, uid))
-        .limit(1);
-
-      const levelInfo = computeLevelFromXp(totalXp, curve, stateRow?.grandfatheredMinLevel ?? 1);
-      const [rank] = await tx
-        .select({ rankKey: progressionRankConfigs.rankKey })
-        .from(progressionRankConfigs)
-        .where(
-          and(
-            eq(progressionRankConfigs.isActive, true),
-            lte(progressionRankConfigs.minLevel, levelInfo.level),
-            or(
-              isNull(progressionRankConfigs.maxLevel),
-              gte(progressionRankConfigs.maxLevel, levelInfo.level),
-            ),
-          ),
-        )
-        .orderBy(desc(progressionRankConfigs.minLevel))
-        .limit(1);
-
-      await tx
-        .update(userProgressionState)
-        .set({
-          totalXp,
-          pendingXp,
-          lifetimeReversedXp,
-          currentLevel: levelInfo.level,
-          currentRankKey: rank?.rankKey ?? "guestbook_signer",
-          reconciledAt: params.now,
-          updatedAt: params.now,
-        })
-        .where(eq(userProgressionState.userId, uid));
-    }
+    await recomputeAffectedUsersInTx(tx, affectedUsers, params.now, true);
   }
 
   return { reversedCount };
+}
+
+/**
+ * Append-only compensating XP restoration when a moderator RESTORES content previously
+ * removed/quarantined under `MODERATION_REMOVAL`.
+ *
+ * Anti-farming invariants:
+ * - ONLY restores entries reversed with `reasonCode = 'MODERATION_REMOVAL'` (never voluntary
+ *   `<24h` deletes or fraud invalidations).
+ * - Uses deterministic idempotency key `restore:${revRow.id}` so repeated moderation
+ *   remove/restore cycles CANNOT mint duplicate XP.
+ */
+export async function restoreModerationReversedXpInTx(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx: any,
+  params: {
+    sourceEntityType: string;
+    sourceEntityId: string;
+    reasonText: string;
+    now: Date;
+  },
+): Promise<{ restoredCount: number }> {
+  if (FORBIDDEN_PROGRESSION_SOURCES.has(params.sourceEntityType)) {
+    return { restoredCount: 0 };
+  }
+
+  const reversals = await tx
+    .select()
+    .from(xpLedger)
+    .where(
+      and(
+        eq(xpLedger.sourceEntityType, params.sourceEntityType),
+        eq(xpLedger.sourceEntityId, params.sourceEntityId),
+        eq(xpLedger.entryType, "reversal"),
+        eq(xpLedger.reasonCode, "MODERATION_REMOVAL"),
+      ),
+    )
+    .orderBy(asc(xpLedger.createdAt));
+
+  if (reversals.length === 0) return { restoredCount: 0 };
+
+  const affectedUsers = new Set<string>();
+  let restoredCount = 0;
+
+  for (const rev of reversals) {
+    const restoreXp = Math.abs(rev.xpDelta);
+    if (restoreXp <= 0) continue;
+
+    await tx.execute(sql`
+      SELECT user_id FROM app.user_progression_state
+      WHERE user_id = ${rev.recipientUserId}::uuid
+      FOR UPDATE
+    `);
+
+    const inserted = await tx
+      .insert(xpLedger)
+      .values({
+        idempotencyKey: `restore:${rev.id}`,
+        entryType: "award",
+        sourceEventType: rev.sourceEventType,
+        sourceEntityType: rev.sourceEntityType,
+        sourceEntityId: rev.sourceEntityId,
+        recipientUserId: rev.recipientUserId,
+        ruleVersion: rev.ruleVersion,
+        xpDelta: restoreXp,
+        pendingXpDelta: 0,
+        awardState: "finalized",
+        reasonCode: "MODERATION_RESTORATION",
+        metadataJson: { reasonText: params.reasonText, restoredFromReversalId: rev.id },
+        createdAt: params.now,
+      })
+      .onConflictDoNothing({ target: xpLedger.idempotencyKey })
+      .returning({ id: xpLedger.id });
+
+    if (inserted[0]) {
+      affectedUsers.add(rev.recipientUserId);
+      restoredCount += 1;
+    }
+  }
+
+  if (affectedUsers.size > 0) {
+    await recomputeAffectedUsersInTx(tx, affectedUsers, params.now, false);
+  }
+
+  return { restoredCount };
+}
+
+async function recomputeAffectedUsersInTx(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tx: any,
+  affectedUsers: Set<string>,
+  now: Date,
+  clampGrandfather: boolean,
+): Promise<void> {
+  const curve = await tx
+    .select({
+      level: progressionLevelConfigs.level,
+      cumulativeXp: progressionLevelConfigs.cumulativeXp,
+      xpToNext: progressionLevelConfigs.xpToNext,
+    })
+    .from(progressionLevelConfigs)
+    .where(eq(progressionLevelConfigs.isActive, true))
+    .orderBy(asc(progressionLevelConfigs.level));
+
+  for (const uid of affectedUsers) {
+    const agg = await tx.execute(sql`
+      SELECT
+        COALESCE(SUM(xp_delta), 0)::text AS posted_net,
+        COALESCE(SUM(CASE WHEN xp_delta > 0 THEN xp_delta ELSE 0 END), 0)::text AS lifetime_earned,
+        COALESCE(SUM(CASE WHEN xp_delta < 0 THEN ABS(xp_delta) ELSE 0 END), 0)::text AS lifetime_reversed,
+        COALESCE(SUM(pending_xp_delta), 0)::text AS pending_net
+      FROM app.xp_ledger
+      WHERE recipient_user_id = ${uid}::uuid
+    `);
+    const r = agg.rows[0] as
+      | {
+          posted_net: string;
+          lifetime_earned: string;
+          lifetime_reversed: string;
+          pending_net: string;
+        }
+      | undefined;
+    const totalXp = Math.max(0, Number(r?.posted_net ?? 0));
+    const lifetimeEarnedXp = Math.max(0, Number(r?.lifetime_earned ?? 0));
+    const lifetimeReversedXp = Math.max(0, Number(r?.lifetime_reversed ?? 0));
+    const pendingXp = Math.max(0, Number(r?.pending_net ?? 0));
+
+    const [stateRow] = await tx
+      .select({ grandfatheredMinLevel: userProgressionState.grandfatheredMinLevel })
+      .from(userProgressionState)
+      .where(eq(userProgressionState.userId, uid))
+      .limit(1);
+
+    const rawLevel = computeLevelFromXp(totalXp, curve, 1).level;
+    const prevGrandfather = stateRow?.grandfatheredMinLevel ?? 1;
+    const effectiveGrandfather = clampGrandfather
+      ? Math.min(prevGrandfather, rawLevel)
+      : prevGrandfather;
+    const levelInfo = computeLevelFromXp(totalXp, curve, effectiveGrandfather);
+
+    const [rank] = await tx
+      .select({ rankKey: progressionRankConfigs.rankKey })
+      .from(progressionRankConfigs)
+      .where(
+        and(
+          eq(progressionRankConfigs.isActive, true),
+          lte(progressionRankConfigs.minLevel, levelInfo.level),
+          or(
+            isNull(progressionRankConfigs.maxLevel),
+            gte(progressionRankConfigs.maxLevel, levelInfo.level),
+          ),
+        ),
+      )
+      .orderBy(desc(progressionRankConfigs.minLevel))
+      .limit(1);
+
+    await tx
+      .update(userProgressionState)
+      .set({
+        totalXp,
+        pendingXp,
+        lifetimeEarnedXp,
+        lifetimeReversedXp,
+        currentLevel: levelInfo.level,
+        grandfatheredMinLevel: effectiveGrandfather,
+        currentRankKey: rank?.rankKey ?? "guestbook_signer",
+        reconciledAt: now,
+        updatedAt: now,
+      })
+      .where(eq(userProgressionState.userId, uid));
+  }
 }

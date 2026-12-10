@@ -1,17 +1,31 @@
 import { HttpStatus } from "@nestjs/common";
 import {
+  computeEffectiveAgePermissions,
   leaderboardDefinitions,
   leaderboardSnapshotEntries,
   leaderboardSnapshots,
   privacySettings,
   profiles,
+  progressionFraudSignals,
   progressionRankConfigs,
   userAgeState,
   userBlocks,
   userProgressionState,
   users,
+  type AgeAssuranceStatus,
+  type AgeBand,
+  type AgeEligibility,
 } from "@retro-social/db";
-import { and, asc, desc, eq, or, withTransaction, type DbHandle } from "@retro-social/db/client";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  or,
+  withTransaction,
+  type DbHandle,
+} from "@retro-social/db/client";
 import { compareLeaderboardEntries, type LeaderboardSortable } from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
 import { ProgressionLedgerService } from "./progression-ledger.service.js";
@@ -30,6 +44,49 @@ interface CandidateRow {
   current_rank_key: string;
   level_reached_at: Date;
   score_xp: string;
+  date_of_birth: string;
+  age_eligibility: string;
+  age_band: string;
+  age_assurance_status: string;
+  age_assurance_confidence: number | null;
+  verified_assurance_record_id: string | null;
+  manual_age_lock: boolean;
+  age_restrictions: Record<string, unknown> | null;
+}
+
+function isVerifiedAdultByPolicy(
+  row: {
+    dateOfBirth: string;
+    ageEligibility: string;
+    ageBand: string;
+    ageAssuranceStatus: string;
+    ageAssuranceConfidence: number | null;
+    verifiedAssuranceRecordId: string | null;
+    manualAgeLock: boolean;
+    ageRestrictions: unknown;
+  },
+  now: Date,
+): boolean {
+  const computed = computeEffectiveAgePermissions(
+    {
+      dateOfBirth: row.dateOfBirth,
+      ageEligibility: row.ageEligibility as AgeEligibility,
+      ageBand: row.ageBand as AgeBand,
+      ageAssuranceStatus: row.ageAssuranceStatus as AgeAssuranceStatus,
+      ageAssuranceConfidence:
+        row.ageAssuranceConfidence === null ? null : Number(row.ageAssuranceConfidence),
+      verifiedAssuranceRecordId: row.verifiedAssuranceRecordId,
+      manualAgeLock: row.manualAgeLock,
+      ageRestrictions: row.ageRestrictions,
+    },
+    now,
+  );
+  return (
+    computed.evaluated.ageEligibility === "eligible_16_plus" &&
+    computed.evaluated.ageBand === "adult" &&
+    computed.evaluated.ageAssuranceStatus === "verified" &&
+    computed.effective.allowAdultCapabilities === true
+  );
 }
 
 export class LeaderboardsService {
@@ -120,6 +177,7 @@ export class LeaderboardsService {
       ), 0)`;
     }
 
+    const now = new Date();
     const res = await this.dbHandle.pool.query<CandidateRow>(
       `SELECT
          u.id AS user_id,
@@ -127,7 +185,15 @@ export class LeaderboardsService {
          ups.total_xp,
          ups.current_rank_key,
          ups.level_reached_at,
-         GREATEST(0, (${scoreSql}))::text AS score_xp
+         GREATEST(0, (${scoreSql}))::text AS score_xp,
+         ua.date_of_birth::text AS date_of_birth,
+         ua.age_eligibility,
+         ua.age_band,
+         ua.age_assurance_status,
+         ua.age_assurance_confidence,
+         ua.verified_assurance_record_id,
+         ua.manual_age_lock,
+         ua.age_restrictions
        FROM app.users u
        INNER JOIN app.user_progression_state ups ON ups.user_id = u.id
        INNER JOIN app.privacy_settings ps ON ps.user_id = u.id
@@ -137,8 +203,11 @@ export class LeaderboardsService {
          AND (ups.fraud_restricted_until IS NULL OR ups.fraud_restricted_until <= now())
          AND ps.leaderboard_opt_in = true
          AND ps.progression_visibility = 'public'
+         AND ps.profile_visibility = 'public'
          AND ua.age_eligibility = 'eligible_16_plus'
          AND ua.age_band = 'adult'
+         AND ua.age_assurance_status = 'verified'
+         AND ua.manual_age_lock = false
          AND NOT EXISTS (
            SELECT 1 FROM app.progression_fraud_signals pfs
            WHERE pfs.user_id = u.id
@@ -149,7 +218,23 @@ export class LeaderboardsService {
     );
 
     const floor = Math.max(1, minWindowXp);
-    return res.rows.filter((r) => Number(r.score_xp) >= floor);
+    return res.rows.filter(
+      (r) =>
+        Number(r.score_xp) >= floor &&
+        isVerifiedAdultByPolicy(
+          {
+            dateOfBirth: r.date_of_birth,
+            ageEligibility: r.age_eligibility,
+            ageBand: r.age_band,
+            ageAssuranceStatus: r.age_assurance_status,
+            ageAssuranceConfidence: r.age_assurance_confidence,
+            verifiedAssuranceRecordId: r.verified_assurance_record_id,
+            manualAgeLock: r.manual_age_lock,
+            ageRestrictions: r.age_restrictions,
+          },
+          now,
+        ),
+    );
   }
 
   async refreshBoardSnapshot(boardKey: string, now: Date = new Date()) {
@@ -426,8 +511,15 @@ export class LeaderboardsService {
         achievementsEarnedCount: userProgressionState.achievementsEarnedCount,
         leaderboardOptIn: privacySettings.leaderboardOptIn,
         progressionVisibility: privacySettings.progressionVisibility,
+        profileVisibility: privacySettings.profileVisibility,
+        dateOfBirth: userAgeState.dateOfBirth,
         ageEligibility: userAgeState.ageEligibility,
         ageBand: userAgeState.ageBand,
+        ageAssuranceStatus: userAgeState.ageAssuranceStatus,
+        ageAssuranceConfidence: userAgeState.ageAssuranceConfidence,
+        verifiedAssuranceRecordId: userAgeState.verifiedAssuranceRecordId,
+        manualAgeLock: userAgeState.manualAgeLock,
+        ageRestrictions: userAgeState.ageRestrictions,
       })
       .from(leaderboardSnapshotEntries)
       .innerJoin(users, eq(users.id, leaderboardSnapshotEntries.userId))
@@ -438,17 +530,47 @@ export class LeaderboardsService {
       .where(eq(leaderboardSnapshotEntries.snapshotId, activeSnapshot.id))
       .orderBy(asc(leaderboardSnapshotEntries.rankPosition));
 
+    const entryUserIds = rawEntries.map((r) => r.userId);
+    const severeFraudUserIds = new Set<string>();
+    if (entryUserIds.length > 0) {
+      const fraudRows = await this.dbHandle.db
+        .select({ userId: progressionFraudSignals.userId })
+        .from(progressionFraudSignals)
+        .where(
+          and(
+            inArray(progressionFraudSignals.userId, entryUserIds),
+            eq(progressionFraudSignals.status, "open"),
+            inArray(progressionFraudSignals.severity, ["high", "critical"]),
+          ),
+        );
+      for (const f of fraudRows) severeFraudUserIds.add(f.userId);
+    }
+
     const liveSafe = rawEntries
       .filter(
         (r) =>
           !blockedIds.has(r.userId) &&
+          !severeFraudUserIds.has(r.userId) &&
           r.accountStatus === "active" &&
           !r.leaderboardExcluded &&
           (!r.fraudRestrictedUntil || r.fraudRestrictedUntil <= now) &&
           r.leaderboardOptIn === true &&
           r.progressionVisibility === "public" &&
-          r.ageEligibility === "eligible_16_plus" &&
-          r.ageBand === "adult",
+          r.profileVisibility === "public" &&
+          isVerifiedAdultByPolicy(
+            {
+              dateOfBirth: r.dateOfBirth,
+              ageEligibility: r.ageEligibility,
+              ageBand: r.ageBand,
+              ageAssuranceStatus: r.ageAssuranceStatus,
+              ageAssuranceConfidence:
+                r.ageAssuranceConfidence === null ? null : Number(r.ageAssuranceConfidence),
+              verifiedAssuranceRecordId: r.verifiedAssuranceRecordId,
+              manualAgeLock: r.manualAgeLock,
+              ageRestrictions: r.ageRestrictions,
+            },
+            now,
+          ),
       )
       .map((r, idx) => {
         const rankInfo = rankMap.get(r.currentRankKey);
