@@ -142,7 +142,7 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
     await expect(page.getByText(/Phase 10/i).first()).toBeVisible();
 
     await page.goto("/layouts");
-    await expect(page.getByText(/Phase 4/i).first()).toBeVisible();
+    await expect(page.getByText(/Community Profile Layouts/i).first()).toBeVisible();
 
     // Mobile viewport check (390x844): menu button toggles drawer cleanly with zero horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });

@@ -106,6 +106,15 @@ const API_MUTABLE_TABLES = [
   "profile_layout_revisions",
   "profile_layout_imports",
   "sandbox_render_bundles",
+  "creative_categories",
+  "asset_collections",
+  "asset_collection_items",
+  "asset_versions",
+  "community_layouts",
+  "community_layout_revisions",
+  "community_layout_favorites",
+  "community_layout_applications",
+  "security_revocations",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -129,6 +138,9 @@ const OPS_READONLY_METADATA_TABLES = [
   "moderation_link_allowlist",
   "profile_layout_assets",
   "profile_layouts",
+  "creative_categories",
+  "asset_collections",
+  "community_layouts",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -640,13 +652,29 @@ export async function provisionDatabaseRoles(
       `GRANT SELECT (${columnList(["id", "slug", "availability_status", "moderation_status"])}) ON "app"."profile_layout_assets" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
+      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "status", "capability_restrictions", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
+      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "community_layout_id", "community_layout_revision_id", "source_kind", "security_policy_version", "asset_refs_json", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,
+    );
+    // Phase 5 Community Layouts moderation, revocation propagation & popularity metrics worker grants:
+    // Strict least-privilege: worker transitions community_layout_revisions to pending_human_review
+    // (NEVER auto-publishes), recalculates popularity_score from deduplicated applications/favorites,
+    // and processes security_revocations across derived profile layouts.
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "qualified_apply_count", "favorites_count", "popularity_score", "updated_at"])}) ON "app"."community_layouts" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "diagnostics_json", "updated_at"])}), DELETE ON "app"."community_layout_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT ON "app"."community_layout_favorites", "app"."community_layout_applications", "app"."asset_versions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["affected_profiles_count", "revoked_bundles_count", "processed_at"])}) ON "app"."security_revocations" TO ${workerIdent}`,
     );
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

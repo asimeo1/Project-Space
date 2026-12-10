@@ -110,6 +110,19 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
   const [exportJson, setExportJson] = useState<string | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (assetModalOpen) setAssetModalOpen(false);
+      else if (historyModalOpen) setHistoryModalOpen(false);
+      else if (importModalOpen) setImportModalOpen(false);
+      else if (exportJson !== null) setExportJson(null);
+      else if (resetModalOpen) setResetModalOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [assetModalOpen, historyModalOpen, importModalOpen, exportJson, resetModalOpen]);
+
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -755,6 +768,14 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
           >
             {publishing ? "Publishing..." : "Publish Layout"}
           </button>
+          <a
+            href="/layouts/submit"
+            className="retro-btn"
+            style={{ textDecoration: "none" }}
+            title="Share this design as a reusable template in the Community Layouts Library"
+          >
+            Share to Library
+          </a>
           <Link href={`/u/${encodeURIComponent(username)}`} className="retro-btn">
             View Profile
           </Link>
@@ -1608,9 +1629,12 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
                   <input
                     type="range"
                     min={11}
-                    max={24}
+                    max={20}
                     aria-label="Section Font Size"
-                    value={activeSection.style?.fontSizePx ?? doc.theme.baseFontSizePx}
+                    value={Math.min(
+                      20,
+                      activeSection.style?.fontSizePx ?? doc.theme.baseFontSizePx,
+                    )}
                     onChange={(e) =>
                       commitDocChange((n) => {
                         const s = n.sections.find((x) => x.id === activeSection.id);

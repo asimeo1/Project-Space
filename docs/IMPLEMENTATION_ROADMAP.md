@@ -32,11 +32,11 @@ Branding config, landing structure, nav, profiles, contact panel, friends, priva
 
 ### Phase 4 — Profile Studio
 Document model, visual+code editors, sandbox renderer, validation, versioning.  
-**Done when:** Unsafe JS/CSS blocked; draft ≠ public; visual↔code sync; sandbox escape tests pass.
+**Done when:** Unsafe JS/CSS blocked; draft ≠ public; visual↔code sync; sandbox escape tests pass. *(Merged to `main` at `v0.5.0-profile-studio` after Phase 4 Security & Functional Closure.)*
 
 ### Phase 5 — Creative ecosystem
-Asset library, layouts submit/review/list/apply, import layer, admin layout tools.  
-**Done when:** Compromised layout quarantine + notify path tested.
+Asset library (1,285 verified original assets + 8 curated collections), 12 Official Launch Layouts, community layouts submit/review/list/apply, read-only view source, admin asset & layout governance tools, atomic Step-Up MFA security revocation & Standard Profile fallback.  
+**Done when:** Compromised layout/asset quarantine + fallback path tested. *(Implemented on `phase-5-assets-community-layouts`; awaiting owner review & merge gate.)*
 
 ### Phase 6 — Social content
 Chronological feed, posts, comments, reactions, hashtags, search, **Blogs subsystem** (classic two-column UI, 7 discovery surfaces, 41 proposed categories, classic rich-text editor, Blog Quality Engine, organic/personalised ranking engine, engagement fraud detection, universal moderation integration, and 19-scenario test suite — per [`BLOGS_SPECIFICATION.md`](BLOGS_SPECIFICATION.md)), bulletins.  

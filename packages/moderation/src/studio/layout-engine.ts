@@ -40,6 +40,8 @@ export interface CompileLayoutOptions {
   assetSpecsBySlug?: Record<string, ResolvedAssetSpec>;
   /** Allow unresolved `ps-media://` placeholders (true for draft sync, false for strict render) */
   allowPlaceholders?: boolean;
+  /** Allow personal `/v1/media/<uuid>` / `ps-media://` URLs (must be false for community/official layouts) */
+  allowPersonalMediaUrls?: boolean;
 }
 
 export interface CompiledLayoutBundle {
@@ -65,7 +67,14 @@ function renderDecorativeZoneHtml(
   if (!placement || !placement.enabled) return "";
   const spec = placement.assetSlug ? assetSpecsBySlug?.[placement.assetSlug] : undefined;
   const specObj = spec?.previewSpec ?? {};
-  const kind = typeof specObj.kind === "string" ? specObj.kind : "";
+  const kind =
+    typeof specObj.kind === "string" && specObj.kind
+      ? specObj.kind
+      : spec?.assetType === "divider" ||
+          spec?.assetType === "stamp" ||
+          spec?.assetType === "sticker"
+        ? spec.assetType
+        : "";
   const caption =
     placement.caption?.trim() || (typeof specObj.label === "string" ? specObj.label : "");
   const glyph = typeof specObj.glyph === "string" ? specObj.glyph : "";
@@ -84,7 +93,12 @@ function renderDecorativeZoneHtml(
   }
 
   if (kind === "divider") {
-    const patternText = typeof specObj.patternText === "string" ? specObj.patternText : "--- * ---";
+    const patternText =
+      typeof specObj.patternText === "string"
+        ? specObj.patternText
+        : typeof specObj.glyph === "string"
+          ? specObj.glyph
+          : "--- * ---";
     return `<div ${attrs}><span class="ps-divider-text">${escapeHtmlText(patternText)}</span></div>`;
   }
 
@@ -329,7 +343,12 @@ export function generateLayoutSource(
         : typeof bgAssetSpec.previewSpec.cssBackground === "string"
           ? bgAssetSpec.previewSpec.cssBackground
           : null;
-    if (bgAssetSpec.previewSpec.kind === "raster_image") {
+    const isRaster =
+      bgAssetSpec.previewSpec.kind === "raster_image" ||
+      bgAssetSpec.previewSpec.hasRasterFile === true ||
+      (bgAssetSpec.assetType === "pixel_background" && !cssBg) ||
+      (bgAssetSpec.assetType === "background_image" && !cssBg);
+    if (isRaster) {
       bgDecls.push(`  background-image: url("ps-asset://${bgAssetSpec.slug}");`);
       if (
         typeof theme.pageBackgroundPatternScalePx === "number" &&
@@ -540,14 +559,28 @@ ${bgDecls.join("\n")}
     const spec = assetSpecsBySlug?.[dec.assetSlug];
     if (!spec) continue;
     const sp = spec.previewSpec;
+    const kind =
+      typeof sp.kind === "string" && sp.kind
+        ? sp.kind
+        : spec.assetType === "stamp" || spec.assetType === "sticker"
+          ? spec.assetType
+          : "";
+    const resolvedBg =
+      typeof sp.bgColor === "string"
+        ? sp.bgColor
+        : typeof sp.backgroundColor === "string"
+          ? sp.backgroundColor
+          : typeof sp.bg === "string"
+            ? sp.bg
+            : null;
     if (
-      (sp.kind === "stamp" || sp.kind === "sticker") &&
-      typeof sp.bgColor === "string" &&
+      (kind === "stamp" || kind === "sticker") &&
+      resolvedBg &&
       typeof sp.textColor === "string" &&
       typeof sp.borderColor === "string"
     ) {
       cssRules.push(
-        `.ps-canvas .ps-zone-${dec.zone} .ps-stamp-badge {\n  background-color: ${sp.bgColor};\n  color: ${sp.textColor};\n  border-color: ${sp.borderColor};\n}`,
+        `.ps-canvas .ps-zone-${dec.zone} .ps-stamp-badge {\n  background-color: ${resolvedBg};\n  color: ${sp.textColor};\n  border-color: ${sp.borderColor};\n}`,
       );
     }
   }
@@ -582,10 +615,12 @@ export function compileLayoutForSandbox(
   const htmlRes = sanitizeStudioHtml(generated.html, {
     resolvedMediaUrls: options.resolvedMediaUrls,
     allowPlaceholders: options.allowPlaceholders ?? true,
+    allowPersonalMediaUrls: options.allowPersonalMediaUrls ?? true,
   });
   const cssRes = sanitizeStudioCss(generated.css, {
     resolvedMediaUrls: options.resolvedMediaUrls,
     allowPlaceholders: options.allowPlaceholders ?? true,
+    allowPersonalMediaUrls: options.allowPersonalMediaUrls ?? true,
   });
 
   const mediaIds = new Set<string>([...htmlRes.referencedMediaIds, ...cssRes.referencedMediaIds]);
@@ -823,7 +858,10 @@ export function syncCodeToDocument(
   walkHtml(frag);
 
   if (parsedSections.length > 0) {
-    nextDoc.sections = parsedSections
+    // P4-REC-03: Preserve hidden (`visible: false`) sections omitted from generated HTML
+    const parsedIds = new Set(parsedSections.map((s) => s.id));
+    const preservedHidden = nextDoc.sections.filter((s) => !s.visible && !parsedIds.has(s.id));
+    nextDoc.sections = [...parsedSections, ...preservedHidden]
       .sort((a, b) => a.order - b.order)
       .slice(0, STUDIO_BUDGETS.maxSections);
   } else if (htmlSan.html.trim() && !htmlSan.html.includes("ps-profile-root")) {
@@ -838,7 +876,12 @@ export function syncCodeToDocument(
     hasAdvancedConstructs = true;
   }
 
-  nextDoc.advancedCodeIslands = parsedIslands.slice(0, STUDIO_BUDGETS.maxAdvancedCodeIslands);
+  // P4-REC-03: Preserve existing `kind: "css"` islands alongside recovered HTML islands
+  const existingCssIslands = nextDoc.advancedCodeIslands.filter((i) => i.kind === "css");
+  nextDoc.advancedCodeIslands = [...parsedIslands, ...existingCssIslands].slice(
+    0,
+    STUDIO_BUDGETS.maxAdvancedCodeIslands,
+  );
 
   // 2. Parse sanitized CSS AST to map `.ps-canvas` theme tokens back to Visual Editor & preserve extra rules
   const preservedCustomRules: string[] = [];
@@ -924,6 +967,16 @@ export function syncCodeToDocument(
             ].includes(selText);
             if (!isBoilerplate) {
               preservedCustomRules.push(csstree.generate(node));
+              hasAdvancedConstructs = true;
+            }
+          } else if (node.type === "Atrule" && node.name.toLowerCase() === "media") {
+            // P4-REC-03: Preserve sanitized responsive @media rules on Code -> Visual round-trip
+            const generatedMedia = csstree.generate(node);
+            if (
+              !generatedMedia.includes("grid-template-columns:1fr") ||
+              !generatedMedia.includes(".ps-columns")
+            ) {
+              preservedCustomRules.push(generatedMedia);
               hasAdvancedConstructs = true;
             }
           }
@@ -1203,8 +1256,17 @@ export function buildPortableExport(
   const redactInternalRefs = (s: string) =>
     s
       .replace(/ps-media:\/\/[0-9a-f-]{36}/gi, "ps-media://REDACTED")
-      .replace(/\/v1\/media\/[0-9a-f-]{36}(?:\?variant=(?:display|thumb))?/gi, "/v1/media/REDACTED")
+      .replace(
+        /(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/media\/[0-9a-f-]{36}(?:\/file)?(?:\?variant=(?:display|thumb|thumbnail))?/gi,
+        "/v1/media/REDACTED",
+      )
       .replace(/data-ps-media="[0-9a-f-]{36}"/gi, 'data-ps-media="REDACTED"');
+
+  redactedDoc.customCss = redactInternalRefs(redactedDoc.customCss);
+  redactedDoc.advancedCodeIslands = redactedDoc.advancedCodeIslands.map((island) => ({
+    ...island,
+    source: redactInternalRefs(island.source),
+  }));
 
   return {
     format: "project-space-profile-layout-v1",

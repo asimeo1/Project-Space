@@ -5,6 +5,7 @@ import { S3MediaStorageClient } from "@retro-social/moderation";
 import Redis from "ioredis";
 import { ModerationJobProcessor } from "./moderation-processor.js";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
+import { PopularityMetricsWorker, SecurityRevocationWorker } from "./phase5-workers.js";
 import { RetentionPurgeWorker } from "./retention-purge.js";
 
 async function main() {
@@ -39,11 +40,14 @@ async function main() {
   const retentionPurgeWorker = new RetentionPurgeWorker(dbHandle, {
     batchSize: config.retention.purgeBatchSize,
   });
+  const popularityMetricsWorker = new PopularityMetricsWorker(dbHandle);
+  const securityRevocationWorker = new SecurityRevocationWorker(dbHandle);
 
   let ready = false;
   let polling = false;
   let moderating = false;
   let purging = false;
+  let phase5Running = false;
 
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
@@ -138,6 +142,31 @@ async function main() {
         });
     }, config.retention.purgeIntervalMs);
   }
+
+  setInterval(() => {
+    if (!ready || phase5Running) return;
+    phase5Running = true;
+    void Promise.all([
+      securityRevocationWorker.processBatch(),
+      popularityMetricsWorker.processBatch(),
+    ])
+      .then(([revRes, popRes]) => {
+        if (revRes.processedRevocations > 0) {
+          logger.info("worker_phase5_revocations", { ...revRes });
+        }
+        if (popRes.updatedLayouts > 0) {
+          logger.info("worker_phase5_popularity", { ...popRes });
+        }
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_phase5_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        phase5Running = false;
+      });
+  }, 60_000);
 
   setInterval(() => {
     if (!ready) return;

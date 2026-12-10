@@ -222,3 +222,22 @@ User delete → scheduled anonymisation respecting legal holds. Soft delete ≠ 
     - `retro_worker_runtime` receives **zero** access to private `app.profile_layout_drafts` and `app.user_favorite_assets`, minimal promotion grants (`SELECT, INSERT, UPDATE` on `app.profile_layouts`; `SELECT, UPDATE` on `app.profile_layout_revisions`), and strictly column-scoped retention-purge grants (`SELECT (id, expires_at), UPDATE (id), DELETE` on `app.sandbox_render_bundles`; `SELECT (id, legal_hold, retention_expires_at), UPDATE (id), DELETE` on `app.profile_layout_imports`).
     - `retro_ops_readonly` receives read-only access only to curated `app.profile_layout_assets` and aggregate/non-private `app.profile_layouts` / `app.profile_layout_revisions` metadata (zero access to private drafts or raw import payloads).
   - Verified on PostgreSQL `16.6` and `17.12` (fresh `0000->0011`, upgrade `0000..0003->0011`, concurrency, reset-rebuild, least-privilege role enforcement, and restricted `retro_migrator`).
+
+## Phase 4 Security Closure (`0012`) & Phase 5 Forward Migration (`0013` — Local/CI Only)
+
+- **Migration `0012_phase4_security_closure.sql` (merged into `main` at `v0.5.0-profile-studio`):**
+  - Adds `revoked_at`, `owner_session_id`, and `asset_refs_json` (JSONB array CHECK) to `app.sandbox_render_bundles` for instant bundle invalidation, live session re-checks, and asset revocation checks.
+- **Migration `0013_phase5_assets_and_community_layouts.sql` (local/CI only — NEVER executed against hosted Supabase without explicit owner approval):**
+  - Preserves migrations `0000`–`0012` verbatim and operates strictly within dedicated schema `app` (**69** total tables in `app`, **14** migration journal entries `0000`–`0013`, **0** tables in `public`).
+  - Expands `app.profile_layout_assets` (`description`, `sha256_hash`, `thumbnail_storage_key`, `license_evidence_url`, `attribution_required`, `revocation_reason`, `revoked_at`, `created_by_user_id`, `'texture'` type, `'system_reference'` source, GIN tags index, composite catalog index) and `app.moderation_items` (`'community_layout_submission'`, `'studio_asset_submission'`).
+  - Links `app.profile_layout_drafts` & `app.profile_layout_revisions` (`derived_from_layout_id`, `derived_from_layout_revision_id`) and expands `app.sandbox_render_bundles` (nullable `target_user_id`, `community_layout_id`, `community_layout_revision_id`, `'community_layout_preview'`, `'admin_layout_preview'`).
+  - Adds **9** new `app` tables:
+    1. `app.creative_categories` — 28 curated asset/layout categories.
+    2. `app.asset_collections` & 3. `app.asset_collection_items` — 8 official curated asset packs.
+    4. `app.asset_versions` — versioned asset provenance & SHA-256 history.
+    5. `app.community_layouts` — official & community reusable layouts with anti-gaming counters (`qualified_apply_count`, `favorites_count`, `popularity_score`).
+    6. `app.community_layout_revisions` — immutable moderated revisions (`payload_sha256`, `security_policy_version`, `required_asset_slugs`, `reviewer_user_id`, `reviewer_notes`).
+    7. `app.community_layout_favorites` — unique `(user_id, layout_id)` favorites.
+    8. `app.community_layout_applications` — unique `(user_id, layout_id)` application provenance (`backup_revision_id`, `is_self_apply`).
+    9. `app.security_revocations` — immutable security revocation & fallback propagation ledger (`scope`, `target_id`, `target_slug`, `affected_profiles_count`, `revoked_bundles_count`, `processed_at`).
+  - **Runtime privilege impact:** Least-privilege grants verified across `retro_api_runtime`, `retro_worker_runtime` (column-scoped `sandbox_render_bundles` `SELECT`/`UPDATE(revoked_at)`/`DELETE`, popularity & revocation propagation, zero access to private drafts/credentials), and `retro_ops_readonly` on PostgreSQL `16.6` and `17.12`.

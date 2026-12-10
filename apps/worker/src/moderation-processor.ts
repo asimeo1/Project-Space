@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ServerConfig } from "@retro-social/config";
 import type { DbHandle } from "@retro-social/db/client";
 import {
+  CURRENT_SECURITY_POLICY_VERSION,
   DEFAULT_LINK_ALLOWLIST_ENTRIES,
   generateApprovedDerivativeKey,
   inspectAndSanitizeImage,
@@ -812,6 +813,7 @@ export class ModerationJobProcessor {
         now,
       );
       await this.applyPhase4LayoutPromotion(commitClient, item.id, outcome.targetState, now);
+      await this.applyPhase5CommunityLayoutOutcome(commitClient, item.id, outcome.targetState, now);
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -1197,8 +1199,8 @@ export class ModerationJobProcessor {
 
     if (targetState === "approved") {
       if (rev.status === "pending_moderation" && rev.revision_number > currentNum) {
-        // P4-REV-06 check 1: current security policy version
-        if (rev.security_policy_version !== "2026-12-p4-v2") {
+        // P4-REV-06 check 1: current security policy version (P4-REC-02: single source of truth)
+        if (rev.security_policy_version !== CURRENT_SECURITY_POLICY_VERSION) {
           return;
         }
         // P4-REV-06 check 2: moderation item must be approved
@@ -1224,7 +1226,7 @@ export class ModerationJobProcessor {
              AND status = 'active'
              AND (ends_at IS NULL OR ends_at > $2::timestamptz)
              AND (
-               enforcement_type IN ('suspend', 'terminate', 'temporary_suspension', 'permanent_termination')
+               enforcement_type IN ('suspension', 'permanent_termination', 'read_only', 'suspend', 'terminate', 'temporary_suspension')
                OR COALESCE(capability_restrictions->>'profile_editing', 'false') = 'true'
              )
            LIMIT 1`,
@@ -1241,27 +1243,48 @@ export class ModerationJobProcessor {
         if (typeof theme.pageBackgroundAssetSlug === "string" && theme.pageBackgroundAssetSlug) {
           assetSlugs.add(theme.pageBackgroundAssetSlug);
         }
+        if (typeof theme.paletteSlug === "string" && theme.paletteSlug) {
+          assetSlugs.add(theme.paletteSlug);
+        }
         if (typeof theme.pageBackgroundMediaId === "string" && theme.pageBackgroundMediaId) {
           mediaIds.add(theme.pageBackgroundMediaId);
         }
+        const collectBlocks = (blocksVal: unknown) => {
+          const blocks = Array.isArray(blocksVal) ? blocksVal : [];
+          for (const b of blocks) {
+            if (!b || typeof b !== "object") continue;
+            const bo = b as Record<string, unknown>;
+            if (typeof bo.assetSlug === "string" && bo.assetSlug) assetSlugs.add(bo.assetSlug);
+            if (typeof bo.mediaId === "string" && bo.mediaId) mediaIds.add(bo.mediaId);
+          }
+        };
         const sections = Array.isArray(doc.sections) ? doc.sections : [];
         for (const s of sections) {
           if (!s || typeof s !== "object") continue;
-          const style = ((s as Record<string, unknown>).style ?? {}) as Record<string, unknown>;
+          const secObj = s as Record<string, unknown>;
+          const style = (secObj.style ?? {}) as Record<string, unknown>;
           if (typeof style.backgroundAssetSlug === "string" && style.backgroundAssetSlug) {
             assetSlugs.add(style.backgroundAssetSlug);
           }
           if (typeof style.backgroundMediaId === "string" && style.backgroundMediaId) {
             mediaIds.add(style.backgroundMediaId);
           }
-          const blocks = Array.isArray((s as Record<string, unknown>).blocks)
-            ? ((s as Record<string, unknown>).blocks as unknown[])
-            : [];
-          for (const b of blocks) {
-            if (!b || typeof b !== "object") continue;
-            const bo = b as Record<string, unknown>;
-            if (typeof bo.assetSlug === "string" && bo.assetSlug) assetSlugs.add(bo.assetSlug);
-            if (typeof bo.mediaId === "string" && bo.mediaId) mediaIds.add(bo.mediaId);
+          collectBlocks(secObj.blocks);
+          const subsections = Array.isArray(secObj.subsections) ? secObj.subsections : [];
+          for (const sub of subsections) {
+            if (!sub || typeof sub !== "object") continue;
+            collectBlocks((sub as Record<string, unknown>).blocks);
+          }
+        }
+        const decorations = Array.isArray(doc.decorations) ? doc.decorations : [];
+        for (const d of decorations) {
+          if (!d || typeof d !== "object") continue;
+          const decObj = d as Record<string, unknown>;
+          if (typeof decObj.assetSlug === "string" && decObj.assetSlug) {
+            assetSlugs.add(decObj.assetSlug);
+          }
+          if (typeof decObj.mediaId === "string" && decObj.mediaId) {
+            mediaIds.add(decObj.mediaId);
           }
         }
         if (assetSlugs.size > 0) {
@@ -1353,6 +1376,72 @@ export class ModerationJobProcessor {
           [rev.user_id, nowIso],
         );
       }
+    }
+  }
+
+  /**
+   * Phase 5 Community Layout Moderation Outcome Hook:
+   * Automated moderation NEVER auto-publishes a community layout to the public library!
+   * - Automated clean/approved -> stays `pending_human_review` for human staff approval.
+   * - Automated rejected/quarantined/removed -> marks the community revision & unpublished layout accordingly.
+   */
+  private async applyPhase5CommunityLayoutOutcome(
+    client: {
+      query: <T extends Record<string, unknown> = Record<string, unknown>>(
+        text: string,
+        values?: unknown[],
+      ) => Promise<{ rows: T[] }>;
+    },
+    moderationItemId: string,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+    const revRes = await client.query<{
+      id: string;
+      layout_id: string;
+      status: string;
+    }>(
+      `SELECT id, layout_id, status
+       FROM app.community_layout_revisions
+       WHERE moderation_item_id = $1::uuid
+       LIMIT 1`,
+      [moderationItemId],
+    );
+    const rev = revRes.rows[0];
+    if (!rev) return;
+
+    // P5-CLS-06: Guard against delayed worker jobs overwriting human moderation decisions
+    if (rev.status !== "pending_automated_moderation" && rev.status !== "pending_human_review") {
+      return;
+    }
+
+    if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+      const nextStatus = targetState === "rejected" ? "rejected" : "quarantined";
+      await client.query(
+        `UPDATE app.community_layout_revisions
+         SET status = $2, updated_at = $3::timestamptz
+         WHERE id = $1::uuid
+           AND status IN ('pending_automated_moderation', 'pending_human_review')`,
+        [rev.id, nextStatus, nowIso],
+      );
+      await client.query(
+        `UPDATE app.community_layouts
+         SET status = CASE WHEN published_revision_id IS NULL THEN $2 ELSE status END,
+             updated_at = $3::timestamptz
+         WHERE id = $1::uuid
+           AND status IN ('pending_automated_moderation', 'pending_human_review')`,
+        [rev.layout_id, nextStatus, nowIso],
+      );
+    } else if (rev.status === "pending_automated_moderation") {
+      // Explicitly hold for human review — NEVER auto-publish!
+      await client.query(
+        `UPDATE app.community_layout_revisions
+         SET status = 'pending_human_review', updated_at = $2::timestamptz
+         WHERE id = $1::uuid
+           AND status = 'pending_automated_moderation'`,
+        [rev.id, nowIso],
+      );
     }
   }
 }

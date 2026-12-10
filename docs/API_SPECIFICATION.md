@@ -247,4 +247,25 @@ All authenticated Studio writes enforce `AuthSessionGuard`, `AuthCsrfGuard("auth
 ### Public Layout Retrieval & Internal Sandbox Fetch (`/v1/users/:username/layout`, `/v1/internal/sandbox/bundles/:tokenHash`)
 
 - `GET /v1/users/:username/layout` (`OptionalAuthSessionGuard`): enforces identical Phase 3 `ProfileVisibilityPolicyService.canViewProfile()` checks (returning `404 PROFILE_NOT_FOUND` on unauthorized/blocked/suspended targets), re-compiles on `CURRENT_SECURITY_POLICY_VERSION` drift, and mints a short-lived (`10m`) opaque capability URL to `SANDBOX_ORIGIN/render/:token`.
-- `GET /v1/internal/sandbox/bundles/:tokenHash` (HMAC-SHA256 authenticated via `x-sandbox-timestamp` + `x-sandbox-signature`, zero session cookies): consumed solely by `apps/sandbox-renderer`; enforces strict 64-hex `tokenHash`, constant-time signature comparison, ±60s replay window, and `410 GONE` on expired bundles.
+- `GET /v1/internal/sandbox/bundles/:tokenHash` (HMAC-SHA256 authenticated via `x-sandbox-key-id` + `x-sandbox-timestamp` + `x-sandbox-signature`, canonical `v1:<keyId>:<ts>:GET:<hash>`, zero session cookies): consumed solely by `apps/sandbox-renderer`; enforces strict 64-hex `tokenHash`, constant-time signature comparison, ±60s replay window, live target-user/session/visibility/asset revocation checks, and `410 GONE` on expired or revoked bundles.
+
+## Phase 5 — Expanded Retro Asset Library & Community Layouts (Local/CI Only)
+
+### Public & Authenticated Studio Asset Discovery & Streaming (`/v1/studio/*`)
+- `GET /v1/studio/assets` (`OptionalAuthSessionGuard`): paginated (`24`/page default, max `120`) indexed query over 1,285 active approved assets with `assetType`, `category`, `aesthetic`, `dominantColor`, `collection`, `q` (safe `ESCAPE '!'`), `freeOnly`, `favoritesOnly`, `recentOnly`, `sort`.
+- `GET /v1/studio/asset-categories` & `GET /v1/studio/asset-collections`: returns 28 creative categories and 8 curated official packs.
+- `GET /v1/studio/assets/:slug`: returns full provenance, license, description, and `asset_versions` history.
+- `GET /v1/studio/assets/:slug/file?variant=display|thumb`: verifies live `availability_status = 'active'` & `moderation_status = 'approved'` (immediate `404` on revocation) and streams verified WebP bytes from `bucketApproved` with `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy: cross-origin`, `Cache-Control: no-store`.
+
+### Community Layouts Library & Creator Submissions (`/v1/layouts/*`)
+- `GET /v1/layouts` (`OptionalAuthSessionGuard`): paginated discovery (`tab=featured|official|popular|newest|favorites`, `category`, `aesthetic`, `q`), hiding suspended/terminated authors and mutually blocked users.
+- `GET /v1/layouts/categories`, `GET /v1/layouts/:slug`, `GET /v1/layouts/:slug/source` (approved sanitized HTML/CSS + SHA-256 + referenced asset slugs only — zero private author data).
+- `POST /v1/layouts/:slug/preview` (`OptionalAuthSessionGuard`): mints short-TTL (`3m`) synthetic-demo bundle (`sourceKind: "community_layout_preview"`).
+- `POST /v1/layouts/:slug/apply` (`AuthSessionGuard`, `AuthCsrfGuard`): one-click apply with automatic pre-apply backup revision, non-destructive user-content merge, `derived_from_layout_id` provenance, deduplicated `community_layout_applications` (excluding self-apply), and optional `publishNow`.
+- `POST|DELETE /v1/layouts/:slug/favorite` & `POST /v1/layouts/:slug/report` (creates real `app.moderation_cases` row).
+- `GET /v1/layouts/mine`, `POST /v1/layouts/submissions`, `POST /v1/layouts/submissions/:layoutId/revisions`, `POST /v1/layouts/submissions/:layoutId/withdraw`, `POST /v1/layouts/submissions/:layoutId/retire`: enforces adult-only age band, active standing, 10/24h velocity limit, personal-data redactor, AST sanitization, impersonation scanner, prohibited duplicate SHA-256 block, Phase 2 Moderation Gateway, and mandatory `pending_human_review` hold.
+
+### Administration Asset & Community Layout Governance (`/v1/admin/assets/*`, `/v1/admin/layouts/*`)
+- Strictly gated by `AuthSessionGuard`, `RbacPermissionGuard`, live staff MFA, `AuthCsrfGuard` on writes, and Step-Up MFA (`requireStepUp: true`) on `assets.revoke` and `layouts.revoke`.
+- `GET /v1/admin/assets/overview`, `GET /v1/admin/assets`, `PATCH /v1/admin/assets/:assetId` (`assets.manage`), `POST /v1/admin/assets/:assetId/revoke` (`assets.revoke`, Step-Up MFA).
+- `GET /v1/admin/layouts/overview`, `GET /v1/admin/layouts`, `GET /v1/admin/layouts/:layoutId`, `POST /v1/admin/layouts/:layoutId/preview` (isolated `admin_layout_preview` token), `POST /v1/admin/layouts/:layoutId/decision` (`layouts.review`), `POST /v1/admin/layouts/:layoutId/feature` (`layouts.feature`), `POST /v1/admin/layouts/:layoutId/revoke` (`layouts.revoke`, Step-Up MFA), `POST /v1/admin/layouts/official` (`layouts.official.publish`).

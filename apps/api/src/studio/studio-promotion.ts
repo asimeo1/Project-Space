@@ -252,27 +252,48 @@ function extractRefsFromDocumentJson(doc: Record<string, unknown> | null | undef
   if (typeof theme?.pageBackgroundAssetSlug === "string" && theme.pageBackgroundAssetSlug) {
     assetSlugs.add(theme.pageBackgroundAssetSlug);
   }
+  if (typeof theme?.paletteSlug === "string" && theme.paletteSlug) {
+    assetSlugs.add(theme.paletteSlug);
+  }
   if (typeof theme?.pageBackgroundMediaId === "string" && theme.pageBackgroundMediaId) {
     mediaIds.add(theme.pageBackgroundMediaId);
   }
+  const collectBlocks = (blocksVal: unknown) => {
+    const blocks = Array.isArray(blocksVal) ? blocksVal : [];
+    for (const b of blocks) {
+      if (!b || typeof b !== "object") continue;
+      const obj = b as Record<string, unknown>;
+      if (typeof obj.assetSlug === "string" && obj.assetSlug) assetSlugs.add(obj.assetSlug);
+      if (typeof obj.mediaId === "string" && obj.mediaId) mediaIds.add(obj.mediaId);
+    }
+  };
   const sections = Array.isArray(doc.sections) ? doc.sections : [];
   for (const s of sections) {
     if (!s || typeof s !== "object") continue;
-    const style = (s as Record<string, unknown>).style as Record<string, unknown> | undefined;
+    const secObj = s as Record<string, unknown>;
+    const style = secObj.style as Record<string, unknown> | undefined;
     if (typeof style?.backgroundAssetSlug === "string" && style.backgroundAssetSlug) {
       assetSlugs.add(style.backgroundAssetSlug);
     }
     if (typeof style?.backgroundMediaId === "string" && style.backgroundMediaId) {
       mediaIds.add(style.backgroundMediaId);
     }
-    const blocks = Array.isArray((s as Record<string, unknown>).blocks)
-      ? ((s as Record<string, unknown>).blocks as unknown[])
-      : [];
-    for (const b of blocks) {
-      if (!b || typeof b !== "object") continue;
-      const obj = b as Record<string, unknown>;
-      if (typeof obj.assetSlug === "string" && obj.assetSlug) assetSlugs.add(obj.assetSlug);
-      if (typeof obj.mediaId === "string" && obj.mediaId) mediaIds.add(obj.mediaId);
+    collectBlocks(secObj.blocks);
+    const subsections = Array.isArray(secObj.subsections) ? secObj.subsections : [];
+    for (const sub of subsections) {
+      if (!sub || typeof sub !== "object") continue;
+      collectBlocks((sub as Record<string, unknown>).blocks);
+    }
+  }
+  const decorations = Array.isArray(doc.decorations) ? doc.decorations : [];
+  for (const d of decorations) {
+    if (!d || typeof d !== "object") continue;
+    const decObj = d as Record<string, unknown>;
+    if (typeof decObj.assetSlug === "string" && decObj.assetSlug) {
+      assetSlugs.add(decObj.assetSlug);
+    }
+    if (typeof decObj.mediaId === "string" && decObj.mediaId) {
+      mediaIds.add(decObj.mediaId);
     }
   }
   return { assetSlugs: [...assetSlugs], mediaIds: [...mediaIds] };

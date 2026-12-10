@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { publicApiRequest } from "../lib/public-api";
 import { RetroIcon } from "./RetroIcon";
 
@@ -53,6 +53,15 @@ export function ContactPanel({
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportCategory, setReportCategory] = useState<string>("harassment_or_abuse");
   const [reportDetails, setReportDetails] = useState("");
+
+  useEffect(() => {
+    if (!showReportModal) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowReportModal(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showReportModal]);
 
   async function handleFriendAction() {
     if (!isAuthenticated || isOwner) return;

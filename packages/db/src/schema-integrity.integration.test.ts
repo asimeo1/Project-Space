@@ -429,7 +429,7 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       // 5. Upgrade forward from approved foundation 0003 -> 0004..0011 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(13);
+      expect(afterLatest.migrations).toHaveLength(15);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -437,6 +437,14 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "account_abuse_signals",
           "account_appeals",
           "account_enforcements",
+          "asset_collection_items",
+          "asset_collections",
+          "asset_versions",
+          "community_layout_applications",
+          "community_layout_favorites",
+          "community_layout_revisions",
+          "community_layouts",
+          "creative_categories",
           "evidence_access_history",
           "favorites",
           "featured_friends",
@@ -466,6 +474,7 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "profile_social_handles",
           "profiles",
           "sandbox_render_bundles",
+          "security_revocations",
           "user_blocks",
           "user_favorite_assets",
         ].sort(),

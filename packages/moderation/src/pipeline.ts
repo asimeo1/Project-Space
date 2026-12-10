@@ -112,7 +112,13 @@ export interface UnifiedModerationOutcome {
 const LOW_OCR_CONFIDENCE_THRESHOLD = 0.65;
 
 function inferLinkContext(contentType: ModerationContentType): LinkContextScope {
-  if (contentType === "profile_layout_html_css") return "layout_html_css";
+  if (
+    contentType === "profile_layout_html_css" ||
+    contentType === "community_layout_submission" ||
+    contentType === "studio_asset_submission"
+  ) {
+    return "layout_html_css";
+  }
   if (contentType === "profile_bio" || contentType === "profile_interests") return "profile_social";
   return "general_ugc";
 }

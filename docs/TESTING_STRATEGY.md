@@ -101,4 +101,13 @@ CI must exist **before** substantial auth implementation completes (milestone 1A
 - Trusted proxy IP handling  
 - Sensitive information redaction from logs  
 
+### Phase 5 Asset Library & Community Layouts verification suite
+
+- Asset generator integrity & WCAG AA palette verification (`scripts/generate-phase5-assets.mjs` + `scripts/generate-asset-contact-sheet.mjs`: 1,200 unique SHA-256 hashes, 0 external URLs, 960 WebP objects synced to S3Mock)
+- Database migration `0013` & least-privilege runtime role enforcement (`packages/db/src/foundation.integration.test.ts` on PG 16 & PG 17)
+- Community Layouts & Asset Governance API integration tests (`apps/api/src/layouts/phase5-layouts.integration.test.ts`: paginated discovery, WebP streaming & immediate `404` on revoke, adult-only submission gate, impersonation rejection, personal-data redaction, mandatory `pending_human_review`, staff approval, One-Click Apply backup/merge/deduplication, atomic Step-Up MFA revocation fallback)
+- Worker integration tests (`apps/worker/src/phase5-workers.integration.test.ts`: `PopularityMetricsWorker` 50/35/15 formula & `SecurityRevocationWorker` blast-radius propagation under `retro_worker_runtime`)
+- Bounded local catalogue benchmarks (`scripts/benchmark-phase5-catalogue.mjs`)
+- Headless Chromium E2E spec (`apps/web/e2e/phase5-assets-layouts.spec.ts`)
+
 Do not claim tests passed unless executed.

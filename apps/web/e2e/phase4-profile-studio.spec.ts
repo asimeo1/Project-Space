@@ -121,11 +121,13 @@ test.describe("Phase 4: Global Courier New Typography, Profile Studio & Adversar
     const previewSrc = await previewIframe.getAttribute("src");
     expect(previewSrc).toMatch(/^http:\/\/127\.0\.0\.1:3005\/render\/[A-Za-z0-9_-]+$/);
 
-    // 5. Browse curated starter retro palettes & apply Neon Arcade palette
+    // 5. Browse curated retro palettes & apply Neon Arcade palette
     await page.getByRole("button", { name: "Theme" }).click();
     await page.getByRole("button", { name: /browse 12 retro palettes/i }).click();
-    await expect(page.getByRole("dialog", { name: /starter asset browser/i })).toBeVisible();
-    const neonCard = page.locator('[data-asset-slug="pal_neon_arcade"]');
+    const assetDialog = page.getByRole("dialog", { name: /retro asset library browser/i });
+    await expect(assetDialog).toBeVisible();
+    await assetDialog.getByPlaceholder(/Search 1,200\+ patterns/i).fill("Neon Arcade");
+    const neonCard = assetDialog.locator('[data-asset-slug="pal_neon_arcade"]');
     await expect(neonCard).toBeVisible();
     await neonCard.getByRole("button", { name: "Apply" }).click();
 

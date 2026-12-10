@@ -33,7 +33,16 @@ export interface CuratedStudioFont {
     | "georgia"
     | "times_new_roman"
     | "garamond"
-    | "comic_retro";
+    | "comic_retro"
+    | "impact_poster"
+    | "palatino_vintage"
+    | "century_gothic"
+    | "consolas_crt"
+    | "gill_sans_mod"
+    | "rockwell_slab"
+    | "copperplate_goth"
+    | "optima_botanical"
+    | "charcoal_arcade";
   label: string;
   category: "monospace" | "sans_serif" | "serif" | "retro_display";
   cssStack: string;
@@ -123,6 +132,69 @@ export const CURATED_STUDIO_FONTS: readonly CuratedStudioFont[] = [
     category: "retro_display",
     cssStack: '"Comic Sans MS", "Chalkboard SE", cursive, sans-serif',
     sampleText: "Kawaii sticker scrapbook & doodle corner!",
+  },
+  {
+    id: "impact_poster",
+    label: "Impact Zine Headline",
+    category: "retro_display",
+    cssStack: 'Impact, "Arial Black", sans-serif',
+    sampleText: "LOUD ZINE HEADER // 2003 PUNK SHOW",
+  },
+  {
+    id: "palatino_vintage",
+    label: "Palatino Vintage Serif",
+    category: "serif",
+    cssStack: '"Palatino Linotype", "Book Antiqua", Palatino, serif',
+    sampleText: "Vintage paper journal & timeless essays",
+  },
+  {
+    id: "century_gothic",
+    label: "Century Geometric Sans",
+    category: "sans_serif",
+    cssStack: '"Century Gothic", Futura, Arial, sans-serif',
+    sampleText: "Y2K clean geometric studio showcase",
+  },
+  {
+    id: "consolas_crt",
+    label: "Consolas Crisp CRT",
+    category: "monospace",
+    cssStack: 'Consolas, "Courier New", monospace',
+    sampleText: "SYSTEM READY // RETRO CODE TERMINAL",
+  },
+  {
+    id: "gill_sans_mod",
+    label: "Gill Sans Editorial",
+    category: "sans_serif",
+    cssStack: '"Gill Sans", "Trebuchet MS", sans-serif',
+    sampleText: "Minimalist classic indie portfolio",
+  },
+  {
+    id: "rockwell_slab",
+    label: "Rockwell Retro Slab",
+    category: "serif",
+    cssStack: 'Rockwell, "Courier Bold", Georgia, serif',
+    sampleText: "Bold slab-serif music & vinyl notes",
+  },
+  {
+    id: "copperplate_goth",
+    label: "Copperplate Gothic Caps",
+    category: "retro_display",
+    cssStack: 'Copperplate, "Times New Roman", serif',
+    sampleText: "GOTHIC ARCHIVE & MIDNIGHT CHAPTER",
+  },
+  {
+    id: "optima_botanical",
+    label: "Optima Botanical Humanist",
+    category: "sans_serif",
+    cssStack: 'Optima, Candara, "Trebuchet MS", sans-serif',
+    sampleText: "Botanical scrapbook & soft daylight",
+  },
+  {
+    id: "charcoal_arcade",
+    label: "System UI Bold Arcade",
+    category: "monospace",
+    cssStack: 'ui-monospace, "SFMono-Regular", Menlo, monospace',
+    sampleText: "HIGH SCORE 999999 // ARCADE READY",
   },
 ] as const;
 

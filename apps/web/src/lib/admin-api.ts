@@ -32,7 +32,7 @@ export interface StaffRbacContext {
 async function adminFetch<T>(
   path: string,
   options: {
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
     body?: unknown;
     csrfToken?: string;
   } = {},
@@ -1094,6 +1094,252 @@ export function setMediaLegalHold(
   return adminFetch<AdminMediaQueueItem>(`/api/admin/moderation/media/${mediaId}/legal-hold`, {
     method: "POST",
     body: input,
+    csrfToken,
+  });
+}
+
+// ==================== PHASE 5: ASSET LIBRARY & COMMUNITY LAYOUTS ADMIN ====================
+
+export interface AdminAssetsOverviewResponse {
+  metrics: {
+    totalAssets: number;
+    activeAssets: number;
+    revokedAssets: number;
+    retiredAssets: number;
+    pendingAssets: number;
+    collectionsCount: number;
+    categoriesCount: number;
+    revocationsCount: number;
+  };
+  byType: Array<{ assetType: string; count: number }>;
+}
+
+export interface AdminAssetRow {
+  id: string;
+  slug: string;
+  name: string;
+  assetType: string;
+  category: string;
+  aesthetic: string;
+  dominantColor: string;
+  sourceType: string;
+  licenseSpdx: string;
+  creatorAttribution: string;
+  entitlementTier: string;
+  moderationStatus: string;
+  availabilityStatus: string;
+  revocationReason: string | null;
+  revokedAt: string | null;
+  assetVersion: number;
+  sha256Hash: string | null;
+  updatedAt: string;
+}
+
+export interface AdminLayoutsOverviewResponse {
+  metrics: {
+    totalLayouts: number;
+    publishedLayouts: number;
+    officialLayouts: number;
+    pendingHumanReview: number;
+    featuredLayouts: number;
+    quarantinedOrRemoved: number;
+    totalQualifiedApplies: number;
+    totalFavorites: number;
+  };
+}
+
+export interface AdminLayoutRow {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  layoutKind: string;
+  categorySlug: string;
+  aesthetic: string;
+  status: string;
+  isFeatured: boolean;
+  favoritesCount: number;
+  qualifiedApplyCount: number;
+  popularityScore: number;
+  publishedAt: string | null;
+  updatedAt: string;
+  authorUsername: string;
+  latestRevisionId: string | null;
+  latestRevisionNumber: number;
+  latestRevisionStatus: string | null;
+  latestPolicyVersion: string | null;
+}
+
+export interface AdminLayoutDetailResponse {
+  layout: {
+    id: string;
+    slug: string;
+    title: string;
+    description: string;
+    layoutKind: string;
+    category: string;
+    aesthetic: string;
+    status: string;
+    isFeatured: boolean;
+    revocationReason: string | null;
+  };
+  affectedProfilesCount: number;
+  revisions: Array<{
+    id: string;
+    revisionNumber: number;
+    changeSummary: string;
+    status: string;
+    securityPolicyVersion: string;
+    sourceSha256: string;
+    sanitizedHtml: string;
+    sanitizedCss: string;
+    assetRefs: string[];
+    reviewNotes: string | null;
+    reviewedByUserId: string | null;
+    reviewedAt: string | null;
+    createdAt: string;
+  }>;
+}
+
+export function fetchAdminAssetsOverview() {
+  return adminFetch<AdminAssetsOverviewResponse>("/api/admin/assets/overview");
+}
+
+export function fetchAdminAssets(params: {
+  assetType?: string;
+  availabilityStatus?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params.assetType) sp.set("assetType", params.assetType);
+  if (params.availabilityStatus) sp.set("availabilityStatus", params.availabilityStatus);
+  if (params.q) sp.set("q", params.q);
+  if (params.page) sp.set("page", String(params.page));
+  if (params.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{
+    items: AdminAssetRow[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/api/admin/assets${qs ? `?${qs}` : ""}`);
+}
+
+export function updateAdminAsset(
+  assetId: string,
+  input: { availabilityStatus?: "active" | "retired" },
+  csrfToken: string,
+) {
+  return adminFetch<{ id: string; slug: string; availabilityStatus: string }>(
+    `/api/admin/assets/${encodeURIComponent(assetId)}`,
+    {
+      method: "PATCH",
+      body: input,
+      csrfToken,
+    },
+  );
+}
+
+export function revokeAdminAsset(assetId: string, reason: string, csrfToken: string) {
+  return adminFetch<{
+    revocationId: string;
+    affectedProfilesCount: number;
+    revokedBundlesCount: number;
+  }>(`/api/admin/assets/${encodeURIComponent(assetId)}/revoke`, {
+    method: "POST",
+    body: { reason },
+    csrfToken,
+  });
+}
+
+export function fetchAdminLayoutsOverview() {
+  return adminFetch<AdminLayoutsOverviewResponse>("/api/admin/layouts/overview");
+}
+
+export function fetchAdminLayouts(params: {
+  status?: string;
+  layoutKind?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params.status) sp.set("status", params.status);
+  if (params.layoutKind) sp.set("layoutKind", params.layoutKind);
+  if (params.q) sp.set("q", params.q);
+  if (params.page) sp.set("page", String(params.page));
+  if (params.limit) sp.set("limit", String(params.limit));
+  const qs = sp.toString();
+  return adminFetch<{
+    items: AdminLayoutRow[];
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  }>(`/api/admin/layouts${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchAdminLayoutDetail(layoutId: string) {
+  return adminFetch<AdminLayoutDetailResponse>(
+    `/api/admin/layouts/${encodeURIComponent(layoutId)}`,
+  );
+}
+
+export function createAdminLayoutPreview(layoutId: string, csrfToken: string, revisionId?: string) {
+  return adminFetch<{
+    sandboxRenderUrl: string;
+    expiresAt: string;
+    revisionId: string;
+    revisionNumber: number;
+    securityPolicyVersion: string;
+  }>(`/api/admin/layouts/${encodeURIComponent(layoutId)}/preview`, {
+    method: "POST",
+    body: revisionId ? { revisionId } : {},
+    csrfToken,
+  });
+}
+
+export function decideAdminLayout(
+  layoutId: string,
+  input: {
+    decision: "approve" | "reject" | "request_changes" | "quarantine" | "retire" | "restore";
+    notes: string;
+    revisionId?: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{ layoutId: string; slug: string; status: string; decision: string }>(
+    `/api/admin/layouts/${encodeURIComponent(layoutId)}/decision`,
+    {
+      method: "POST",
+      body: input,
+      csrfToken,
+    },
+  );
+}
+
+export function setAdminLayoutFeatured(layoutId: string, isFeatured: boolean, csrfToken: string) {
+  return adminFetch<{ layoutId: string; isFeatured: boolean }>(
+    `/api/admin/layouts/${encodeURIComponent(layoutId)}/feature`,
+    {
+      method: "POST",
+      body: { isFeatured },
+      csrfToken,
+    },
+  );
+}
+
+export function revokeAdminLayout(layoutId: string, reason: string, csrfToken: string) {
+  return adminFetch<{
+    revocationId: string;
+    affectedProfilesCount: number;
+    revokedBundlesCount: number;
+  }>(`/api/admin/layouts/${encodeURIComponent(layoutId)}/revoke`, {
+    method: "POST",
+    body: { reason },
     csrfToken,
   });
 }

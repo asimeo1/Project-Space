@@ -40,12 +40,12 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
       const tables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
-      expect(tables.rows[0]?.n).toBe(60);
+      expect(tables.rows[0]?.n).toBe(69);
 
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(13);
+      expect(migs.rows[0]?.n).toBe(15);
     } finally {
       await verifyPool.end();
     }
@@ -130,12 +130,12 @@ describe("P1B-03 PostgreSQL migration concurrency control and failure recovery",
       const tables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
-      expect(tables.rows[0]?.n).toBe(60);
+      expect(tables.rows[0]?.n).toBe(69);
 
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(13);
+      expect(migs.rows[0]?.n).toBe(15);
     } finally {
       await verifyPool.end();
     }

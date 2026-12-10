@@ -92,7 +92,7 @@ Browser clients do not use JWT access/refresh pairs in Phase 1.
 
 ## Sandbox pointer (P0-06)
 
-See Profile Customisation sandbox trust boundary. Prefer separate registrable domain; no auth cookies; iframe sandbox + CSP; credential-free content delivery.
+See Profile Customisation sandbox trust boundary (`SANDBOX_THREAT_MODEL.md`) and Community Layouts revocation & impersonation controls (`COMMUNITY_LAYOUTS_SPECIFICATION.md`). Prefer separate registrable domain; no auth cookies; iframe `sandbox=""` + fail-closed CSP; versioned HMAC key ring (`v1:<keyId>:<ts>:GET:<hash>`); credential-free content delivery; Step-Up MFA atomic revocation (`SecurityRevocationService`) invalidating sandbox bundles and enforcing automatic Standard Profile fallback.
 
 ## Local vs production config (P0-03)
 

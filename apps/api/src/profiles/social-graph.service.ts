@@ -821,6 +821,17 @@ export class SocialGraphService {
           ),
         );
 
+      // P4-REC-01: Eagerly revoke active sandbox render bundles between blocker and blocked user
+      await tx.execute(sql`
+        UPDATE app.sandbox_render_bundles
+        SET revoked_at = ${now}
+        WHERE revoked_at IS NULL
+          AND (
+            (target_user_id = ${actorSession.userId}::uuid AND viewer_user_id = ${blockedUserId}::uuid)
+            OR (target_user_id = ${blockedUserId}::uuid AND viewer_user_id = ${actorSession.userId}::uuid)
+          )
+      `);
+
       await recordAuditLog(tx, {
         category: "social.user_blocked",
         actorUserId: actorSession.userId,

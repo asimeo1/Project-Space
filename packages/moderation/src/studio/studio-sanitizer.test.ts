@@ -5,6 +5,7 @@ import {
   buildPortableExport,
   compileLayoutForSandbox,
   generateLayoutSource,
+  redactLayoutForCommunitySubmission,
   sanitizeStudioCss,
   sanitizeStudioHtml,
   syncCodeToDocument,
@@ -220,5 +221,68 @@ describe("Phase 4 canonical layout engine, bidirectional sync, SpaceHey import &
     );
     // Unresolved ps-media:// dropped when allowPlaceholders === false
     expect(res.css).not.toContain("99999999-9999-4999-8999-999999999999");
+  });
+
+  it("P5-CLS-01: strips personal /v1/media/<uuid> URLs, data-ps-media, emails, and ps-media:// from community submissions and portable exports", () => {
+    const doc = createDefaultProfileLayoutDocument();
+    const secretUuid = "33333333-3333-4333-8333-333333333333";
+    doc.customCss = `.ps-box { background-image: url("/v1/media/${secretUuid}/file?variant=display"); /* contact@example.org */ }`;
+    doc.advancedCodeIslands = [
+      {
+        id: "island-1",
+        label: "Secret Island",
+        kind: "html",
+        source: `<div data-ps-media="${secretUuid}"><img src="http://127.0.0.1:4000/v1/media/${secretUuid}/file?variant=display" alt="me"></div>`,
+      },
+    ];
+    doc.decorations[0] = {
+      ...doc.decorations[0]!,
+      enabled: true,
+      caption: "Email private@example.com for details",
+      mediaId: secretUuid,
+    };
+
+    const { redactedDocument } = redactLayoutForCommunitySubmission(doc, "Retro Synth Template");
+    expect(redactedDocument.customCss).not.toContain(secretUuid);
+    expect(redactedDocument.customCss).not.toContain("contact@example.org");
+    expect(redactedDocument.advancedCodeIslands[0]?.source).not.toContain(secretUuid);
+    expect(redactedDocument.advancedCodeIslands[0]?.source).not.toContain("data-ps-media");
+    expect(redactedDocument.decorations[0]?.caption).not.toContain("private@example.com");
+
+    // Even if a raw /v1/media/<uuid> URL is injected directly into sanitizer with allowPersonalMediaUrls: false, it is blocked
+    const htmlRes = sanitizeStudioHtml(
+      `<img src="http://127.0.0.1:4000/v1/media/${secretUuid}/file?variant=display" alt="x"><img src="http://127.0.0.1:4000/v1/studio/assets/retro-stars/file?variant=display" alt="ok">`,
+      { allowPersonalMediaUrls: false },
+    );
+    expect(htmlRes.html).not.toContain(secretUuid);
+    expect(htmlRes.html).toContain("/v1/studio/assets/retro-stars/file?variant=display");
+    expect(htmlRes.referencedAssetSlugs).toContain("retro-stars");
+
+    const cssRes = sanitizeStudioCss(
+      `.ps-a { background-image: url("/v1/media/${secretUuid}/file?variant=display"); } .ps-b { background-image: url("/v1/studio/assets/retro-stars/file?variant=display"); }`,
+      { allowPersonalMediaUrls: false },
+    );
+    expect(cssRes.css).not.toContain(secretUuid);
+    expect(cssRes.css).toContain("/v1/studio/assets/retro-stars/file?variant=display");
+    expect(cssRes.referencedAssetSlugs).toContain("retro-stars");
+
+    // Portable export redacts customCss & advancedCodeIslands too
+    const exported = buildPortableExport(doc, "<div/>", ".ps-a {}");
+    expect(JSON.stringify(exported)).not.toContain(secretUuid);
+  });
+
+  it("P4-REC-03: syncCodeToDocument preserves hidden sections, CSS islands, and non-boilerplate @media blocks", () => {
+    const doc = createDefaultProfileLayoutDocument();
+    doc.sections[0]!.visible = false;
+    doc.advancedCodeIslands = [
+      { id: "css-1", label: "CSS Island", kind: "css", source: ".ps-custom { color: #ff00aa; }" },
+    ];
+    const generated = generateLayoutSource(doc);
+    const customCss = `${generated.css}\n@media (max-width: 720px) { .ps-profile-section { padding: 4px; } }`;
+    const synced = syncCodeToDocument(generated.html, customCss, doc);
+    expect(synced.document.sections[0]?.visible).toBe(false);
+    expect(synced.document.advancedCodeIslands.some((i) => i.kind === "css")).toBe(true);
+    expect(synced.document.customCss).toContain("@media");
+    expect(synced.document.customCss).toContain("padding");
   });
 });
