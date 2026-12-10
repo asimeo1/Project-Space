@@ -13,7 +13,14 @@ export type AuthRateLimitControl =
   | "session_create"
   | "sensitive_account_change"
   | "mfa_verify"
-  | "global_auth";
+  | "global_auth"
+  | "social_write"
+  | "social_read_signal"
+  | "social_report"
+  | "social_search"
+  | "media_stream"
+  | "forum_write"
+  | "forum_search";
 
 export type RateLimitDimension = "ip" | "identifier" | "account" | "session" | "global";
 
@@ -29,6 +36,13 @@ const VALID_CONTROLS = new Set<AuthRateLimitControl>([
   "sensitive_account_change",
   "mfa_verify",
   "global_auth",
+  "social_write",
+  "social_read_signal",
+  "social_report",
+  "social_search",
+  "media_stream",
+  "forum_write",
+  "forum_search",
 ]);
 
 const VALID_DIMENSIONS = new Set<RateLimitDimension>([
@@ -798,6 +812,95 @@ export class AuthRateLimitService {
             subject: accountId,
             limit: this.limits.mfaVerifyPerAccount15m,
             windowSeconds: 900,
+          });
+        }
+        break;
+
+      case "social_write":
+      case "forum_write":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 180,
+            windowSeconds: 900,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: 120,
+            windowSeconds: 900,
+          });
+        }
+        break;
+
+      case "social_read_signal":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 120,
+            windowSeconds: 900,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: 60,
+            windowSeconds: 900,
+          });
+        }
+        break;
+
+      case "social_report":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 40,
+            windowSeconds: 3600,
+          });
+        }
+        if (accountId) {
+          buckets.push({
+            control,
+            dimension: "account",
+            subject: accountId,
+            limit: 25,
+            windowSeconds: 3600,
+          });
+        }
+        break;
+
+      case "social_search":
+      case "forum_search":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 180,
+            windowSeconds: 300,
+          });
+        }
+        break;
+
+      case "media_stream":
+        if (ip) {
+          buckets.push({
+            control,
+            dimension: "ip",
+            subject: ip,
+            limit: 600,
+            windowSeconds: 300,
           });
         }
         break;

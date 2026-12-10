@@ -6,6 +6,7 @@ import {
   bulletinRevisions,
   bulletins,
   mediaObjects,
+  moderationItems,
   notificationPreferences,
   notifications,
 } from "@retro-social/db";
@@ -49,8 +50,10 @@ export class BulletinsNotificationsService {
         id: mediaObjects.id,
         ownerUserId: mediaObjects.ownerUserId,
         uploadState: mediaObjects.uploadState,
+        moderationState: moderationItems.lifecycleState,
       })
       .from(mediaObjects)
+      .innerJoin(moderationItems, eq(moderationItems.id, mediaObjects.moderationItemId))
       .where(inArray(mediaObjects.id, unique));
 
     if (rows.length !== unique.length) {
@@ -68,7 +71,7 @@ export class BulletinsNotificationsService {
           message: "You can only attach images uploaded by your own account.",
         });
       }
-      if (r.uploadState !== "approved") {
+      if (r.uploadState !== "approved" || r.moderationState !== "approved") {
         throw new AuthApiError({
           statusCode: HttpStatus.BAD_REQUEST,
           code: "MEDIA_NOT_APPROVED",
@@ -149,6 +152,7 @@ export class BulletinsNotificationsService {
           bodyText,
           visibility: input.visibility,
           mediaId: verifiedMediaIds[0] ?? null,
+          mediaIdsJson: verifiedMediaIds,
           status: "pending_moderation",
           createdAt: now,
           updatedAt: now,
@@ -170,11 +174,12 @@ export class BulletinsNotificationsService {
       return { bulletinId: bul!.id, revisionId: rev!.id };
     });
 
+    // C-1: Unique per-revision externalRefId
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "bulletin",
-        externalRefId: created.bulletinId,
+        externalRefId: `bulletin:${created.bulletinId}:rev:1`,
         text: `${subject}\n${bodyText}`,
         visibilityScope: input.visibility,
         assessSynchronously: true,
@@ -227,11 +232,26 @@ export class BulletinsNotificationsService {
       .where(eq(bulletins.id, bulletinId))
       .limit(1);
 
-    if (!existing || existing.status === "deleted" || existing.status === "removed") {
+    const isExpired =
+      existing?.status === "expired" ||
+      (existing?.expiresAt && existing.expiresAt.getTime() <= now.getTime());
+    if (
+      !existing ||
+      existing.status === "deleted" ||
+      existing.status === "removed" ||
+      existing.status === "quarantined" ||
+      existing.status === "rejected" ||
+      isExpired
+    ) {
+      const forbiddenState =
+        existing &&
+        (existing.status === "quarantined" || existing.status === "rejected" || isExpired);
       throw new AuthApiError({
-        statusCode: HttpStatus.NOT_FOUND,
-        code: "BULLETIN_NOT_FOUND",
-        message: "Bulletin not found.",
+        statusCode: forbiddenState ? HttpStatus.FORBIDDEN : HttpStatus.NOT_FOUND,
+        code: forbiddenState ? "BULLETIN_EDIT_FORBIDDEN_STATE" : "BULLETIN_NOT_FOUND",
+        message: forbiddenState
+          ? "Moderated, rejected, or expired bulletins cannot be self-edited."
+          : "Bulletin not found.",
       });
     }
     if (existing.authorUserId !== session.userId) {
@@ -251,13 +271,41 @@ export class BulletinsNotificationsService {
       .select({ mediaObjectId: bulletinMedia.mediaObjectId })
       .from(bulletinMedia)
       .where(eq(bulletinMedia.bulletinId, bulletinId));
+    const existingMediaIds = existingMedia.map((m) => m.mediaObjectId);
 
-    const nextRevNum = existing.latestRevisionNumber + 1;
-    const revId = await withTransaction(this.dbHandle.db, async (tx) => {
+    // H-11 & C-2: Lock bulletin row FOR UPDATE to allocate revision atomically & verify mutable state
+    const { revId, nextRevNum } = await withTransaction(this.dbHandle.db, async (tx) => {
+      const locked = await tx.execute(sql`
+        SELECT status, latest_revision_number, expires_at
+        FROM app.bulletins
+        WHERE id = ${bulletinId}::uuid
+        FOR UPDATE
+      `);
+      const lockRow = locked.rows[0] as
+        { status: string; latest_revision_number: number; expires_at: Date | null } | undefined;
+      const lockExpired =
+        lockRow?.status === "expired" ||
+        (lockRow?.expires_at && new Date(lockRow.expires_at).getTime() <= now.getTime());
+      if (
+        !lockRow ||
+        lockRow.status === "deleted" ||
+        lockRow.status === "removed" ||
+        lockRow.status === "quarantined" ||
+        lockRow.status === "rejected" ||
+        lockExpired
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "BULLETIN_EDIT_FORBIDDEN_STATE",
+          message: "Bulletin cannot be edited in its current state.",
+        });
+      }
+
+      const allocatedRevNum = Number(lockRow.latest_revision_number) + 1;
       await tx
         .update(bulletins)
         .set({
-          latestRevisionNumber: nextRevNum,
+          latestRevisionNumber: allocatedRevNum,
           repliesEnabled: nextRepliesEnabled,
           updatedAt: now,
         })
@@ -268,24 +316,26 @@ export class BulletinsNotificationsService {
         .values({
           bulletinId,
           authorUserId: session.userId,
-          revisionNumber: nextRevNum,
+          revisionNumber: allocatedRevNum,
           subject: nextSubject,
           bodyText: nextBody,
           visibility: nextVisibility,
-          mediaId: existingMedia[0]?.mediaObjectId ?? null,
+          mediaId: existingMediaIds[0] ?? null,
+          mediaIdsJson: existingMediaIds,
           status: "pending_moderation",
           createdAt: now,
           updatedAt: now,
         })
         .returning();
-      return rev!.id;
+      return { revId: rev!.id, nextRevNum: allocatedRevNum };
     });
 
+    // C-1: Unique per-revision externalRefId
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "bulletin",
-        externalRefId: bulletinId,
+        externalRefId: `bulletin:${bulletinId}:rev:${nextRevNum}`,
         text: `${nextSubject}\n${nextBody}`,
         visibilityScope: nextVisibility,
         assessSynchronously: true,
@@ -672,12 +722,18 @@ export class BulletinsNotificationsService {
           author_user_id: string;
           visibility: string;
           status: string;
+          expires_at: Date | null;
         }>(
-          `SELECT author_user_id, visibility, status FROM app.bulletins WHERE id = $1::uuid LIMIT 1`,
+          `SELECT author_user_id, visibility, status, expires_at FROM app.bulletins WHERE id = $1::uuid LIMIT 1`,
           [r.target_id],
         );
         const row = bul.rows[0];
-        if (!row) {
+        if (
+          !row ||
+          (row.expires_at &&
+            new Date(row.expires_at).getTime() <= now.getTime() &&
+            row.author_user_id !== session.userId)
+        ) {
           stillVisible = false;
         } else {
           const dec = await this.visibilityPolicy.canViewContent({
@@ -688,6 +744,95 @@ export class BulletinsNotificationsService {
             now,
           });
           stillVisible = dec.allowed;
+        }
+      } else if (r.target_type === "comment") {
+        // H-3: Revalidate comment AND parent target visibility/expiry/blocks
+        const cRes = await this.dbHandle.pool.query<{
+          author_user_id: string;
+          status: string;
+          target_type: string;
+          target_id: string;
+        }>(
+          `SELECT author_user_id, status, target_type, target_id
+           FROM app.content_comments
+           WHERE id = $1::uuid
+           LIMIT 1`,
+          [r.target_id],
+        );
+        const cRow = cRes.rows[0];
+        if (!cRow || cRow.status !== "published" || blockedIds.includes(cRow.author_user_id)) {
+          stillVisible = false;
+        } else if (cRow.target_type === "post") {
+          const p = await this.dbHandle.pool.query<{
+            author_user_id: string;
+            visibility: string;
+            status: string;
+          }>(
+            `SELECT author_user_id, visibility, status FROM app.posts WHERE id = $1::uuid LIMIT 1`,
+            [cRow.target_id],
+          );
+          const pr = p.rows[0];
+          stillVisible = pr
+            ? (
+                await this.visibilityPolicy.canViewContent({
+                  authorUserId: pr.author_user_id,
+                  viewerUserId: session.userId,
+                  visibility: pr.visibility as SocialContentVisibility,
+                  status: pr.status,
+                  now,
+                })
+              ).allowed
+            : false;
+        } else if (cRow.target_type === "blog_entry") {
+          const b = await this.dbHandle.pool.query<{
+            author_user_id: string;
+            visibility: string;
+            status: string;
+          }>(
+            `SELECT author_user_id, visibility, status FROM app.blogs WHERE id = $1::uuid LIMIT 1`,
+            [cRow.target_id],
+          );
+          const br = b.rows[0];
+          stillVisible = br
+            ? (
+                await this.visibilityPolicy.canViewContent({
+                  authorUserId: br.author_user_id,
+                  viewerUserId: session.userId,
+                  visibility: br.visibility as SocialContentVisibility,
+                  status: br.status,
+                  now,
+                })
+              ).allowed
+            : false;
+        } else if (cRow.target_type === "bulletin") {
+          const bul = await this.dbHandle.pool.query<{
+            author_user_id: string;
+            visibility: string;
+            status: string;
+            expires_at: Date | null;
+          }>(
+            `SELECT author_user_id, visibility, status, expires_at FROM app.bulletins WHERE id = $1::uuid LIMIT 1`,
+            [cRow.target_id],
+          );
+          const br = bul.rows[0];
+          if (
+            !br ||
+            (br.expires_at &&
+              new Date(br.expires_at).getTime() <= now.getTime() &&
+              br.author_user_id !== session.userId)
+          ) {
+            stillVisible = false;
+          } else {
+            stillVisible = (
+              await this.visibilityPolicy.canViewContent({
+                authorUserId: br.author_user_id,
+                viewerUserId: session.userId,
+                visibility: br.visibility as SocialContentVisibility,
+                status: br.status,
+                now,
+              })
+            ).allowed;
+          }
         }
       }
 
@@ -705,12 +850,19 @@ export class BulletinsNotificationsService {
                 ? `/bulletins/${r.target_id}`
                 : "/notifications";
 
+      const aggregateCount =
+        typeof meta.count === "number"
+          ? meta.count
+          : typeof meta.aggregateCount === "number"
+            ? meta.aggregateCount
+            : 1;
+
       safeItems.push({
         id: r.id,
         eventType: r.event_type,
         targetType: r.target_type,
         targetId: r.target_id,
-        aggregateCount: typeof meta.aggregateCount === "number" ? meta.aggregateCount : 1,
+        aggregateCount,
         title: r.safe_summary,
         linkPath,
         isRead: r.read_at !== null,
@@ -725,7 +877,22 @@ export class BulletinsNotificationsService {
       });
     }
 
-    const unreadCount = safeItems.filter((i) => !i.isRead).length;
+    const totalUnreadRes = await this.dbHandle.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM app.notifications n
+       LEFT JOIN app.users u ON u.id = n.actor_user_id
+       WHERE n.recipient_user_id = $1::uuid
+         AND n.read_at IS NULL
+         AND (n.actor_user_id IS NULL OR NOT (n.actor_user_id = ANY($2::uuid[])))
+         AND (u.id IS NULL OR u.account_status IN ('active', 'restricted'))`,
+      [session.userId, blockedIds],
+    );
+    const invisibleUnreadInWindow =
+      res.rows.filter((r) => r.read_at === null).length - safeItems.filter((i) => !i.isRead).length;
+    const unreadCount = Math.max(
+      safeItems.filter((i) => !i.isRead).length,
+      Number(totalUnreadRes.rows[0]?.n ?? 0) - Math.max(0, invisibleUnreadInWindow),
+    );
     return { unreadCount, items: safeItems };
   }
 

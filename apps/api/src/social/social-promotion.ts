@@ -38,12 +38,82 @@ export interface Phase6ModerationPromotionResult {
   suppressed: boolean;
 }
 
-async function syncHashtagsInTx(
+const TERMINAL_OR_RESTRICTED_STATUSES = new Set([
+  "deleted",
+  "removed",
+  "quarantined",
+  "expired",
+  "hidden_by_author",
+]);
+
+async function isAuthorEligibleForPromotionInTx(
+  tx: TxHandle,
+  authorUserId: string,
+  now: Date,
+): Promise<boolean> {
+  const userRes = await tx.execute(sql`
+    SELECT account_status FROM app.users WHERE id = ${authorUserId}::uuid LIMIT 1
+  `);
+  const accountStatus = (userRes.rows[0] as { account_status?: string } | undefined)
+    ?.account_status;
+  if (accountStatus !== "active" && accountStatus !== "restricted") {
+    return false;
+  }
+  const enfRes = await tx.execute(sql`
+    SELECT 1 FROM app.account_enforcements
+    WHERE user_id = ${authorUserId}::uuid
+      AND status = 'active'
+      AND reversed_at IS NULL
+      AND expired_at IS NULL
+      AND (ends_at IS NULL OR ends_at > ${now.toISOString()}::timestamptz)
+      AND enforcement_type IN ('suspend', 'terminate', 'emergency_lock', 'mute')
+    LIMIT 1
+  `);
+  return enfRes.rows.length === 0;
+}
+
+async function areMediaObjectsApprovedInTx(
+  tx: TxHandle,
+  ownerUserId: string,
+  mediaIds: string[],
+): Promise<boolean> {
+  const unique = Array.from(new Set(mediaIds.filter(Boolean)));
+  if (unique.length === 0) return true;
+  for (const mediaId of unique) {
+    const res = await tx.execute(sql`
+      SELECT mo.upload_state, mi.lifecycle_state
+      FROM app.media_objects mo
+      JOIN app.moderation_items mi ON mi.id = mo.moderation_item_id
+      WHERE mo.id = ${mediaId}::uuid
+        AND mo.owner_user_id = ${ownerUserId}::uuid
+      LIMIT 1
+    `);
+    const row = res.rows[0] as { upload_state?: string; lifecycle_state?: string } | undefined;
+    if (!row || row.upload_state !== "approved" || row.lifecycle_state !== "approved") {
+      return false;
+    }
+  }
+  return true;
+}
+
+export async function isAuthorAdultVerifiedInTx(
+  tx: TxHandle,
+  authorUserId: string,
+): Promise<boolean> {
+  const res = await tx.execute(sql`
+    SELECT age_band FROM app.user_age_state WHERE user_id = ${authorUserId}::uuid LIMIT 1
+  `);
+  const ageBand = (res.rows[0] as { age_band?: string } | undefined)?.age_band;
+  return ageBand === "adult";
+}
+
+export async function syncHashtagsInTx(
   tx: TxHandle,
   targetType: "post" | "blog_entry" | "bulletin",
   targetId: string,
   normalizedTags: string[],
   now: Date,
+  isPublicEligible = false,
 ): Promise<void> {
   await tx
     .delete(contentHashtags)
@@ -66,6 +136,7 @@ async function syncHashtagsInTx(
         hashtagId: tagRow.id,
         targetType,
         targetId,
+        isPublicEligible,
         createdAt: now,
       })
       .onConflictDoNothing();
@@ -207,63 +278,88 @@ export async function applyPhase6SocialModerationOutcomeInTx(
     if (!post) return { handled: true, entityType: "post", promoted: false, suppressed: false };
 
     if (params.targetState === "approved") {
-      if (postRev.revision_number >= Number(post.published_revision_number)) {
-        await tx
-          .update(postRevisions)
-          .set({ status: "superseded", updatedAt: params.now })
-          .where(
-            and(eq(postRevisions.postId, post.id), eq(postRevisions.status, "approved_published")),
-          );
-        await tx
-          .update(postRevisions)
-          .set({ status: "approved_published", publishedAt: params.now, updatedAt: params.now })
-          .where(eq(postRevisions.id, postRev.id));
-
-        const isEdit = Number(post.published_revision_number) > 0;
-        await tx
-          .update(posts)
-          .set({
-            status: "published",
-            bodyText: postRev.body_text,
-            moodText: postRev.mood_text,
-            visibility: postRev.visibility,
-            publishedRevisionId: postRev.id,
-            publishedRevisionNumber: postRev.revision_number,
-            publishedAt: post.published_at ? new Date(post.published_at) : params.now,
-            editedAt: isEdit ? params.now : null,
-            updatedAt: params.now,
-          })
-          .where(eq(posts.id, post.id));
-
-        await tx.delete(postMedia).where(eq(postMedia.postId, post.id));
-        const mediaIds = Array.isArray(postRev.media_ids_json) ? postRev.media_ids_json : [];
-        for (let i = 0; i < mediaIds.length; i++) {
-          await tx
-            .insert(postMedia)
-            .values({
-              postId: post.id,
-              mediaObjectId: mediaIds[i]!,
-              sortOrder: i,
-              createdAt: params.now,
-            })
-            .onConflictDoNothing();
-        }
-
-        const tags = Array.isArray(postRev.hashtags_json) ? postRev.hashtags_json : [];
-        await syncHashtagsInTx(tx, "post", post.id, tags, params.now);
+      if (
+        TERMINAL_OR_RESTRICTED_STATUSES.has(post.status) ||
+        postRev.status !== "pending_moderation" ||
+        postRev.revision_number <= Number(post.published_revision_number)
+      ) {
         return {
           handled: true,
           entityType: "post",
           entityId: post.id,
-          promoted: true,
+          promoted: false,
           suppressed: false,
         };
       }
+
+      const mediaIds = Array.isArray(postRev.media_ids_json) ? postRev.media_ids_json : [];
+      const [authorOk, mediaOk] = await Promise.all([
+        isAuthorEligibleForPromotionInTx(tx, postRev.author_user_id, params.now),
+        areMediaObjectsApprovedInTx(tx, postRev.author_user_id, mediaIds),
+      ]);
+      if (!authorOk || !mediaOk) {
+        await tx
+          .update(postRevisions)
+          .set({ status: "rejected", updatedAt: params.now })
+          .where(eq(postRevisions.id, postRev.id));
+        return {
+          handled: true,
+          entityType: "post",
+          entityId: post.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      await tx
+        .update(postRevisions)
+        .set({ status: "superseded", updatedAt: params.now })
+        .where(
+          and(eq(postRevisions.postId, post.id), eq(postRevisions.status, "approved_published")),
+        );
+      await tx
+        .update(postRevisions)
+        .set({ status: "approved_published", publishedAt: params.now, updatedAt: params.now })
+        .where(eq(postRevisions.id, postRev.id));
+
+      const isEdit = Number(post.published_revision_number) > 0;
+      await tx
+        .update(posts)
+        .set({
+          status: "published",
+          bodyText: postRev.body_text,
+          moodText: postRev.mood_text,
+          visibility: postRev.visibility,
+          publishedRevisionId: postRev.id,
+          publishedRevisionNumber: postRev.revision_number,
+          publishedAt: post.published_at ? new Date(post.published_at) : params.now,
+          editedAt: isEdit ? params.now : null,
+          updatedAt: params.now,
+        })
+        .where(eq(posts.id, post.id));
+
+      await tx.delete(postMedia).where(eq(postMedia.postId, post.id));
+      for (let i = 0; i < mediaIds.length; i++) {
+        await tx
+          .insert(postMedia)
+          .values({
+            postId: post.id,
+            mediaObjectId: mediaIds[i]!,
+            sortOrder: i,
+            createdAt: params.now,
+          })
+          .onConflictDoNothing();
+      }
+
+      const tags = Array.isArray(postRev.hashtags_json) ? postRev.hashtags_json : [];
+      const authorIsAdult = await isAuthorAdultVerifiedInTx(tx, postRev.author_user_id);
+      const isPublicEligible = postRev.visibility === "public" && authorIsAdult;
+      await syncHashtagsInTx(tx, "post", post.id, tags, params.now, isPublicEligible);
       return {
         handled: true,
         entityType: "post",
         entityId: post.id,
-        promoted: false,
+        promoted: true,
         suppressed: false,
       };
     }
@@ -359,7 +455,36 @@ export async function applyPhase6SocialModerationOutcomeInTx(
     }
 
     if (params.targetState === "approved") {
-      if (cRev.revision_number >= Number(comment.published_revision_number)) {
+      if (
+        TERMINAL_OR_RESTRICTED_STATUSES.has(comment.status) ||
+        cRev.status !== "pending_moderation" ||
+        cRev.revision_number <= Number(comment.published_revision_number)
+      ) {
+        return {
+          handled: true,
+          entityType: "comment",
+          entityId: comment.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      const authorOk = await isAuthorEligibleForPromotionInTx(tx, cRev.author_user_id, params.now);
+      if (!authorOk) {
+        await tx
+          .update(contentCommentRevisions)
+          .set({ status: "rejected", updatedAt: params.now })
+          .where(eq(contentCommentRevisions.id, cRev.id));
+        return {
+          handled: true,
+          entityType: "comment",
+          entityId: comment.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      if (cRev.revision_number > Number(comment.published_revision_number)) {
         const wasPublished = comment.status === "published";
         await tx
           .update(contentCommentRevisions)
@@ -662,7 +787,46 @@ export async function applyPhase6SocialModerationOutcomeInTx(
         };
       }
 
-      if (bRev.revision_number >= Number(blog.published_revision_number)) {
+      if (
+        TERMINAL_OR_RESTRICTED_STATUSES.has(blog.status) ||
+        (bRev.status !== "pending_moderation" && bRev.status !== "scheduled") ||
+        bRev.revision_number <= Number(blog.published_revision_number)
+      ) {
+        return {
+          handled: true,
+          entityType: "blog_entry",
+          entityId: blog.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      const inlineIdsCheck = Array.isArray(bRev.inline_media_ids_json)
+        ? bRev.inline_media_ids_json
+        : [];
+      const allBlogMediaIds = [
+        ...(bRev.cover_media_id ? [bRev.cover_media_id] : []),
+        ...inlineIdsCheck,
+      ];
+      const [authorOk, mediaOk] = await Promise.all([
+        isAuthorEligibleForPromotionInTx(tx, blog.author_user_id, params.now),
+        areMediaObjectsApprovedInTx(tx, blog.author_user_id, allBlogMediaIds),
+      ]);
+      if (!authorOk || !mediaOk) {
+        await tx
+          .update(blogRevisions)
+          .set({ status: "rejected", updatedAt: params.now })
+          .where(eq(blogRevisions.id, bRev.id));
+        return {
+          handled: true,
+          entityType: "blog_entry",
+          entityId: blog.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      if (bRev.revision_number > Number(blog.published_revision_number)) {
         const qualityOutcome = await runInlineBlogQualityAssessmentInTx(tx, {
           blogId: blog.id,
           blogRevisionId: bRev.id,
@@ -752,20 +916,39 @@ export async function applyPhase6SocialModerationOutcomeInTx(
         }
 
         const tags = Array.isArray(bRev.hashtags_json) ? bRev.hashtags_json : [];
+        const authorIsAdult = await isAuthorAdultVerifiedInTx(tx, blog.author_user_id);
+        const isPublicEligible =
+          nextBlogStatus === "published" && bRev.visibility === "public" && authorIsAdult;
         await syncHashtagsInTx(
           tx,
           "blog_entry",
           blog.id,
           nextBlogStatus === "published" ? tags : [],
           params.now,
+          isPublicEligible,
         );
 
         if (isFirstPublish && nextBlogStatus === "published" && bRev.visibility !== "private") {
-          const subs = await tx.execute(sql`
-            SELECT subscriber_user_id FROM app.blog_subscriptions
-            WHERE author_user_id = ${blog.author_user_id}::uuid
-            LIMIT 250
-          `);
+          // H-3: Only notify subscribers who are permitted to view this entry (friends check for friends_only or minor authors)
+          const requiresFriendship = bRev.visibility === "friends_only" || !authorIsAdult;
+          const subs = requiresFriendship
+            ? await tx.execute(sql`
+                SELECT bs.subscriber_user_id
+                FROM app.blog_subscriptions bs
+                JOIN app.friendships f
+                  ON (f.user_low_id = LEAST(bs.subscriber_user_id, bs.author_user_id)
+                      AND f.user_high_id = GREATEST(bs.subscriber_user_id, bs.author_user_id))
+                WHERE bs.author_user_id = ${blog.author_user_id}::uuid
+                LIMIT 250
+              `)
+            : await tx.execute(sql`
+                SELECT subscriber_user_id FROM app.blog_subscriptions
+                WHERE author_user_id = ${blog.author_user_id}::uuid
+                LIMIT 250
+              `);
+          const safeSummary = requiresFriendship
+            ? "New blog entry from a friend you subscribe to"
+            : `New blog entry: ${bRev.title.slice(0, 80)}`;
           for (const sub of subs.rows as Array<{ subscriber_user_id: string }>) {
             await emitGroupedNotificationInTx(tx, {
               recipientUserId: sub.subscriber_user_id,
@@ -774,7 +957,7 @@ export async function applyPhase6SocialModerationOutcomeInTx(
               targetType: "blog_entry",
               targetId: blog.id,
               groupKey: `blog_sub:${blog.id}`,
-              safeSummary: `New blog entry: ${bRev.title.slice(0, 80)}`,
+              safeSummary,
               linkPath: `/blog/${blog.slug}`,
               now: params.now,
             });
@@ -855,7 +1038,7 @@ export async function applyPhase6SocialModerationOutcomeInTx(
   // ---- 4. Bulletin Revisions ----
   const bulRevRes = await tx.execute(sql`
     SELECT id, bulletin_id, author_user_id, revision_number, subject, body_text, visibility,
-           media_id, status
+           media_id, media_ids_json, status
     FROM app.bulletin_revisions
     WHERE moderation_item_id = ${params.moderationItemId}::uuid
     ORDER BY revision_number DESC
@@ -872,6 +1055,7 @@ export async function applyPhase6SocialModerationOutcomeInTx(
         body_text: string;
         visibility: string;
         media_id: string | null;
+        media_ids_json: string[];
         status: string;
       }
     | undefined;
@@ -898,62 +1082,91 @@ export async function applyPhase6SocialModerationOutcomeInTx(
     }
 
     if (params.targetState === "approved") {
-      if (bulRev.revision_number >= Number(bul.published_revision_number)) {
-        await tx
-          .update(bulletinRevisions)
-          .set({ status: "superseded", updatedAt: params.now })
-          .where(
-            and(
-              eq(bulletinRevisions.bulletinId, bul.id),
-              eq(bulletinRevisions.status, "approved_published"),
-            ),
-          );
-        await tx
-          .update(bulletinRevisions)
-          .set({ status: "approved_published", updatedAt: params.now })
-          .where(eq(bulletinRevisions.id, bulRev.id));
-
-        const defaultExpiry = new Date(params.now.getTime() + 72 * 3_600_000);
-        await tx
-          .update(bulletins)
-          .set({
-            status: "published",
-            subject: bulRev.subject,
-            bodyText: bulRev.body_text,
-            visibility: bulRev.visibility,
-            publishedRevisionId: bulRev.id,
-            publishedRevisionNumber: bulRev.revision_number,
-            publishedAt: bul.published_at ? new Date(bul.published_at) : params.now,
-            expiresAt: bul.expires_at ? new Date(bul.expires_at) : defaultExpiry,
-            editedAt: Number(bul.published_revision_number) > 0 ? params.now : null,
-            updatedAt: params.now,
-          })
-          .where(eq(bulletins.id, bul.id));
-
-        await tx.delete(bulletinMedia).where(eq(bulletinMedia.bulletinId, bul.id));
-        if (bulRev.media_id) {
-          await tx
-            .insert(bulletinMedia)
-            .values({
-              bulletinId: bul.id,
-              mediaObjectId: bulRev.media_id,
-              createdAt: params.now,
-            })
-            .onConflictDoNothing();
-        }
+      if (
+        TERMINAL_OR_RESTRICTED_STATUSES.has(bul.status) ||
+        bulRev.status !== "pending_moderation" ||
+        bulRev.revision_number <= Number(bul.published_revision_number)
+      ) {
         return {
           handled: true,
           entityType: "bulletin",
           entityId: bul.id,
-          promoted: true,
+          promoted: false,
           suppressed: false,
         };
+      }
+
+      const mediaIds =
+        Array.isArray(bulRev.media_ids_json) && bulRev.media_ids_json.length > 0
+          ? bulRev.media_ids_json
+          : bulRev.media_id
+            ? [bulRev.media_id]
+            : [];
+      const [authorOk, mediaOk] = await Promise.all([
+        isAuthorEligibleForPromotionInTx(tx, bulRev.author_user_id, params.now),
+        areMediaObjectsApprovedInTx(tx, bulRev.author_user_id, mediaIds),
+      ]);
+      if (!authorOk || !mediaOk) {
+        await tx
+          .update(bulletinRevisions)
+          .set({ status: "rejected", updatedAt: params.now })
+          .where(eq(bulletinRevisions.id, bulRev.id));
+        return {
+          handled: true,
+          entityType: "bulletin",
+          entityId: bul.id,
+          promoted: false,
+          suppressed: false,
+        };
+      }
+
+      await tx
+        .update(bulletinRevisions)
+        .set({ status: "superseded", updatedAt: params.now })
+        .where(
+          and(
+            eq(bulletinRevisions.bulletinId, bul.id),
+            eq(bulletinRevisions.status, "approved_published"),
+          ),
+        );
+      await tx
+        .update(bulletinRevisions)
+        .set({ status: "approved_published", updatedAt: params.now })
+        .where(eq(bulletinRevisions.id, bulRev.id));
+
+      const defaultExpiry = new Date(params.now.getTime() + 72 * 3_600_000);
+      await tx
+        .update(bulletins)
+        .set({
+          status: "published",
+          subject: bulRev.subject,
+          bodyText: bulRev.body_text,
+          visibility: bulRev.visibility,
+          publishedRevisionId: bulRev.id,
+          publishedRevisionNumber: bulRev.revision_number,
+          publishedAt: bul.published_at ? new Date(bul.published_at) : params.now,
+          expiresAt: bul.expires_at ? new Date(bul.expires_at) : defaultExpiry,
+          editedAt: Number(bul.published_revision_number) > 0 ? params.now : null,
+          updatedAt: params.now,
+        })
+        .where(eq(bulletins.id, bul.id));
+
+      await tx.delete(bulletinMedia).where(eq(bulletinMedia.bulletinId, bul.id));
+      for (const mId of mediaIds) {
+        await tx
+          .insert(bulletinMedia)
+          .values({
+            bulletinId: bul.id,
+            mediaObjectId: mId,
+            createdAt: params.now,
+          })
+          .onConflictDoNothing();
       }
       return {
         handled: true,
         entityType: "bulletin",
         entityId: bul.id,
-        promoted: false,
+        promoted: true,
         suppressed: false,
       };
     }
@@ -981,6 +1194,9 @@ export async function applyPhase6SocialModerationOutcomeInTx(
           .update(bulletins)
           .set({ status: nextStatus, updatedAt: params.now })
           .where(eq(bulletins.id, bul.id));
+        await tx.execute(sql`
+          DELETE FROM app.notifications WHERE target_type = 'bulletin' AND target_id = ${bul.id}::uuid
+        `);
       }
       return {
         handled: true,

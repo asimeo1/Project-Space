@@ -11,7 +11,7 @@ function AdminContentInner() {
     Array<{
       id: string;
       authorUsername: string;
-      bodyText: string;
+      bodyPreview: string;
       visibility: string;
       status: string;
       createdAt: string;
@@ -23,7 +23,7 @@ function AdminContentInner() {
       targetType: string;
       targetId: string;
       authorUsername: string;
-      bodyText: string;
+      bodyPreview: string;
       status: string;
       createdAt: string;
     }>
@@ -31,7 +31,7 @@ function AdminContentInner() {
   const [hashtags, setHashtags] = useState<
     Array<{
       id: string;
-      normalizedTag: string;
+      tag: string;
       displayTag: string;
       status: string;
       usageCount: number;
@@ -50,7 +50,7 @@ function AdminContentInner() {
       setCounts(res.data.counts ?? {});
       setPosts(res.data.recentPosts ?? []);
       setComments(res.data.recentComments ?? []);
-      setHashtags(res.data.topHashtags ?? []);
+      setHashtags(res.data.hashtags ?? []);
     } else {
       setError(res.error.message);
     }
@@ -177,7 +177,7 @@ function AdminContentInner() {
                   <td style={{ padding: "6px" }}>@{p.authorUsername}</td>
                   <td style={{ padding: "6px" }}>{p.status}</td>
                   <td style={{ padding: "6px" }}>{p.visibility}</td>
-                  <td style={{ padding: "6px" }}>{p.bodyText.slice(0, 90)}</td>
+                  <td style={{ padding: "6px" }}>{(p.bodyPreview ?? "").slice(0, 90)}</td>
                   <td style={{ padding: "6px", display: "flex", gap: "4px" }}>
                     <button
                       type="button"
@@ -230,7 +230,7 @@ function AdminContentInner() {
                   <td style={{ padding: "6px" }}>@{c.authorUsername}</td>
                   <td style={{ padding: "6px" }}>{c.targetType}</td>
                   <td style={{ padding: "6px" }}>{c.status}</td>
-                  <td style={{ padding: "6px" }}>{c.bodyText.slice(0, 80)}</td>
+                  <td style={{ padding: "6px" }}>{(c.bodyPreview ?? "").slice(0, 80)}</td>
                   <td style={{ padding: "6px", display: "flex", gap: "4px" }}>
                     <button
                       type="button"

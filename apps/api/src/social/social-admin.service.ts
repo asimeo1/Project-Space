@@ -6,25 +6,35 @@ import {
   blogQualityAssessments,
   blogQualityConfigs,
   blogRankingConfigs,
+  blogRankingSnapshots,
+  blogRevisions,
   blogs,
   bulletins,
   contentComments,
   hashtags,
+  postRevisions,
   posts,
+  users,
 } from "@retro-social/db";
 import type { PermissionKey } from "@retro-social/db/client";
 import {
   desc,
   eq,
   recordAuditLog,
+  ROLE_KEYS,
   sql,
   withTransaction,
   type DbHandle,
 } from "@retro-social/db/client";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
-import { RbacService, type RbacRequestContext } from "../rbac/rbac.service.js";
+import {
+  RbacService,
+  type LiveAuthorizationSnapshot,
+  type RbacRequestContext,
+} from "../rbac/rbac.service.js";
 import { RemovalPropagationService } from "./removal-propagation.service.js";
+import { isAuthorAdultVerifiedInTx, syncHashtagsInTx } from "./social-promotion.js";
 
 /**
  * Phase 6 Social Content Admin, Bulletins Admin & Dedicated 13-View Blogs Admin Service.
@@ -49,8 +59,28 @@ export class SocialAdminService {
     permission: PermissionKey,
     ctx: RbacRequestContext,
     requireStepUp = false,
-  ) {
-    await this.rbacService.assertAuthorized(session, { permission, requireStepUp }, ctx);
+  ): Promise<LiveAuthorizationSnapshot> {
+    return this.rbacService.assertAuthorized(session, { permission, requireStepUp }, ctx);
+  }
+
+  private async assertHierarchyOverAuthor(
+    actorSnap: LiveAuthorizationSnapshot,
+    authorUserId: string,
+  ): Promise<void> {
+    if (authorUserId === actorSnap.userId) return;
+    const targetSnap = await this.rbacService.getLiveAuthorizationSnapshot(
+      this.dbHandle.db,
+      authorUserId,
+    );
+    if (!targetSnap.isStaff) return;
+    const actorIsOwner = actorSnap.roleKeys.includes(ROLE_KEYS.owner);
+    if (!actorIsOwner && targetSnap.highestRank >= actorSnap.highestRank) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "STAFF_HIERARCHY_VIOLATION",
+        message: "You cannot moderate or override content authored by equal or higher-tier staff.",
+      });
+    }
   }
 
   // ==================== SOCIAL CONTENT & HASHTAGS ADMIN ====================
@@ -167,10 +197,11 @@ export class SocialAdminService {
       targetId: string;
       action: "remove" | "quarantine" | "restore";
       reason: string;
+      caseId?: string | null;
     },
     now: Date = new Date(),
   ) {
-    await this.requirePerm(session, "content.moderate", ctx);
+    const actorSnap = await this.requirePerm(session, "content.moderate", ctx, true);
     const reason = input.reason.trim();
     if (reason.length < 3) {
       throw new AuthApiError({
@@ -180,18 +211,129 @@ export class SocialAdminService {
       });
     }
 
+    if (input.targetType === "post") {
+      const [p] = await this.dbHandle.db
+        .select({
+          id: posts.id,
+          authorUserId: posts.authorUserId,
+          publishedRevisionId: posts.publishedRevisionId,
+          visibility: posts.visibility,
+        })
+        .from(posts)
+        .where(eq(posts.id, input.targetId))
+        .limit(1);
+      if (!p) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "POST_NOT_FOUND",
+          message: "Post not found.",
+        });
+      }
+      await this.assertHierarchyOverAuthor(actorSnap, p.authorUserId);
+      if (input.action === "restore" && !p.publishedRevisionId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "NO_APPROVED_REVISION",
+          message: "Cannot restore a post that has no previously approved revision.",
+        });
+      }
+    } else {
+      const [c] = await this.dbHandle.db
+        .select({
+          id: contentComments.id,
+          authorUserId: contentComments.authorUserId,
+          publishedRevisionId: contentComments.publishedRevisionId,
+          status: contentComments.status,
+          targetType: contentComments.targetType,
+          targetId: contentComments.targetId,
+          parentCommentId: contentComments.parentCommentId,
+        })
+        .from(contentComments)
+        .where(eq(contentComments.id, input.targetId))
+        .limit(1);
+      if (!c) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "COMMENT_NOT_FOUND",
+          message: "Comment not found.",
+        });
+      }
+      await this.assertHierarchyOverAuthor(actorSnap, c.authorUserId);
+      if (input.action === "restore" && !c.publishedRevisionId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "NO_APPROVED_REVISION",
+          message: "Cannot restore a comment that has no previously approved revision.",
+        });
+      }
+    }
+
     await withTransaction(this.dbHandle.db, async (tx) => {
       if (input.action === "restore") {
         if (input.targetType === "post") {
-          await tx
+          const [restoredPost] = await tx
             .update(posts)
             .set({ status: "published", updatedAt: now })
-            .where(eq(posts.id, input.targetId));
+            .where(eq(posts.id, input.targetId))
+            .returning({
+              id: posts.id,
+              authorUserId: posts.authorUserId,
+              visibility: posts.visibility,
+              publishedRevisionId: posts.publishedRevisionId,
+            });
+          if (restoredPost?.publishedRevisionId) {
+            const [rev] = await tx
+              .select({ hashtagsJson: postRevisions.hashtagsJson })
+              .from(postRevisions)
+              .where(eq(postRevisions.id, restoredPost.publishedRevisionId))
+              .limit(1);
+            const isPublicEligible =
+              restoredPost.visibility === "public" &&
+              (await isAuthorAdultVerifiedInTx(tx, restoredPost.authorUserId));
+            await syncHashtagsInTx(
+              tx,
+              "post",
+              restoredPost.id,
+              ((rev?.hashtagsJson as string[]) ?? []).map((t) => String(t)),
+              now,
+              isPublicEligible,
+            );
+          }
         } else {
+          const [prev] = await tx
+            .select({
+              status: contentComments.status,
+              targetType: contentComments.targetType,
+              targetId: contentComments.targetId,
+              parentCommentId: contentComments.parentCommentId,
+            })
+            .from(contentComments)
+            .where(eq(contentComments.id, input.targetId))
+            .limit(1);
           await tx
             .update(contentComments)
             .set({ status: "published", updatedAt: now })
             .where(eq(contentComments.id, input.targetId));
+          if (prev && prev.status !== "published") {
+            if (prev.targetType === "post") {
+              await tx.execute(
+                sql`UPDATE app.posts SET comments_count = comments_count + 1, updated_at = ${now.toISOString()}::timestamptz WHERE id = ${prev.targetId}::uuid`,
+              );
+            } else if (prev.targetType === "blog_entry") {
+              await tx.execute(
+                sql`UPDATE app.blogs SET comments_count = comments_count + 1, updated_at = ${now.toISOString()}::timestamptz WHERE id = ${prev.targetId}::uuid`,
+              );
+            } else if (prev.targetType === "bulletin") {
+              await tx.execute(
+                sql`UPDATE app.bulletins SET replies_count = replies_count + 1, updated_at = ${now.toISOString()}::timestamptz WHERE id = ${prev.targetId}::uuid`,
+              );
+            }
+            if (prev.parentCommentId) {
+              await tx.execute(
+                sql`UPDATE app.content_comments SET replies_count = replies_count + 1, updated_at = ${now.toISOString()}::timestamptz WHERE id = ${prev.parentCommentId}::uuid`,
+              );
+            }
+          }
         }
       } else {
         await this.removalPropagation.propagateRemovalInTx(tx, {
@@ -208,7 +350,12 @@ export class SocialAdminService {
         outcome: "success",
         requestId: ctx.requestId,
         sourceContext: "admin_content_controller",
-        meta: { targetType: input.targetType, targetId: input.targetId, reason },
+        meta: {
+          targetType: input.targetType,
+          targetId: input.targetId,
+          reason,
+          ...(input.caseId ? { caseId: input.caseId } : {}),
+        },
       });
     });
 
@@ -227,7 +374,7 @@ export class SocialAdminService {
     input: { status: "active" | "restricted" | "blocked"; reason: string },
     now: Date = new Date(),
   ) {
-    await this.requirePerm(session, "hashtags.manage", ctx);
+    await this.requirePerm(session, "hashtags.manage", ctx, true);
     await withTransaction(this.dbHandle.db, async (tx) => {
       await tx
         .update(hashtags)
@@ -284,10 +431,39 @@ export class SocialAdminService {
     session: ValidatedSessionContext,
     ctx: RbacRequestContext,
     bulletinId: string,
-    input: { action: "remove" | "quarantine" | "expire" | "restore"; reason: string },
+    input: {
+      action: "remove" | "quarantine" | "expire" | "restore";
+      reason: string;
+      caseId?: string | null;
+    },
     now: Date = new Date(),
   ) {
-    await this.requirePerm(session, "bulletins.moderate", ctx);
+    const actorSnap = await this.requirePerm(session, "bulletins.moderate", ctx, true);
+    const [existing] = await this.dbHandle.db
+      .select({
+        id: bulletins.id,
+        authorUserId: bulletins.authorUserId,
+        publishedRevisionId: bulletins.publishedRevisionId,
+      })
+      .from(bulletins)
+      .where(eq(bulletins.id, bulletinId))
+      .limit(1);
+    if (!existing) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "BULLETIN_NOT_FOUND",
+        message: "Bulletin not found.",
+      });
+    }
+    await this.assertHierarchyOverAuthor(actorSnap, existing.authorUserId);
+    if (input.action === "restore" && !existing.publishedRevisionId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.CONFLICT,
+        code: "NO_APPROVED_REVISION",
+        message: "Cannot restore a bulletin that has no previously approved revision.",
+      });
+    }
+
     await withTransaction(this.dbHandle.db, async (tx) => {
       if (input.action === "restore") {
         await tx
@@ -313,7 +489,11 @@ export class SocialAdminService {
         outcome: "success",
         requestId: ctx.requestId,
         sourceContext: "admin_bulletins_controller",
-        meta: { bulletinId, reason: input.reason.trim() },
+        meta: {
+          bulletinId,
+          reason: input.reason.trim(),
+          ...(input.caseId ? { caseId: input.caseId } : {}),
+        },
       });
     });
     return { ok: true, bulletinId, action: input.action };
@@ -439,16 +619,48 @@ export class SocialAdminService {
       decision:
         "approve_discoverable" | "limit_promotion" | "reject_spam" | "quarantine_safety" | "remove";
       reason: string;
+      caseId?: string | null;
     },
     now: Date = new Date(),
   ) {
-    await this.requirePerm(session, "blogs.review", ctx);
+    const actorSnap = await this.requirePerm(session, "blogs.review", ctx, true);
     const reason = input.reason.trim();
     if (reason.length < 3) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
         code: "REASON_REQUIRED",
         message: "Audit reason is required for blog review overrides.",
+      });
+    }
+
+    const [existing] = await this.dbHandle.db
+      .select({
+        id: blogs.id,
+        authorUserId: blogs.authorUserId,
+        publishedRevisionId: blogs.publishedRevisionId,
+        visibility: blogs.visibility,
+      })
+      .from(blogs)
+      .where(eq(blogs.id, blogId))
+      .limit(1);
+    if (!existing) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "BLOG_NOT_FOUND",
+        message: "Blog entry not found.",
+      });
+    }
+    await this.assertHierarchyOverAuthor(actorSnap, existing.authorUserId);
+
+    // H-13: Never promote or publish an entry that has never passed safety moderation (published_revision_id IS NULL)
+    if (
+      (input.decision === "approve_discoverable" || input.decision === "limit_promotion") &&
+      !existing.publishedRevisionId
+    ) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.CONFLICT,
+        code: "NO_APPROVED_REVISION",
+        message: "Cannot promote a blog entry with no safety-approved published revision.",
       });
     }
 
@@ -463,6 +675,24 @@ export class SocialAdminService {
             updatedAt: now,
           })
           .where(eq(blogs.id, blogId));
+        if (existing.publishedRevisionId) {
+          const [rev] = await tx
+            .select({ hashtagsJson: blogRevisions.hashtagsJson })
+            .from(blogRevisions)
+            .where(eq(blogRevisions.id, existing.publishedRevisionId))
+            .limit(1);
+          const isPublicEligible =
+            existing.visibility === "public" &&
+            (await isAuthorAdultVerifiedInTx(tx, existing.authorUserId));
+          await syncHashtagsInTx(
+            tx,
+            "blog_entry",
+            blogId,
+            ((rev?.hashtagsJson as string[]) ?? []).map((t) => String(t)),
+            now,
+            isPublicEligible,
+          );
+        }
       } else if (input.decision === "limit_promotion") {
         await tx
           .update(blogs)
@@ -472,10 +702,19 @@ export class SocialAdminService {
             updatedAt: now,
           })
           .where(eq(blogs.id, blogId));
+        // H-13: Remove from editorial featured & ranking snapshots immediately
+        await tx.delete(blogFeaturedEntries).where(eq(blogFeaturedEntries.blogId, blogId));
+        await tx.delete(blogRankingSnapshots).where(eq(blogRankingSnapshots.blogId, blogId));
       } else if (input.decision === "reject_spam") {
+        await this.removalPropagation.propagateRemovalInTx(tx, {
+          targetType: "blog_entry",
+          targetId: blogId,
+          newStatus: "rejected",
+          now,
+        });
         await tx
           .update(blogs)
-          .set({ status: "rejected", qualityState: "rejected_spam", updatedAt: now })
+          .set({ qualityState: "rejected_spam", updatedAt: now })
           .where(eq(blogs.id, blogId));
       } else {
         await this.removalPropagation.propagateRemovalInTx(tx, {
@@ -492,7 +731,12 @@ export class SocialAdminService {
         outcome: "success",
         requestId: ctx.requestId,
         sourceContext: "admin_blogs_controller",
-        meta: { blogId, decision: input.decision, reason },
+        meta: {
+          blogId,
+          decision: input.decision,
+          reason,
+          ...(input.caseId ? { caseId: input.caseId } : {}),
+        },
       });
     });
 
@@ -629,6 +873,50 @@ export class SocialAdminService {
     return { config: created };
   }
 
+  /** Rollback / activate an existing quality config version (Step-Up MFA required) */
+  async activateQualityConfigVersion(
+    session: ValidatedSessionContext,
+    ctx: RbacRequestContext,
+    version: number,
+    notes: string,
+    now: Date = new Date(),
+  ) {
+    await this.requirePerm(session, "blogs.ai_quality.config", ctx, true);
+    const activated = await withTransaction(this.dbHandle.db, async (tx) => {
+      const [target] = await tx
+        .select()
+        .from(blogQualityConfigs)
+        .where(eq(blogQualityConfigs.version, version))
+        .limit(1);
+      if (!target) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "QUALITY_CONFIG_NOT_FOUND",
+          message: `Quality config version ${version} was not found.`,
+        });
+      }
+      await tx
+        .update(blogQualityConfigs)
+        .set({ isActive: false })
+        .where(eq(blogQualityConfigs.isActive, true));
+      const [updated] = await tx
+        .update(blogQualityConfigs)
+        .set({ isActive: true, activatedByUserId: session.userId, activatedAt: now })
+        .where(eq(blogQualityConfigs.version, version))
+        .returning();
+      await recordAuditLog(tx, {
+        actorUserId: session.userId,
+        category: "admin.blogs.quality_config.rollback_activated",
+        outcome: "success",
+        requestId: ctx.requestId,
+        sourceContext: "admin_blogs_controller",
+        meta: { version, notes: notes.trim() },
+      });
+      return updated!;
+    });
+    return { config: activated };
+  }
+
   /** View 7: Ranking Config (Read & Versioned Update with Step-Up MFA) */
   async listRankingConfigs(session: ValidatedSessionContext, ctx: RbacRequestContext) {
     await this.requirePerm(session, "blogs.ranking.config", ctx);
@@ -710,6 +998,50 @@ export class SocialAdminService {
     return { config: created };
   }
 
+  /** Rollback / activate an existing ranking config version (Step-Up MFA required) */
+  async activateRankingConfigVersion(
+    session: ValidatedSessionContext,
+    ctx: RbacRequestContext,
+    version: number,
+    notes: string,
+    now: Date = new Date(),
+  ) {
+    await this.requirePerm(session, "blogs.ranking.config", ctx, true);
+    const activated = await withTransaction(this.dbHandle.db, async (tx) => {
+      const [target] = await tx
+        .select()
+        .from(blogRankingConfigs)
+        .where(eq(blogRankingConfigs.version, version))
+        .limit(1);
+      if (!target) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "RANKING_CONFIG_NOT_FOUND",
+          message: `Ranking config version ${version} was not found.`,
+        });
+      }
+      await tx
+        .update(blogRankingConfigs)
+        .set({ isActive: false })
+        .where(eq(blogRankingConfigs.isActive, true));
+      const [updated] = await tx
+        .update(blogRankingConfigs)
+        .set({ isActive: true, activatedByUserId: session.userId, activatedAt: now })
+        .where(eq(blogRankingConfigs.version, version))
+        .returning();
+      await recordAuditLog(tx, {
+        actorUserId: session.userId,
+        category: "admin.blogs.ranking_config.rollback_activated",
+        outcome: "success",
+        requestId: ctx.requestId,
+        sourceContext: "admin_blogs_controller",
+        meta: { version, notes: notes.trim() },
+      });
+      return updated!;
+    });
+    return { config: activated };
+  }
+
   /** View 8: Engagement Fraud Signals Investigation */
   async listFraudSignals(session: ValidatedSessionContext, ctx: RbacRequestContext) {
     await this.requirePerm(session, "blogs.fraud.investigate", ctx);
@@ -743,11 +1075,13 @@ export class SocialAdminService {
         .returning();
 
       if (sig && dbStatus === "discounted" && sig.blogId) {
-        // Demote confirmed fraud blog from Top/Rising/For You organic discovery
+        // H-13: Demote confirmed fraud blog from Top/Rising/For You organic discovery & clear featured/ranking rows
         await tx
           .update(blogs)
           .set({ qualityState: "approved_limited_promotion", updatedAt: now })
           .where(eq(blogs.id, sig.blogId));
+        await tx.delete(blogFeaturedEntries).where(eq(blogFeaturedEntries.blogId, sig.blogId));
+        await tx.delete(blogRankingSnapshots).where(eq(blogRankingSnapshots.blogId, sig.blogId));
       }
 
       await recordAuditLog(tx, {
@@ -803,16 +1137,37 @@ export class SocialAdminService {
   ) {
     await this.requirePerm(session, "blogs.featured.manage", ctx);
     const [b] = await this.dbHandle.db
-      .select({ id: blogs.id, status: blogs.status, qualityState: blogs.qualityState })
+      .select({
+        id: blogs.id,
+        authorUserId: blogs.authorUserId,
+        visibility: blogs.visibility,
+        status: blogs.status,
+        qualityState: blogs.qualityState,
+        accountStatus: users.accountStatus,
+      })
       .from(blogs)
+      .innerJoin(users, eq(users.id, blogs.authorUserId))
       .where(eq(blogs.id, input.blogId))
       .limit(1);
 
-    if (!b || b.status !== "published" || b.qualityState !== "approved_discoverable") {
+    const adultVerified = b
+      ? await isAuthorAdultVerifiedInTx(this.dbHandle.db, b.authorUserId)
+      : false;
+
+    // H-13: Only public, published, approved_discoverable entries by active adult-verified authors may be featured
+    if (
+      !b ||
+      b.visibility !== "public" ||
+      b.status !== "published" ||
+      b.qualityState !== "approved_discoverable" ||
+      (b.accountStatus !== "active" && b.accountStatus !== "restricted") ||
+      !adultVerified
+    ) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
         code: "BLOG_NOT_ELIGIBLE_FOR_FEATURE",
-        message: "Only published, approved_discoverable blogs can be editorially featured.",
+        message:
+          "Only public, published, approved_discoverable blogs by active adult-verified authors can be editorially featured.",
       });
     }
 

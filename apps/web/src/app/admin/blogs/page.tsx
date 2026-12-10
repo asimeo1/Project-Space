@@ -38,6 +38,8 @@ const BLOGS_ADMIN_VIEWS: Array<{ id: BlogsAdminView; label: string }> = [
 function AdminBlogsPortalInner() {
   const { rbac, openStepUpDialog } = useAdminContext();
   const [view, setView] = useState<BlogsAdminView>("overview");
+  const [scheduledSubTab, setScheduledSubTab] = useState<"scheduled" | "official">("scheduled");
+
   const [overview, setOverview] = useState<Record<string, unknown>>({});
   const [blogs, setBlogs] = useState<Array<Record<string, unknown>>>([]);
   const [featured, setFeatured] = useState<Array<Record<string, unknown>>>([]);
@@ -49,6 +51,37 @@ function AdminBlogsPortalInner() {
   const [readingAggregates, setReadingAggregates] = useState<Array<Record<string, unknown>>>([]);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
 
+  // Editable Quality AI Config weights (sum = 100)
+  const [qForm, setQForm] = useState({
+    weightSubstance: 25,
+    weightCoherence: 15,
+    weightOriginality: 15,
+    weightCategoryRelevance: 10,
+    weightTitleConsistency: 10,
+    weightReaderValue: 15,
+    weightSpamFree: 10,
+    discoverableMinScore: 65,
+    limitedMinScore: 45,
+    reviewConfidenceMin: 0.72,
+    burstLimitPerHour: 4,
+  });
+
+  // Editable Ranking Config weights (sum = 100)
+  const [rForm, setRForm] = useState({
+    weightQuality: 35,
+    weightEngagement: 25,
+    weightReading: 15,
+    weightRecency: 10,
+    weightAuthorReliability: 10,
+    weightNewAuthorDiscovery: 5,
+  });
+
+  // Category edit state
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catDesc, setCatDesc] = useState("");
+  const [catProfile, setCatProfile] = useState("discussion");
+  const [catActive, setCatActive] = useState(true);
+
   const [reason, setReason] = useState("Editorial & quality governance action verified by staff.");
   const [featuredBlogId, setFeaturedBlogId] = useState("");
   const [badgeLabel, setBadgeLabel] = useState("Editor's Pick");
@@ -56,69 +89,72 @@ function AdminBlogsPortalInner() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadView = useCallback(async (targetView: BlogsAdminView) => {
-    setLoading(true);
-    setError(null);
-    if (targetView === "overview") {
-      const res = await socialApi.adminBlogsOverview();
-      if (res.ok) setOverview(res.data);
-      else setError(res.error.message);
-    } else if (
-      targetView === "review_queue" ||
-      targetView === "spam_queue" ||
-      targetView === "all_blogs" ||
-      targetView === "scheduled_official"
-    ) {
-      const filter =
-        targetView === "review_queue"
-          ? "review_queue"
-          : targetView === "spam_queue"
-            ? "spam_queue"
-            : targetView === "scheduled_official"
-              ? "scheduled"
-              : "all";
-      const res = await socialApi.adminListBlogs(filter);
-      if (res.ok) setBlogs(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "featured_blogs") {
-      const res = await socialApi.adminListFeaturedBlogs();
-      if (res.ok) setFeatured(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "quality_inspector") {
-      const res = await socialApi.adminListQualityAssessments();
-      if (res.ok) setAssessments(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "quality_config") {
-      const res = await socialApi.adminListQualityConfigs();
-      if (res.ok) setQualityConfigs(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "ranking_config") {
-      const res = await socialApi.adminListRankingConfigs();
-      if (res.ok) setRankingConfigs(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "fraud_signals") {
-      const res = await socialApi.adminListFraudSignals();
-      if (res.ok) setFraudSignals(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "categories") {
-      const res = await socialApi.adminListCategories();
-      if (res.ok) setCategories(res.data.items);
-      else setError(res.error.message);
-    } else if (targetView === "reading_analytics" || targetView === "audit_trail") {
-      const res = await socialApi.adminBlogsAnalytics();
-      if (res.ok) {
-        setReadingAggregates(res.data.readingAggregates ?? []);
-        setAuditLogs(res.data.recentAudits ?? []);
-      } else {
-        setError(res.error.message);
+  const loadView = useCallback(
+    async (targetView: BlogsAdminView, subTab: "scheduled" | "official" = scheduledSubTab) => {
+      setLoading(true);
+      setError(null);
+      if (targetView === "overview") {
+        const res = await socialApi.adminBlogsOverview();
+        if (res.ok) setOverview(res.data);
+        else setError(res.error.message);
+      } else if (
+        targetView === "review_queue" ||
+        targetView === "spam_queue" ||
+        targetView === "all_blogs" ||
+        targetView === "scheduled_official"
+      ) {
+        const filter =
+          targetView === "review_queue"
+            ? "review_queue"
+            : targetView === "spam_queue"
+              ? "spam_queue"
+              : targetView === "scheduled_official"
+                ? subTab
+                : "all";
+        const res = await socialApi.adminListBlogs(filter);
+        if (res.ok) setBlogs(res.data.items ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "featured_blogs") {
+        const res = await socialApi.adminListFeaturedBlogs();
+        if (res.ok) setFeatured(res.data.featured ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "quality_inspector") {
+        const res = await socialApi.adminListQualityAssessments();
+        if (res.ok) setAssessments(res.data.assessments ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "quality_config") {
+        const res = await socialApi.adminListQualityConfigs();
+        if (res.ok) setQualityConfigs(res.data.configs ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "ranking_config") {
+        const res = await socialApi.adminListRankingConfigs();
+        if (res.ok) setRankingConfigs(res.data.configs ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "fraud_signals") {
+        const res = await socialApi.adminListFraudSignals();
+        if (res.ok) setFraudSignals(res.data.signals ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "categories") {
+        const res = await socialApi.adminListCategories();
+        if (res.ok) setCategories(res.data.categories ?? []);
+        else setError(res.error.message);
+      } else if (targetView === "reading_analytics" || targetView === "audit_trail") {
+        const res = await socialApi.adminBlogsAnalytics();
+        if (res.ok) {
+          setReadingAggregates(res.data.readingAggregates ?? []);
+          setAuditLogs(res.data.auditTrail ?? []);
+        } else {
+          setError(res.error.message);
+        }
       }
-    }
-    setLoading(false);
-  }, []);
+      setLoading(false);
+    },
+    [scheduledSubTab],
+  );
 
   useEffect(() => {
-    void loadView(view);
-  }, [view, loadView]);
+    void loadView(view, scheduledSubTab);
+  }, [view, scheduledSubTab, loadView]);
 
   function handleStepUpError(code: string, message: string) {
     setError(message);
@@ -149,24 +185,24 @@ function AdminBlogsPortalInner() {
     setNotice(null);
     setError(null);
     const res = await socialApi.adminCreateQualityConfig(
-      {
-        weightSubstance: 25,
-        weightCoherence: 15,
-        weightOriginality: 15,
-        weightCategoryRelevance: 10,
-        weightTitleConsistency: 10,
-        weightReaderValue: 15,
-        weightSpamFree: 10,
-        discoverableMinScore: 65,
-        limitedMinScore: 45,
-        reviewConfidenceMin: 0.72,
-        burstLimitPerHour: 4,
-        notes: reason,
-      },
+      { ...qForm, notes: reason },
       rbac.csrfToken,
     );
     if (res.ok) {
       setNotice("Published new Blog Quality config version (Step-Up MFA verified).");
+      await loadView("quality_config");
+    } else {
+      handleStepUpError(res.error.code, res.error.message);
+    }
+  }
+
+  async function rollbackQualityConfig(version: number) {
+    if (!rbac?.csrfToken) return;
+    setNotice(null);
+    setError(null);
+    const res = await socialApi.adminActivateQualityConfig(version, reason, rbac.csrfToken);
+    if (res.ok) {
+      setNotice(`Activated Quality config version v${version}.`);
       await loadView("quality_config");
     } else {
       handleStepUpError(res.error.code, res.error.message);
@@ -178,19 +214,24 @@ function AdminBlogsPortalInner() {
     setNotice(null);
     setError(null);
     const res = await socialApi.adminCreateRankingConfig(
-      {
-        weightQuality: 35,
-        weightEngagement: 25,
-        weightReading: 15,
-        weightRecency: 10,
-        weightAuthorReliability: 10,
-        weightNewAuthorDiscovery: 5,
-        notes: reason,
-      },
+      { ...rForm, notes: reason },
       rbac.csrfToken,
     );
     if (res.ok) {
       setNotice("Published new Blog Ranking config version (Step-Up MFA verified).");
+      await loadView("ranking_config");
+    } else {
+      handleStepUpError(res.error.code, res.error.message);
+    }
+  }
+
+  async function rollbackRankingConfig(version: number) {
+    if (!rbac?.csrfToken) return;
+    setNotice(null);
+    setError(null);
+    const res = await socialApi.adminActivateRankingConfig(version, reason, rbac.csrfToken);
+    if (res.ok) {
+      setNotice(`Activated Ranking config version v${version}.`);
       await loadView("ranking_config");
     } else {
       handleStepUpError(res.error.code, res.error.message);
@@ -226,6 +267,54 @@ function AdminBlogsPortalInner() {
       setError(res.error.message);
     }
   }
+
+  async function unfeatureBlog(blogId: string) {
+    if (!rbac?.csrfToken) return;
+    setNotice(null);
+    setError(null);
+    const res = await socialApi.adminUnfeatureBlog(blogId, rbac.csrfToken);
+    if (res.ok) {
+      setNotice(`Removed editorial feature for ${blogId.slice(0, 8)}.`);
+      await loadView("featured_blogs");
+    } else {
+      setError(res.error.message);
+    }
+  }
+
+  async function saveCategoryEdit() {
+    if (!rbac?.csrfToken || !editingCatId) return;
+    setNotice(null);
+    setError(null);
+    const res = await socialApi.adminUpdateCategory(
+      editingCatId,
+      { description: catDesc, qualityProfileKey: catProfile, isActive: catActive },
+      rbac.csrfToken,
+    );
+    if (res.ok) {
+      setNotice("Blog category metadata updated.");
+      setEditingCatId(null);
+      await loadView("categories");
+    } else {
+      setError(res.error.message);
+    }
+  }
+
+  const qualityWeightSum =
+    qForm.weightSubstance +
+    qForm.weightCoherence +
+    qForm.weightOriginality +
+    qForm.weightCategoryRelevance +
+    qForm.weightTitleConsistency +
+    qForm.weightReaderValue +
+    qForm.weightSpamFree;
+
+  const rankingWeightSum =
+    rForm.weightQuality +
+    rForm.weightEngagement +
+    rForm.weightReading +
+    rForm.weightRecency +
+    rForm.weightAuthorReliability +
+    rForm.weightNewAuthorDiscovery;
 
   return (
     <div style={{ display: "grid", gap: "14px" }}>
@@ -277,6 +366,27 @@ function AdminBlogsPortalInner() {
           {BLOGS_ADMIN_VIEWS.find((v) => v.id === view)?.label}
         </div>
         <div className="admin-panel-body" style={{ overflowX: "auto" }}>
+          {view === "scheduled_official" && (
+            <div style={{ display: "flex", gap: "6px", marginBottom: "10px" }}>
+              <button
+                type="button"
+                className="admin-btn"
+                style={{ fontWeight: scheduledSubTab === "scheduled" ? 700 : 400 }}
+                onClick={() => setScheduledSubTab("scheduled")}
+              >
+                Scheduled Queue
+              </button>
+              <button
+                type="button"
+                className="admin-btn"
+                style={{ fontWeight: scheduledSubTab === "official" ? 700 : 400 }}
+                onClick={() => setScheduledSubTab("official")}
+              >
+                Official Announcements (#41)
+              </button>
+            </div>
+          )}
+
           {loading ? (
             <p>Loading view data...</p>
           ) : view === "overview" ? (
@@ -304,7 +414,7 @@ function AdminBlogsPortalInner() {
                   <th style={{ padding: "6px" }}>Title / ID</th>
                   <th style={{ padding: "6px" }}>Status</th>
                   <th style={{ padding: "6px" }}>Quality</th>
-                  <th style={{ padding: "6px" }}>Actions</th>
+                  <th style={{ padding: "6px" }}>Actions (Step-Up MFA)</th>
                 </tr>
               </thead>
               <tbody>
@@ -312,15 +422,20 @@ function AdminBlogsPortalInner() {
                   <tr key={String(b.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
                     <td style={{ padding: "6px" }}>
                       <strong>{String(b.title)}</strong>
+                      {Boolean(b.isOfficial) && (
+                        <span style={{ marginLeft: "6px", fontSize: "10px", color: "#1e3a8a" }}>
+                          [OFFICIAL]
+                        </span>
+                      )}
                       <div
                         style={{ fontSize: "10.5px", fontFamily: "monospace", color: "#475569" }}
                       >
-                        {String(b.id)}
+                        {String(b.id)} &middot; @{String(b.authorUsername ?? "")}
                       </div>
                     </td>
                     <td style={{ padding: "6px" }}>{String(b.status)}</td>
                     <td style={{ padding: "6px" }}>
-                      {String(b.qualityScore ?? "-")} ({String(b.qualityStatus ?? "-")})
+                      {String(b.qualityScore ?? "-")} ({String(b.qualityState ?? "-")})
                     </td>
                     <td style={{ padding: "6px", display: "flex", gap: "4px", flexWrap: "wrap" }}>
                       <button
@@ -336,6 +451,13 @@ function AdminBlogsPortalInner() {
                         onClick={() => void runOverride(String(b.id), "limit_promotion")}
                       >
                         Limit Promo
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn"
+                        onClick={() => void runOverride(String(b.id), "reject_spam")}
+                      >
+                        Reject Spam
                       </button>
                       <button
                         type="button"
@@ -377,16 +499,42 @@ function AdminBlogsPortalInner() {
                   Feature Blog
                 </button>
               </div>
-              <pre
-                style={{
-                  fontSize: "11px",
-                  background: "#f8fafc",
-                  padding: "8px",
-                  border: "1px solid #cbd5e1",
-                }}
+              <table
+                className="admin-table"
+                style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
               >
-                {JSON.stringify(featured, null, 2)}
-              </pre>
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
+                    <th style={{ padding: "6px" }}>Title</th>
+                    <th style={{ padding: "6px" }}>Badge</th>
+                    <th style={{ padding: "6px" }}>Featured At</th>
+                    <th style={{ padding: "6px" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {featured.map((f) => (
+                    <tr key={String(f.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "6px" }}>
+                        <strong>{String(f.title)}</strong>
+                        <div style={{ fontSize: "10.5px", fontFamily: "monospace" }}>
+                          {String(f.blogId)}
+                        </div>
+                      </td>
+                      <td style={{ padding: "6px" }}>{String(f.badgeLabel ?? "")}</td>
+                      <td style={{ padding: "6px" }}>{String(f.featuredAt ?? "")}</td>
+                      <td style={{ padding: "6px" }}>
+                        <button
+                          type="button"
+                          className="admin-btn"
+                          onClick={() => void unfeatureBlog(String(f.blogId))}
+                        >
+                          Unfeature
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : view === "quality_inspector" ? (
             <pre
@@ -401,45 +549,211 @@ function AdminBlogsPortalInner() {
             </pre>
           ) : view === "quality_config" ? (
             <div style={{ display: "grid", gap: "10px" }}>
-              <button
-                type="button"
-                className="admin-btn"
-                style={{ justifySelf: "start" }}
-                onClick={() => void saveQualityConfig()}
-              >
-                Publish Canonical 25/15/15/10/10/15/10 Quality Config (Step-Up MFA)
-              </button>
-              <pre
+              <div
                 style={{
-                  fontSize: "11px",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "8px",
+                  padding: "10px",
                   background: "#f8fafc",
-                  padding: "8px",
                   border: "1px solid #cbd5e1",
+                  fontSize: "11.5px",
                 }}
               >
-                {JSON.stringify(qualityConfigs, null, 2)}
-              </pre>
+                {(
+                  [
+                    ["weightSubstance", "Substance"],
+                    ["weightCoherence", "Coherence"],
+                    ["weightOriginality", "Originality"],
+                    ["weightCategoryRelevance", "Category Relevance"],
+                    ["weightTitleConsistency", "Title Consistency"],
+                    ["weightReaderValue", "Reader Value"],
+                    ["weightSpamFree", "Spam-Free"],
+                    ["discoverableMinScore", "Discoverable Min"],
+                    ["limitedMinScore", "Limited Min"],
+                    ["burstLimitPerHour", "Burst / Hour"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} style={{ display: "grid", gap: "2px" }}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      className="admin-input"
+                      value={qForm[key]}
+                      onChange={(e) =>
+                        setQForm((prev) => ({ ...prev, [key]: Number(e.target.value) || 0 }))
+                      }
+                    />
+                  </label>
+                ))}
+                <label style={{ display: "grid", gap: "2px" }}>
+                  <span>Review Confidence Min (0–1)</span>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    className="admin-input"
+                    value={qForm.reviewConfidenceMin}
+                    onChange={(e) =>
+                      setQForm((prev) => ({
+                        ...prev,
+                        reviewConfidenceMin: Number(e.target.value) || 0,
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+              <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  disabled={qualityWeightSum !== 100}
+                  onClick={() => void saveQualityConfig()}
+                >
+                  Publish Quality Config Version (Step-Up MFA)
+                </button>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    color: qualityWeightSum === 100 ? "#166534" : "#b91c1c",
+                  }}
+                >
+                  7-Dimension Weight Sum: {qualityWeightSum}/100
+                </span>
+              </div>
+              <table
+                className="admin-table"
+                style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+              >
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
+                    <th style={{ padding: "6px" }}>Version</th>
+                    <th style={{ padding: "6px" }}>Active</th>
+                    <th style={{ padding: "6px" }}>Thresholds</th>
+                    <th style={{ padding: "6px" }}>Notes</th>
+                    <th style={{ padding: "6px" }}>Rollback / Activate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {qualityConfigs.map((cfg) => (
+                    <tr key={String(cfg.version)} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "6px" }}>v{String(cfg.version)}</td>
+                      <td style={{ padding: "6px" }}>{cfg.isActive ? "ACTIVE" : "Inactive"}</td>
+                      <td style={{ padding: "6px" }}>
+                        disc &ge; {String(cfg.discoverableMinScore)} / lim &ge;{" "}
+                        {String(cfg.limitedMinScore)}
+                      </td>
+                      <td style={{ padding: "6px" }}>{String(cfg.notes ?? "")}</td>
+                      <td style={{ padding: "6px" }}>
+                        {!cfg.isActive && (
+                          <button
+                            type="button"
+                            className="admin-btn"
+                            onClick={() => void rollbackQualityConfig(Number(cfg.version))}
+                          >
+                            Activate v{String(cfg.version)}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : view === "ranking_config" ? (
             <div style={{ display: "grid", gap: "10px" }}>
-              <button
-                type="button"
-                className="admin-btn"
-                style={{ justifySelf: "start" }}
-                onClick={() => void saveRankingConfig()}
-              >
-                Publish Canonical 35/25/15/10/10/5 Ranking Config (Step-Up MFA)
-              </button>
-              <pre
+              <div
                 style={{
-                  fontSize: "11px",
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "8px",
+                  padding: "10px",
                   background: "#f8fafc",
-                  padding: "8px",
                   border: "1px solid #cbd5e1",
+                  fontSize: "11.5px",
                 }}
               >
-                {JSON.stringify(rankingConfigs, null, 2)}
-              </pre>
+                {(
+                  [
+                    ["weightQuality", "Quality"],
+                    ["weightEngagement", "Engagement"],
+                    ["weightReading", "Reading"],
+                    ["weightRecency", "Recency"],
+                    ["weightAuthorReliability", "Author Reliability"],
+                    ["weightNewAuthorDiscovery", "New Author Discovery"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key} style={{ display: "grid", gap: "2px" }}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      className="admin-input"
+                      value={rForm[key]}
+                      onChange={(e) =>
+                        setRForm((prev) => ({ ...prev, [key]: Number(e.target.value) || 0 }))
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  disabled={rankingWeightSum !== 100}
+                  onClick={() => void saveRankingConfig()}
+                >
+                  Publish Ranking Config Version (Step-Up MFA)
+                </button>
+                <span
+                  style={{
+                    fontSize: "11.5px",
+                    color: rankingWeightSum === 100 ? "#166534" : "#b91c1c",
+                  }}
+                >
+                  6-Signal Weight Sum: {rankingWeightSum}/100
+                </span>
+              </div>
+              <table
+                className="admin-table"
+                style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+              >
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
+                    <th style={{ padding: "6px" }}>Version</th>
+                    <th style={{ padding: "6px" }}>Active</th>
+                    <th style={{ padding: "6px" }}>Weights</th>
+                    <th style={{ padding: "6px" }}>Notes</th>
+                    <th style={{ padding: "6px" }}>Rollback / Activate</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rankingConfigs.map((cfg) => (
+                    <tr key={String(cfg.version)} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "6px" }}>v{String(cfg.version)}</td>
+                      <td style={{ padding: "6px" }}>{cfg.isActive ? "ACTIVE" : "Inactive"}</td>
+                      <td style={{ padding: "6px" }}>
+                        {String(cfg.weightQuality)}/{String(cfg.weightEngagement)}/
+                        {String(cfg.weightReading)}/{String(cfg.weightRecency)}/
+                        {String(cfg.weightAuthorReliability)}/{String(cfg.weightNewAuthorDiscovery)}
+                      </td>
+                      <td style={{ padding: "6px" }}>{String(cfg.notes ?? "")}</td>
+                      <td style={{ padding: "6px" }}>
+                        {!cfg.isActive && (
+                          <button
+                            type="button"
+                            className="admin-btn"
+                            onClick={() => void rollbackRankingConfig(Number(cfg.version))}
+                          >
+                            Activate v{String(cfg.version)}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : view === "fraud_signals" ? (
             <table
@@ -458,7 +772,7 @@ function AdminBlogsPortalInner() {
                 {fraudSignals.map((f) => (
                   <tr key={String(f.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
                     <td style={{ padding: "6px", fontFamily: "monospace" }}>
-                      {String(f.blogId).slice(0, 12)}
+                      {String(f.blogId ?? "").slice(0, 12)}
                     </td>
                     <td style={{ padding: "6px" }}>{String(f.signalType)}</td>
                     <td style={{ padding: "6px" }}>{String(f.status)}</td>
@@ -483,31 +797,108 @@ function AdminBlogsPortalInner() {
               </tbody>
             </table>
           ) : view === "categories" ? (
-            <table
-              className="admin-table"
-              style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
-            >
-              <thead>
-                <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
-                  <th style={{ padding: "6px" }}>#</th>
-                  <th style={{ padding: "6px" }}>Group</th>
-                  <th style={{ padding: "6px" }}>Name</th>
-                  <th style={{ padding: "6px" }}>Slug</th>
-                  <th style={{ padding: "6px" }}>Staff-Only</th>
-                </tr>
-              </thead>
-              <tbody>
-                {categories.map((c) => (
-                  <tr key={String(c.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                    <td style={{ padding: "6px" }}>{String(c.sortOrder)}</td>
-                    <td style={{ padding: "6px" }}>{String(c.groupName)}</td>
-                    <td style={{ padding: "6px", fontWeight: 700 }}>{String(c.name)}</td>
-                    <td style={{ padding: "6px", fontFamily: "monospace" }}>{String(c.slug)}</td>
-                    <td style={{ padding: "6px" }}>{c.isStaffOnly ? "YES" : "No"}</td>
+            <div>
+              {editingCatId && (
+                <div
+                  style={{
+                    padding: "10px",
+                    marginBottom: "10px",
+                    background: "#f8fafc",
+                    border: "1px solid #cbd5e1",
+                    display: "grid",
+                    gap: "8px",
+                    fontSize: "12px",
+                  }}
+                >
+                  <strong>Edit Category ({editingCatId.slice(0, 8)})</strong>
+                  <input
+                    type="text"
+                    className="admin-input"
+                    value={catDesc}
+                    onChange={(e) => setCatDesc(e.target.value)}
+                    placeholder="Category description"
+                  />
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <select
+                      className="admin-input"
+                      value={catProfile}
+                      onChange={(e) => setCatProfile(e.target.value)}
+                    >
+                      <option value="creative_short_form">creative_short_form</option>
+                      <option value="personal_journal">personal_journal</option>
+                      <option value="technical_guide">technical_guide</option>
+                      <option value="discussion">discussion</option>
+                      <option value="lifestyle">lifestyle</option>
+                      <option value="announcement">announcement</option>
+                    </select>
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={catActive}
+                        onChange={(e) => setCatActive(e.target.checked)}
+                      />{" "}
+                      Active
+                    </label>
+                    <button
+                      type="button"
+                      className="admin-btn"
+                      onClick={() => void saveCategoryEdit()}
+                    >
+                      Save Category
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn"
+                      onClick={() => setEditingCatId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+              <table
+                className="admin-table"
+                style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
+              >
+                <thead>
+                  <tr style={{ textAlign: "left", borderBottom: "1px solid #cbd5e1" }}>
+                    <th style={{ padding: "6px" }}>#</th>
+                    <th style={{ padding: "6px" }}>Group</th>
+                    <th style={{ padding: "6px" }}>Name</th>
+                    <th style={{ padding: "6px" }}>Slug</th>
+                    <th style={{ padding: "6px" }}>Profile</th>
+                    <th style={{ padding: "6px" }}>Staff-Only</th>
+                    <th style={{ padding: "6px" }}>Edit</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {categories.map((c) => (
+                    <tr key={String(c.id)} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "6px" }}>{String(c.sortOrder)}</td>
+                      <td style={{ padding: "6px" }}>{String(c.groupLabel ?? "")}</td>
+                      <td style={{ padding: "6px", fontWeight: 700 }}>{String(c.name)}</td>
+                      <td style={{ padding: "6px", fontFamily: "monospace" }}>{String(c.slug)}</td>
+                      <td style={{ padding: "6px" }}>{String(c.qualityProfileKey ?? "")}</td>
+                      <td style={{ padding: "6px" }}>{c.isStaffOnly ? "YES" : "No"}</td>
+                      <td style={{ padding: "6px" }}>
+                        <button
+                          type="button"
+                          className="admin-btn"
+                          onClick={() => {
+                            setEditingCatId(String(c.id));
+                            setCatDesc(String(c.description ?? ""));
+                            setCatProfile(String(c.qualityProfileKey ?? "discussion"));
+                            setCatActive(Boolean(c.isActive));
+                          }}
+                        >
+                          Edit
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           ) : view === "reading_analytics" ? (
             <pre
               style={{

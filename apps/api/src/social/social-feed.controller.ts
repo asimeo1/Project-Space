@@ -23,6 +23,7 @@ import {
   AuthSessionGuard,
   CsrfMode,
   OptionalAuthSessionGuard,
+  RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { SOCIAL_FEED_SERVICE } from "./social.tokens.js";
@@ -115,6 +116,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async upsertPostDraft(@Req() req: AuthRequest, @Body() body: unknown) {
     const parsed = upsertPostDraftSchema.parse(body);
     return this.socialFeedService.upsertPostDraft(req.authSession!, parsed);
@@ -124,6 +126,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createPost(@Req() req: AuthRequest, @Body() body: unknown) {
     const parsed = createPostSchema.parse(body);
     return this.socialFeedService.createPost(req.authSession!, parsed);
@@ -141,6 +144,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async editPost(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.socialFeedService.editPost(
       req.authSession!,
@@ -153,6 +157,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async deletePost(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.deletePost(req.authSession!, uuidSchema.parse(id));
   }
@@ -161,6 +166,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async reactPost(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reactionSchema.parse(body);
     return this.socialFeedService.setPostReaction(
@@ -174,6 +180,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async unreactPost(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.removePostReaction(req.authSession!, uuidSchema.parse(id));
   }
@@ -182,6 +189,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async savePost(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.savePost(req.authSession!, uuidSchema.parse(id));
   }
@@ -190,6 +198,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async unsavePost(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.unsavePost(req.authSession!, uuidSchema.parse(id));
   }
@@ -198,6 +207,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_report")
   async reportPost(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reportSchema.parse(body);
     return this.socialFeedService.reportSocialContent(req.authSession!, {
@@ -227,6 +237,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createComment(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.socialFeedService.createComment(req.authSession!, createCommentSchema.parse(body));
   }
@@ -235,6 +246,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async editComment(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = editCommentSchema.parse(body);
     return this.socialFeedService.editComment(
@@ -248,6 +260,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async deleteComment(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.deleteOrHideComment(
       req.authSession!,
@@ -260,6 +273,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async hideComment(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.deleteOrHideComment(
       req.authSession!,
@@ -272,6 +286,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async reactComment(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reactionSchema.parse(body);
     return this.socialFeedService.setCommentReaction(
@@ -285,6 +300,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async unreactComment(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.socialFeedService.removeCommentReaction(req.authSession!, uuidSchema.parse(id));
   }
@@ -293,6 +309,7 @@ export class SocialFeedController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_report")
   async reportComment(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reportSchema.parse(body);
     return this.socialFeedService.reportSocialContent(req.authSession!, {
@@ -306,12 +323,14 @@ export class SocialFeedController {
 
   @Get("hashtags/:tag")
   @UseGuards(OptionalAuthSessionGuard)
+  @RateLimitAction("social_search")
   async getHashtagFeed(@Req() req: AuthRequest, @Param("tag") tag: string) {
     return this.socialFeedService.getHashtagFeed(req.authSession ?? null, tag);
   }
 
   @Get("search/posts")
   @UseGuards(OptionalAuthSessionGuard)
+  @RateLimitAction("social_search")
   async searchPosts(
     @Req() req: AuthRequest,
     @Query("q") q = "",
@@ -327,6 +346,7 @@ export class SocialFeedController {
 
   @Get("search/blogs")
   @UseGuards(OptionalAuthSessionGuard)
+  @RateLimitAction("social_search")
   async searchBlogs(
     @Req() req: AuthRequest,
     @Query("q") q = "",
@@ -341,6 +361,7 @@ export class SocialFeedController {
   }
 
   @Get("search/hashtags")
+  @RateLimitAction("social_search")
   async searchHashtags(@Query("q") q = "", @Query("limit") limitRaw?: string) {
     const limit = limitRaw ? Number(limitRaw) : 20;
     return this.socialFeedService.searchHashtags(q, Number.isFinite(limit) ? limit : 20);

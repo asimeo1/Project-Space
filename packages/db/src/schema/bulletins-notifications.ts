@@ -47,6 +47,7 @@ export const bulletinRevisions = appSchema.table(
     bodyText: text("body_text").notNull(),
     visibility: text("visibility").notNull(),
     mediaId: uuid("media_id"),
+    mediaIdsJson: jsonb("media_ids_json").$type<string[]>().notNull().default([]),
     status: text("status").notNull().default("pending_moderation"),
     moderationItemId: uuid("moderation_item_id").references(() => moderationItems.id, {
       onDelete: "set null",

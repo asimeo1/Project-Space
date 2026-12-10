@@ -21,6 +21,7 @@ import {
   AuthRateLimitGuard,
   AuthSessionGuard,
   CsrfMode,
+  RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import type { RbacRequestContext } from "../rbac/rbac.service.js";
@@ -33,6 +34,7 @@ const moderateContentSchema = z
   .object({
     action: z.enum(["remove", "quarantine", "restore"]),
     reason: z.string().min(3).max(500),
+    caseId: z.string().uuid().nullable().optional(),
   })
   .strict();
 
@@ -47,6 +49,7 @@ const moderateBulletinSchema = z
   .object({
     action: z.enum(["remove", "quarantine", "expire", "restore"]),
     reason: z.string().min(3).max(500),
+    caseId: z.string().uuid().nullable().optional(),
   })
   .strict();
 
@@ -60,6 +63,13 @@ const overrideBlogSchema = z
       "remove",
     ]),
     reason: z.string().min(3).max(500),
+    caseId: z.string().uuid().nullable().optional(),
+  })
+  .strict();
+
+const activateConfigSchema = z
+  .object({
+    notes: z.string().min(3).max(400).default("Activated via admin rollback"),
   })
   .strict();
 
@@ -150,6 +160,7 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async moderatePost(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = moderateContentSchema.parse(body);
     return this.adminService.moderatePostOrComment(req.authSession!, reqCtx(req), {
@@ -163,6 +174,7 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async moderateComment(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = moderateContentSchema.parse(body);
     return this.adminService.moderatePostOrComment(req.authSession!, reqCtx(req), {
@@ -176,6 +188,7 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async updateHashtag(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.adminService.updateHashtagStatus(
       req.authSession!,
@@ -196,6 +209,7 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async moderateBulletin(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.adminService.moderateBulletin(
       req.authSession!,
@@ -228,6 +242,7 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async overrideBlog(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.adminService.overrideBlogDecision(
       req.authSession!,
@@ -255,11 +270,35 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createQualityConfig(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.adminService.createAndActivateQualityConfig(
       req.authSession!,
       reqCtx(req),
       qualityConfigSchema.parse(body),
+    );
+  }
+
+  @Post("blogs/quality-configs/:version/activate")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
+  async activateQualityConfig(
+    @Req() req: AuthRequest,
+    @Param("version") versionRaw: string,
+    @Body() body: unknown,
+  ) {
+    const version = z.coerce.number().int().positive().parse(versionRaw);
+    const parsed =
+      body && Object.keys(body as object).length > 0
+        ? activateConfigSchema.parse(body)
+        : { notes: "Activated via admin rollback" };
+    return this.adminService.activateQualityConfigVersion(
+      req.authSession!,
+      reqCtx(req),
+      version,
+      parsed.notes,
     );
   }
 
@@ -272,11 +311,35 @@ export class SocialAdminController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createRankingConfig(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.adminService.createAndActivateRankingConfig(
       req.authSession!,
       reqCtx(req),
       rankingConfigSchema.parse(body),
+    );
+  }
+
+  @Post("blogs/ranking-configs/:version/activate")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
+  async activateRankingConfig(
+    @Req() req: AuthRequest,
+    @Param("version") versionRaw: string,
+    @Body() body: unknown,
+  ) {
+    const version = z.coerce.number().int().positive().parse(versionRaw);
+    const parsed =
+      body && Object.keys(body as object).length > 0
+        ? activateConfigSchema.parse(body)
+        : { notes: "Activated via admin rollback" };
+    return this.adminService.activateRankingConfigVersion(
+      req.authSession!,
+      reqCtx(req),
+      version,
+      parsed.notes,
     );
   }
 

@@ -687,6 +687,7 @@ export class MediaQuarantineService {
       visibilityScope: media.visibilityScope as MediaVisibilityScope,
       ownerUserId: media.ownerUserId,
       viewerUserId: viewerSession?.userId ?? null,
+      viewerIsFriend: this.accessPolicyEvaluator ? true : undefined,
       ownerAccountSuspendedOrTerminated: ownerSuspendedOrTerminated,
     });
 
@@ -801,6 +802,7 @@ export class MediaQuarantineService {
       visibilityScope: media.visibilityScope as MediaVisibilityScope,
       ownerUserId: media.ownerUserId,
       viewerUserId: viewerSession?.userId ?? null,
+      viewerIsFriend: this.accessPolicyEvaluator ? true : undefined,
       ownerAccountSuspendedOrTerminated: ownerSuspendedOrTerminated,
     });
 

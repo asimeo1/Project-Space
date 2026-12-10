@@ -14,7 +14,7 @@ export type BlogTab =
   | "saved"
   | "drafts";
 export type BlogTimeframe = "24h" | "7d" | "30d" | "all";
-export type BlogCommentPolicy = "everyone" | "friends_only" | "disabled";
+export type BlogCommentPolicy = "everyone" | "friends_only" | "off";
 export type BulletinScope = "friends" | "public" | "mine";
 export type BulletinDurationHours = 24 | 48 | 72 | 168;
 
@@ -481,6 +481,7 @@ export const socialApi = {
       visibility: SocialVisibility;
       commentPolicy?: BlogCommentPolicy;
       tags?: string[];
+      hashtags?: string[];
       scheduledPublishAt?: string | null;
       draftId?: string | null;
     },
@@ -503,6 +504,7 @@ export const socialApi = {
       visibility?: SocialVisibility;
       commentPolicy?: BlogCommentPolicy;
       tags?: string[];
+      hashtags?: string[];
     },
     csrfToken: string | null,
   ) {
@@ -682,6 +684,70 @@ export const socialApi = {
     });
   },
 
+  async uploadMediaFile(
+    file: File,
+    assetPurpose: "post_image" | "blog_cover" | "blog_inline" | "bulletin_image" | "general",
+    visibilityScope: "public" | "friends_only" | "private",
+    csrfToken: string | null,
+  ): Promise<PublicApiResult<{ mediaId: string; url: string; moderationState: string }>> {
+    const initRes = await publicApiRequest<{
+      mediaId: string;
+      uploadUrl: string;
+      requiredHeaders?: Record<string, string>;
+    }>("/media/uploads/initiate", {
+      method: "POST",
+      body: {
+        declaredMime: file.type,
+        declaredSizeBytes: file.size,
+        visibilityScope,
+        assetPurpose,
+      },
+      csrfToken,
+    });
+    if (!initRes.ok) return initRes;
+
+    const putRes = await fetch(initRes.data.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type": file.type,
+        ...(initRes.data.requiredHeaders ?? {}),
+      },
+      body: file,
+    });
+    if (!putRes.ok) {
+      return {
+        ok: false,
+        status: putRes.status,
+        error: {
+          code: "MEDIA_UPLOAD_FAILED",
+          message: `Failed to upload image bytes (HTTP ${putRes.status}).`,
+        },
+      };
+    }
+
+    const compRes = await publicApiRequest<{
+      mediaId: string;
+      lifecycleState?: string;
+      moderationState?: string;
+    }>(`/media/uploads/${encodeURIComponent(initRes.data.mediaId)}/complete`, {
+      method: "POST",
+      body: {},
+      csrfToken,
+    });
+    if (!compRes.ok) return compRes;
+
+    return {
+      ok: true,
+      status: compRes.status,
+      data: {
+        mediaId: initRes.data.mediaId,
+        url: `/v1/media/${initRes.data.mediaId}/file`,
+        moderationState:
+          compRes.data.lifecycleState ?? compRes.data.moderationState ?? "pending_moderation",
+      },
+    };
+  },
+
   // Admin APIs (Social Content, Bulletins, 13-View Blogs Portal)
   adminRequest<T>(
     path: string,
@@ -699,7 +765,7 @@ export const socialApi = {
       recentPosts: Array<{
         id: string;
         authorUsername: string;
-        bodyText: string;
+        bodyPreview: string;
         visibility: string;
         status: string;
         createdAt: string;
@@ -709,13 +775,13 @@ export const socialApi = {
         targetType: string;
         targetId: string;
         authorUsername: string;
-        bodyText: string;
+        bodyPreview: string;
         status: string;
         createdAt: string;
       }>;
-      topHashtags: Array<{
+      hashtags: Array<{
         id: string;
-        normalizedTag: string;
+        tag: string;
         displayTag: string;
         status: string;
         usageCount: number;
@@ -796,12 +862,12 @@ export const socialApi = {
   },
   adminListQualityAssessments(blogId?: string) {
     const qs = blogId ? `?blogId=${encodeURIComponent(blogId)}` : "";
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>(
+    return publicApiRequest<{ assessments: Array<Record<string, unknown>> }>(
       `/admin/blogs/quality-assessments${qs}`,
     );
   },
   adminListQualityConfigs() {
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>(
+    return publicApiRequest<{ configs: Array<Record<string, unknown>> }>(
       "/admin/blogs/quality-configs",
     );
   },
@@ -828,8 +894,15 @@ export const socialApi = {
       csrfToken,
     });
   },
+  adminActivateQualityConfig(version: number, notes: string, csrfToken: string | null) {
+    return publicApiRequest(`/admin/blogs/quality-configs/${version}/activate`, {
+      method: "POST",
+      body: { notes },
+      csrfToken,
+    });
+  },
   adminListRankingConfigs() {
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>(
+    return publicApiRequest<{ configs: Array<Record<string, unknown>> }>(
       "/admin/blogs/ranking-configs",
     );
   },
@@ -851,8 +924,15 @@ export const socialApi = {
       csrfToken,
     });
   },
+  adminActivateRankingConfig(version: number, notes: string, csrfToken: string | null) {
+    return publicApiRequest(`/admin/blogs/ranking-configs/${version}/activate`, {
+      method: "POST",
+      body: { notes },
+      csrfToken,
+    });
+  },
   adminListFraudSignals() {
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>(
+    return publicApiRequest<{ signals: Array<Record<string, unknown>> }>(
       "/admin/blogs/fraud-signals",
     );
   },
@@ -869,7 +949,7 @@ export const socialApi = {
     });
   },
   adminListFeaturedBlogs() {
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>("/admin/blogs/featured");
+    return publicApiRequest<{ featured: Array<Record<string, unknown>> }>("/admin/blogs/featured");
   },
   adminFeatureBlog(
     body: { blogId: string; badgeLabel?: string; priority?: number },
@@ -888,13 +968,26 @@ export const socialApi = {
     });
   },
   adminListCategories() {
-    return publicApiRequest<{ items: Array<Record<string, unknown>> }>("/admin/blogs/categories");
+    return publicApiRequest<{ categories: Array<Record<string, unknown>> }>(
+      "/admin/blogs/categories",
+    );
+  },
+  adminUpdateCategory(
+    categoryId: string,
+    body: { description?: string; isActive?: boolean; qualityProfileKey?: string },
+    csrfToken: string | null,
+  ) {
+    return publicApiRequest(`/admin/blogs/categories/${encodeURIComponent(categoryId)}`, {
+      method: "PATCH",
+      body,
+      csrfToken,
+    });
   },
   adminBlogsAnalytics() {
     return publicApiRequest<{
       readingAggregates: Array<Record<string, unknown>>;
       categoryVolumes: Array<Record<string, unknown>>;
-      recentAudits: Array<Record<string, unknown>>;
+      auditTrail: Array<Record<string, unknown>>;
     }>("/admin/blogs/analytics");
   },
 };

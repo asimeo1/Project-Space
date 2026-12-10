@@ -89,6 +89,11 @@ describe("Phase 6 Worker Processors under least-privilege retro_worker_runtime",
        RETURNING id`,
     );
     const authorId = userRes.rows[0]!.id;
+    await adminDb.pool.query(
+      `INSERT INTO app.user_age_state (user_id, date_of_birth, age_eligibility, age_band)
+       VALUES ($1::uuid, '1992-05-15', 'eligible_16_plus', 'adult')`,
+      [authorId],
+    );
     const catRes = await adminDb.pool.query<{ id: string }>(
       `SELECT id FROM app.blog_categories WHERE slug = 'music' LIMIT 1`,
     );
@@ -275,5 +280,86 @@ describe("Phase 6 Worker Processors under least-privilege retro_worker_runtime",
     const expWorker = new BulletinExpiryWorker(workerDb);
     const eRes = await expWorker.processBatch(new Date());
     expect(eRes.expiredCount).toBe(1);
+  });
+
+  it("Stage 1 regressions: excludes minor/unverified authors from ranking snapshots & detects reciprocal kudos rings and toggle churn", async () => {
+    const usersRes = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.users (username, username_normalized, display_name, account_status)
+       VALUES ('minor_blogger', 'minor_blogger', 'Minor Blogger', 'active'),
+              ('ring_user_a', 'ring_user_a', 'Ring A', 'active'),
+              ('ring_user_b', 'ring_user_b', 'Ring B', 'active')
+       RETURNING id`,
+    );
+    const minorId = usersRes.rows[0]!.id;
+    const ringA = usersRes.rows[1]!.id;
+    const ringB = usersRes.rows[2]!.id;
+    await adminDb.pool.query(
+      `INSERT INTO app.user_age_state (user_id, date_of_birth, age_eligibility, age_band)
+       VALUES ($1::uuid, '2009-05-15', 'eligible_16_plus', 'minor_16_17'),
+              ($2::uuid, '1992-05-15', 'eligible_16_plus', 'adult'),
+              ($3::uuid, '1993-05-15', 'eligible_16_plus', 'adult')`,
+      [minorId, ringA, ringB],
+    );
+    const catId = (
+      await adminDb.pool.query<{ id: string }>(
+        `SELECT id FROM app.blog_categories WHERE slug = 'music' LIMIT 1`,
+      )
+    ).rows[0]!.id;
+
+    // 1. Minor's public blog must NEVER enter blog_ranking_snapshots (C-7 / H-12)
+    const minorBlog = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.blogs (slug, author_user_id, category_id, title, status, visibility, quality_state, quality_score, published_at)
+       VALUES ('minor-blog-hidden', $1::uuid, $2::uuid, 'Minor Blog', 'published', 'public', 'approved_discoverable', 85, NOW() - INTERVAL '1 hour')
+       RETURNING id`,
+      [minorId, catId],
+    );
+    const rankingWorker = new BlogRankingWorker(workerDb);
+    await rankingWorker.processBatch(new Date());
+    const snapCheck = await adminDb.pool.query(
+      `SELECT 1 FROM app.blog_ranking_snapshots WHERE blog_id = $1::uuid`,
+      [minorBlog.rows[0]!.id],
+    );
+    expect(snapCheck.rows).toHaveLength(0);
+
+    // 2. Reciprocal Kudos ring (A gives >=3 kudos to B AND B gives >=3 kudos to A within 24h)
+    const blogIdsA: string[] = [];
+    const blogIdsB: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const aB = await adminDb.pool.query<{ id: string }>(
+        `INSERT INTO app.blogs (slug, author_user_id, category_id, title, status, visibility)
+         VALUES ($1, $2::uuid, $3::uuid, 'Ring A Blog', 'published', 'public') RETURNING id`,
+        [`ring-a-${i}`, ringA, catId],
+      );
+      const bB = await adminDb.pool.query<{ id: string }>(
+        `INSERT INTO app.blogs (slug, author_user_id, category_id, title, status, visibility)
+         VALUES ($1, $2::uuid, $3::uuid, 'Ring B Blog', 'published', 'public') RETURNING id`,
+        [`ring-b-${i}`, ringB, catId],
+      );
+      blogIdsA.push(aB.rows[0]!.id);
+      blogIdsB.push(bB.rows[0]!.id);
+      await adminDb.pool.query(
+        `INSERT INTO app.blog_kudos (user_id, blog_id, author_user_id) VALUES ($1::uuid, $2::uuid, $3::uuid), ($3::uuid, $4::uuid, $1::uuid)`,
+        [ringA, bB.rows[0]!.id, ringB, aB.rows[0]!.id],
+      );
+    }
+
+    // 3. Kudos toggle churn (>=6 add/remove toggles on same blog in 1 hour)
+    for (let i = 0; i < 6; i++) {
+      await adminDb.pool.query(
+        `INSERT INTO app.blog_kudos_toggle_events (blog_id, user_id, action) VALUES ($1::uuid, $2::uuid, $3)`,
+        [blogIdsA[0]!, ringB, i % 2 === 0 ? "add" : "remove"],
+      );
+    }
+
+    const fraudWorker = new EngagementFraudWorker(workerDb);
+    const fRes = await fraudWorker.processBatch(new Date());
+    expect(fRes.signalsRaised).toBeGreaterThanOrEqual(2);
+
+    const sigTypes = await adminDb.pool.query<{ signal_type: string }>(
+      `SELECT signal_type FROM app.blog_engagement_fraud_signals`,
+    );
+    expect(sigTypes.rows.map((r) => r.signal_type)).toEqual(
+      expect.arrayContaining(["reciprocal_ring", "burst_velocity"]),
+    );
   });
 });

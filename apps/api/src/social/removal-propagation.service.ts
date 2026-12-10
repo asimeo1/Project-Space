@@ -11,7 +11,8 @@ import {
 import { and, eq, sql, type DbHandle } from "@retro-social/db/client";
 
 export type RemovalTargetType = "post" | "blog_entry" | "bulletin" | "comment";
-export type RemovalTargetStatus = "removed" | "quarantined" | "deleted" | "hidden_by_author";
+export type RemovalTargetStatus =
+  "removed" | "quarantined" | "deleted" | "hidden_by_author" | "rejected";
 
 /**
  * Centralized Phase 6 Removal, Quarantine & Delete Propagation Service.
@@ -50,6 +51,7 @@ export class RemovalPropagationService {
 
       await this.detachHashtagsInTx(tx, "post", params.targetId);
       await this.purgeNotificationsForTargetInTx(tx, "post", params.targetId);
+      await this.purgeChildCommentNotificationsInTx(tx, "post", params.targetId);
       return;
     }
 
@@ -70,6 +72,7 @@ export class RemovalPropagationService {
       await tx.delete(blogRankingSnapshots).where(eq(blogRankingSnapshots.blogId, params.targetId));
       await this.detachHashtagsInTx(tx, "blog_entry", params.targetId);
       await this.purgeNotificationsForTargetInTx(tx, "blog_entry", params.targetId);
+      await this.purgeChildCommentNotificationsInTx(tx, "blog_entry", params.targetId);
       return;
     }
 
@@ -85,6 +88,7 @@ export class RemovalPropagationService {
 
       await this.detachHashtagsInTx(tx, "bulletin", params.targetId);
       await this.purgeNotificationsForTargetInTx(tx, "bulletin", params.targetId);
+      await this.purgeChildCommentNotificationsInTx(tx, "bulletin", params.targetId);
       return;
     }
 
@@ -113,8 +117,21 @@ export class RemovalPropagationService {
         })
         .where(eq(contentComments.id, params.targetId));
 
-      if (wasPublished) {
-        if (comment.parentCommentId) {
+      // H-5: Cascade parent comment removal/hiding to published child replies so no orphan replies remain visible
+      const cascadedReplies = await tx.execute(sql`
+        UPDATE app.content_comments
+        SET status = ${params.newStatus},
+            deleted_at = CASE WHEN ${params.newStatus} = 'deleted' THEN ${nowIso}::timestamptz ELSE deleted_at END,
+            updated_at = ${nowIso}::timestamptz
+        WHERE parent_comment_id = ${params.targetId}::uuid
+          AND status = 'published'
+        RETURNING id
+      `);
+      const cascadedCount = Number((cascadedReplies.rows ?? []).length);
+      const totalRemoved = (wasPublished ? 1 : 0) + cascadedCount;
+
+      if (totalRemoved > 0) {
+        if (comment.parentCommentId && wasPublished) {
           await tx.execute(sql`
             UPDATE app.content_comments
             SET replies_count = GREATEST(0, replies_count - 1), updated_at = ${nowIso}::timestamptz
@@ -124,26 +141,47 @@ export class RemovalPropagationService {
         if (comment.targetType === "post") {
           await tx.execute(sql`
             UPDATE app.posts
-            SET comments_count = GREATEST(0, comments_count - 1), updated_at = ${nowIso}::timestamptz
+            SET comments_count = GREATEST(0, comments_count - ${totalRemoved}), updated_at = ${nowIso}::timestamptz
             WHERE id = ${comment.targetId}::uuid
           `);
         } else if (comment.targetType === "blog_entry") {
           await tx.execute(sql`
             UPDATE app.blogs
-            SET comments_count = GREATEST(0, comments_count - 1), updated_at = ${nowIso}::timestamptz
+            SET comments_count = GREATEST(0, comments_count - ${totalRemoved}), updated_at = ${nowIso}::timestamptz
             WHERE id = ${comment.targetId}::uuid
           `);
         } else if (comment.targetType === "bulletin") {
           await tx.execute(sql`
             UPDATE app.bulletins
-            SET replies_count = GREATEST(0, replies_count - 1), updated_at = ${nowIso}::timestamptz
+            SET replies_count = GREATEST(0, replies_count - ${totalRemoved}), updated_at = ${nowIso}::timestamptz
             WHERE id = ${comment.targetId}::uuid
           `);
         }
       }
 
       await this.purgeNotificationsForTargetInTx(tx, "comment", params.targetId);
+      await tx.execute(sql`
+        DELETE FROM app.notifications
+        WHERE target_type = 'comment'
+          AND target_id IN (SELECT id FROM app.content_comments WHERE parent_comment_id = ${params.targetId}::uuid)
+      `);
     }
+  }
+
+  async purgeChildCommentNotificationsInTx(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    tx: any,
+    targetType: "post" | "blog_entry" | "bulletin",
+    targetId: string,
+  ): Promise<void> {
+    await tx.execute(sql`
+      DELETE FROM app.notifications
+      WHERE target_type = 'comment'
+        AND target_id IN (
+          SELECT id FROM app.content_comments
+          WHERE target_type = ${targetType} AND target_id = ${targetId}::uuid
+        )
+    `);
   }
 
   async detachHashtagsInTx(

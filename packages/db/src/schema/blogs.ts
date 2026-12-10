@@ -408,5 +408,41 @@ export const userBlogPreferences = appSchema.table("user_blog_preferences", {
     .notNull()
     .default([]),
   mutedCategoryIdsJson: jsonb("muted_category_ids_json").$type<string[]>().notNull().default([]),
+  mutedAuthorIdsJson: jsonb("muted_author_ids_json").$type<string[]>().notNull().default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const blogReadingSignalDedupes = appSchema.table(
+  "blog_reading_signal_dedupes",
+  {
+    blogId: uuid("blog_id")
+      .notNull()
+      .references(() => blogs.id, { onDelete: "cascade" }),
+    viewerBucketHash: text("viewer_bucket_hash").notNull(),
+    bucketDate: text("bucket_date").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.blogId, t.viewerBucketHash, t.bucketDate] }),
+    index("blog_reading_signal_dedupes_date_idx").on(t.bucketDate),
+  ],
+);
+
+export const blogKudosToggleEvents = appSchema.table(
+  "blog_kudos_toggle_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    blogId: uuid("blog_id")
+      .notNull()
+      .references(() => blogs.id, { onDelete: "cascade" }),
+    action: text("action").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("blog_kudos_toggle_user_blog_idx").on(t.userId, t.blogId, t.createdAt),
+    index("blog_kudos_toggle_created_idx").on(t.createdAt),
+  ],
+);

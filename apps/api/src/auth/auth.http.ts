@@ -127,9 +127,17 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       return;
     }
 
+    const isRichContentRoute =
+      req.path === "/v1/blogs" ||
+      req.path.startsWith("/v1/blogs/") ||
+      req.path === "/v1/forums" ||
+      req.path.startsWith("/v1/forums/");
+
     const maxBytes = isProtectedSecurityRoute
       ? MAX_AUTH_REQUEST_BODY_BYTES
-      : DEFAULT_NON_AUTH_BODY_LIMIT_BYTES;
+      : isRichContentRoute
+        ? 144 * 1024
+        : DEFAULT_NON_AUTH_BODY_LIMIT_BYTES;
     const requestId = req.requestId ?? "unknown";
 
     const contentLengthHeader = getHeaderSingle(req, "content-length");

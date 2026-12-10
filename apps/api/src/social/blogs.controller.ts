@@ -23,6 +23,7 @@ import {
   AuthSessionGuard,
   CsrfMode,
   OptionalAuthSessionGuard,
+  RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { BLOGS_SERVICE, SOCIAL_FEED_SERVICE } from "./social.tokens.js";
@@ -64,6 +65,7 @@ const createBlogSchema = z
     visibility: visibilitySchema.default("public"),
     commentPolicy: commentPolicySchema.optional(),
     tags: z.array(z.string().max(40)).max(8).optional(),
+    hashtags: z.array(z.string().max(40)).max(8).optional(),
     scheduledPublishAt: z.string().datetime().nullable().optional(),
     draftId: z.string().uuid().nullable().optional(),
   })
@@ -83,6 +85,7 @@ const editBlogSchema = z
     visibility: visibilitySchema.optional(),
     commentPolicy: commentPolicySchema.optional(),
     tags: z.array(z.string().max(40)).max(8).optional(),
+    hashtags: z.array(z.string().max(40)).max(8).optional(),
   })
   .strict();
 
@@ -97,6 +100,7 @@ const preferencesSchema = z
   .object({
     personalizationOptOut: z.boolean().optional(),
     excludedCategoryIds: z.array(z.string().uuid()).max(41).optional(),
+    preferredCategoryIds: z.array(z.string().uuid()).max(41).optional(),
     mutedAuthorIds: z.array(z.string().uuid()).max(200).optional(),
   })
   .strict();
@@ -132,6 +136,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createDraft(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.blogsService.createDraft(req.authSession!, draftSchema.parse(body));
   }
@@ -140,6 +145,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async updateDraft(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.blogsService.updateDraft(
       req.authSession!,
@@ -152,6 +158,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async deleteDraft(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.deleteDraft(req.authSession!, uuidSchema.parse(id));
   }
@@ -204,6 +211,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createBlog(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.blogsService.createBlog(req.authSession!, createBlogSchema.parse(body));
   }
@@ -218,6 +226,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async editBlog(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.blogsService.editBlog(
       req.authSession!,
@@ -230,6 +239,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async deleteBlog(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.deleteBlog(req.authSession!, uuidSchema.parse(id));
   }
@@ -244,6 +254,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async restoreRevision(
     @Req() req: AuthRequest,
     @Param("id") id: string,
@@ -260,6 +271,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async cancelSchedule(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.cancelSchedule(req.authSession!, uuidSchema.parse(id));
   }
@@ -268,6 +280,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async giveKudos(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.giveKudos(req.authSession!, uuidSchema.parse(id));
   }
@@ -276,6 +289,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async removeKudos(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.removeKudos(req.authSession!, uuidSchema.parse(id));
   }
@@ -284,6 +298,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async saveBlog(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.saveBlog(req.authSession!, uuidSchema.parse(id));
   }
@@ -292,22 +307,28 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async unsaveBlog(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.blogsService.unsaveBlog(req.authSession!, uuidSchema.parse(id));
   }
 
   @Post("blogs/:id/reading-signal")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(OptionalAuthSessionGuard)
+  @UseGuards(OptionalAuthSessionGuard, AuthCsrfGuard)
+  @CsrfMode("unauthenticated")
+  @RateLimitAction("social_read_signal")
   async recordReadingSignal(
     @Req() req: AuthRequest,
     @Param("id") id: string,
     @Body() body: unknown,
   ) {
+    const anonKey = `${req.ip ?? ""}:${String(req.headers["user-agent"] ?? "").slice(0, 120)}`;
     return this.blogsService.recordReadingSignal(
       req.authSession ?? null,
       uuidSchema.parse(id),
       readingSignalSchema.parse(body),
+      new Date(),
+      anonKey,
     );
   }
 
@@ -315,6 +336,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_report")
   async reportBlog(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reportSchema.parse(body);
     return this.socialFeedService.reportSocialContent(req.authSession!, {
@@ -328,6 +350,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async subscribeAuthor(@Req() req: AuthRequest, @Param("userId") userId: string) {
     return this.blogsService.subscribeAuthor(req.authSession!, uuidSchema.parse(userId));
   }
@@ -336,6 +359,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async unsubscribeAuthor(@Req() req: AuthRequest, @Param("userId") userId: string) {
     return this.blogsService.unsubscribeAuthor(req.authSession!, uuidSchema.parse(userId));
   }
@@ -356,6 +380,7 @@ export class BlogsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async updatePreferences(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.blogsService.updateBlogPreferences(req.authSession!, preferencesSchema.parse(body));
   }

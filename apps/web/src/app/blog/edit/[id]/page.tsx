@@ -36,9 +36,13 @@ export default function BlogEditPage() {
   const [categorySlugOrId, setCategorySlugOrId] = useState("");
   const [bodyHtml, setBodyHtml] = useState("");
   const [moodText, setMoodText] = useState("");
+  const [coverMediaId, setCoverMediaId] = useState<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
   const [visibility, setVisibility] = useState<SocialVisibility>("public");
   const [commentPolicy, setCommentPolicy] = useState<BlogCommentPolicy>("everyone");
   const [tagsInput, setTagsInput] = useState("");
+  const [hashtagsInput, setHashtagsInput] = useState("");
+  const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -61,9 +65,11 @@ export default function BlogEditPage() {
       setCategorySlugOrId(b.category.slug);
       setBodyHtml(b.sanitizedHtml);
       setMoodText(b.moodText ?? "");
+      setCoverMediaId(b.coverMediaId ?? null);
       setVisibility(b.visibility);
       setCommentPolicy(b.commentPolicy);
       setTagsInput(b.hashtags.join(", "));
+      setHashtagsInput(b.hashtags.join(", "));
     } else {
       setErrorMsg(blogRes.error.message);
     }
@@ -74,6 +80,31 @@ export default function BlogEditPage() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  async function handleCoverUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !session?.authenticated) return;
+    setUploadingCover(true);
+    setErrorMsg(null);
+    const res = await socialApi.uploadMediaFile(
+      file,
+      "blog_cover",
+      visibility,
+      session.csrfToken ?? null,
+    );
+    setUploadingCover(false);
+    if (!res.ok) {
+      setErrorMsg(`Cover upload failed: ${res.error.message}`);
+      return;
+    }
+    if (res.data.moderationState !== "approved") {
+      setNotice(`Cover uploaded (${res.data.moderationState}). Attach once approved.`);
+      return;
+    }
+    setCoverMediaId(res.data.mediaId);
+    setNotice("Cover image updated.");
+  }
 
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
@@ -86,6 +117,11 @@ export default function BlogEditPage() {
       .map((t) => t.replace(/^#+/, "").trim())
       .filter(Boolean)
       .slice(0, 8);
+    const hashtags = hashtagsInput
+      .split(/[,\s]+/)
+      .map((t) => t.replace(/^#+/, "").trim())
+      .filter(Boolean)
+      .slice(0, 8);
     const res = await socialApi.editBlog(
       blog.id,
       {
@@ -93,9 +129,11 @@ export default function BlogEditPage() {
         categorySlugOrId,
         bodyHtml,
         moodText: moodText.trim() || null,
+        coverMediaId,
         visibility,
         commentPolicy,
         tags,
+        hashtags: hashtags.length > 0 ? hashtags : tags,
       },
       session.csrfToken ?? null,
     );
@@ -241,23 +279,89 @@ export default function BlogEditPage() {
                     >
                       <option value="everyone">Everyone</option>
                       <option value="friends_only">Friends Only</option>
-                      <option value="disabled">Disabled</option>
+                      <option value="off">Comments Off</option>
                     </select>
                   </div>
                 </div>
 
                 <div style={{ marginBottom: "10px" }}>
-                  <label className="retro-label">Body</label>
-                  <BlogTipTapEditor
-                    initialHtml={bodyHtml}
-                    onChangeHtml={(html) => setBodyHtml(html)}
-                  />
+                  <label htmlFor="edit-blog-cover" className="retro-label">
+                    Cover Image
+                  </label>
+                  <div
+                    style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}
+                  >
+                    <input
+                      id="edit-blog-cover"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={uploadingCover}
+                      onChange={(e) => void handleCoverUpload(e)}
+                    />
+                    {coverMediaId && (
+                      <>
+                        <img
+                          src={`/v1/media/${coverMediaId}/file?variant=thumb`}
+                          alt="Cover preview"
+                          style={{ maxHeight: "48px", border: "1px solid #b5c6e0" }}
+                        />
+                        <button
+                          type="button"
+                          className="retro-btn"
+                          onClick={() => setCoverMediaId(null)}
+                        >
+                          Remove Cover
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div style={{ marginBottom: "10px" }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "4px",
+                    }}
+                  >
+                    <label className="retro-label" style={{ marginBottom: 0 }}>
+                      {previewMode ? "Entry Preview" : "Body"}
+                    </label>
+                    <button
+                      type="button"
+                      className="retro-btn"
+                      style={{ fontSize: "11px", padding: "2px 8px" }}
+                      onClick={() => setPreviewMode((prev) => !prev)}
+                    >
+                      {previewMode ? "Back to Editor" : "Preview"}
+                    </button>
+                  </div>
+                  {previewMode ? (
+                    <div
+                      className="retro-blog-prose"
+                      style={{
+                        border: "1px solid #b5c6e0",
+                        background: "#ffffff",
+                        padding: "12px",
+                      }}
+                      dangerouslySetInnerHTML={{ __html: bodyHtml }}
+                    />
+                  ) : (
+                    <BlogTipTapEditor
+                      initialHtml={bodyHtml}
+                      onChangeHtml={(html) => setBodyHtml(html)}
+                      csrfToken={session?.csrfToken ?? null}
+                      visibility={visibility}
+                    />
+                  )}
                 </div>
 
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
+                    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
                     gap: "10px",
                     marginBottom: "12px",
                   }}
@@ -276,7 +380,7 @@ export default function BlogEditPage() {
                   </div>
                   <div>
                     <label htmlFor="edit-blog-tags" className="retro-label">
-                      Tags
+                      Topic Tags
                     </label>
                     <input
                       id="edit-blog-tags"
@@ -284,6 +388,18 @@ export default function BlogEditPage() {
                       className="retro-input"
                       value={tagsInput}
                       onChange={(e) => setTagsInput(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-blog-hashtags" className="retro-label">
+                      Hashtags
+                    </label>
+                    <input
+                      id="edit-blog-hashtags"
+                      type="text"
+                      className="retro-input"
+                      value={hashtagsInput}
+                      onChange={(e) => setHashtagsInput(e.target.value)}
                     />
                   </div>
                 </div>

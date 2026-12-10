@@ -219,10 +219,12 @@ export const contentHashtags = appSchema.table(
       .references(() => hashtags.id, { onDelete: "cascade" }),
     targetType: text("target_type").notNull(),
     targetId: uuid("target_id").notNull(),
+    isPublicEligible: boolean("is_public_eligible").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.hashtagId, t.targetType, t.targetId] }),
     index("content_hashtags_target_idx").on(t.targetType, t.targetId),
+    index("content_hashtags_public_idx").on(t.hashtagId, t.isPublicEligible, t.targetType),
   ],
 );

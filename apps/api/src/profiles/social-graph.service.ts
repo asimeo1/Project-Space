@@ -754,6 +754,9 @@ export class SocialGraphService {
     const trimmedReason = reason?.trim().slice(0, 240) || null;
 
     await withTransaction(this.dbHandle.db, async (tx) => {
+      // H-7: Serialize against concurrent sendFriendRequest / respondToFriendRequest
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`friend:${low}:${high}`}))`);
+
       await tx
         .insert(userBlocks)
         .values({
@@ -805,16 +808,45 @@ export class SocialGraphService {
           ),
         );
 
-      // Phase 6: Sever blog subscriptions symmetrically in both directions & purge cross-user notifications
+      // Phase 6: Sever blog subscriptions symmetrically in both directions, purge saved items & cross-user notifications (H-7)
       await tx.execute(sql`
         DELETE FROM app.blog_subscriptions
         WHERE (subscriber_user_id = ${actorSession.userId}::uuid AND author_user_id = ${blockedUserId}::uuid)
            OR (subscriber_user_id = ${blockedUserId}::uuid AND author_user_id = ${actorSession.userId}::uuid)
       `);
       await tx.execute(sql`
+        DELETE FROM app.saved_posts sp
+        USING app.posts p
+        WHERE sp.post_id = p.id
+          AND ((sp.user_id = ${actorSession.userId}::uuid AND p.author_user_id = ${blockedUserId}::uuid)
+            OR (sp.user_id = ${blockedUserId}::uuid AND p.author_user_id = ${actorSession.userId}::uuid))
+      `);
+      await tx.execute(sql`
+        WITH deleted_saves AS (
+          DELETE FROM app.saved_blogs sb
+          USING app.blogs b
+          WHERE sb.blog_id = b.id
+            AND ((sb.user_id = ${actorSession.userId}::uuid AND b.author_user_id = ${blockedUserId}::uuid)
+              OR (sb.user_id = ${blockedUserId}::uuid AND b.author_user_id = ${actorSession.userId}::uuid))
+          RETURNING sb.blog_id
+        )
+        UPDATE app.blogs b
+        SET saves_count = GREATEST(0, b.saves_count - sub.cnt), updated_at = ${now}
+        FROM (SELECT blog_id, count(*)::int AS cnt FROM deleted_saves GROUP BY blog_id) sub
+        WHERE b.id = sub.blog_id
+      `);
+      await tx.execute(sql`
         DELETE FROM app.notifications
         WHERE (recipient_user_id = ${actorSession.userId}::uuid AND actor_user_id = ${blockedUserId}::uuid)
            OR (recipient_user_id = ${blockedUserId}::uuid AND actor_user_id = ${actorSession.userId}::uuid)
+           OR (recipient_user_id = ${actorSession.userId}::uuid AND target_type = 'post' AND target_id IN (SELECT id FROM app.posts WHERE author_user_id = ${blockedUserId}::uuid))
+           OR (recipient_user_id = ${blockedUserId}::uuid AND target_type = 'post' AND target_id IN (SELECT id FROM app.posts WHERE author_user_id = ${actorSession.userId}::uuid))
+           OR (recipient_user_id = ${actorSession.userId}::uuid AND target_type = 'blog_entry' AND target_id IN (SELECT id FROM app.blogs WHERE author_user_id = ${blockedUserId}::uuid))
+           OR (recipient_user_id = ${blockedUserId}::uuid AND target_type = 'blog_entry' AND target_id IN (SELECT id FROM app.blogs WHERE author_user_id = ${actorSession.userId}::uuid))
+           OR (recipient_user_id = ${actorSession.userId}::uuid AND target_type = 'bulletin' AND target_id IN (SELECT id FROM app.bulletins WHERE author_user_id = ${blockedUserId}::uuid))
+           OR (recipient_user_id = ${blockedUserId}::uuid AND target_type = 'bulletin' AND target_id IN (SELECT id FROM app.bulletins WHERE author_user_id = ${actorSession.userId}::uuid))
+           OR (recipient_user_id = ${actorSession.userId}::uuid AND target_type = 'comment' AND target_id IN (SELECT id FROM app.content_comments WHERE author_user_id = ${blockedUserId}::uuid))
+           OR (recipient_user_id = ${blockedUserId}::uuid AND target_type = 'comment' AND target_id IN (SELECT id FROM app.content_comments WHERE author_user_id = ${actorSession.userId}::uuid))
       `);
 
       // Remove Favorites on both sides

@@ -920,4 +920,265 @@ describe("Phase 6 Social Feed, Blogs, Bulletins, Notifications & Admin API integ
       .set("Cookie", bob.cookie)
       .expect(404);
   });
+
+  it("Stage 1 security closure regressions: C-1/C-2/C-4/C-6/C-7, H-2/H-4/H-5/H-7/H-9/H-10/H-13, M-9 & config rollback", async () => {
+    const author = await registerAndLogin("s1_author", "s1_author@social.test");
+    const stranger = await registerAndLogin("s1_stranger", "s1_stranger@social.test");
+    const friend = await registerAndLogin("s1_friend", "s1_friend@social.test");
+    const superAdmin = await registerAndLogin("s1_curator", "s1_curator@social.test", {
+      promoteSuperAdmin: true,
+      withStepUp: true,
+    });
+    const staffNoStepUp = await registerAndLogin("s1_nostep", "s1_nostep@social.test", {
+      promoteSuperAdmin: true,
+      withStepUp: false,
+    });
+    await makeFriends(author, friend);
+
+    // 1. C-7: minor_16_17 and unresolved/unknown user_age_state fail closed on public posts to strangers
+    await adminDb.pool.query(
+      `UPDATE app.user_age_state SET date_of_birth = '2009-05-15', age_eligibility = 'eligible_16_plus', age_band = 'minor_16_17' WHERE user_id = $1::uuid`,
+      [author.userId],
+    );
+    const minorPost = await request(app.getHttpServer())
+      .post("/v1/posts")
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .set("X-CSRF-Token", author.csrfToken)
+      .send({ bodyText: "Post while age_band minor #SecretMinorTag", visibility: "public" })
+      .expect(201);
+    const minorPostId = minorPost.body.post.id as string;
+
+    // Stranger cannot view it (fail-closed C-7), and hashtag does NOT leak in public hashtag search (H-4)!
+    await request(app.getHttpServer())
+      .get(`/v1/posts/${minorPostId}`)
+      .set("Cookie", stranger.cookie)
+      .expect(404);
+    const hiddenTagSearch = await request(app.getHttpServer())
+      .get("/v1/search/hashtags?q=secretminortag")
+      .expect(200);
+    expect(hiddenTagSearch.body.items).toHaveLength(0);
+
+    // Unresolved/unknown age_band also fails closed to strangers!
+    await adminDb.pool.query(
+      `UPDATE app.user_age_state SET age_eligibility = 'unresolved', age_band = 'unknown' WHERE user_id = $1::uuid`,
+      [author.userId],
+    );
+    await request(app.getHttpServer())
+      .get(`/v1/posts/${minorPostId}`)
+      .set("Cookie", stranger.cookie)
+      .expect(404);
+
+    // Restore author to adult for remaining checks
+    await adminDb.pool.query(
+      `UPDATE app.user_age_state SET date_of_birth = '1992-05-15', age_eligibility = 'eligible_16_plus', age_band = 'adult' WHERE user_id = $1::uuid`,
+      [author.userId],
+    );
+
+    // 2. H-4: Private post hashtag does NOT leak into public hashtag directory/count
+    const privPost = await request(app.getHttpServer())
+      .post("/v1/posts")
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .set("X-CSRF-Token", author.csrfToken)
+      .send({ bodyText: "Private thought #PrivateOnlyTag", visibility: "private" })
+      .expect(201);
+    const privPostId = privPost.body.post.id as string;
+    const privTagRes = await request(app.getHttpServer())
+      .get("/v1/search/hashtags?q=privateonlytag")
+      .expect(200);
+    expect(privTagRes.body.items).toHaveLength(0);
+
+    // 3. H-10: Reporting private inaccessible post returns uniform 404 (no UUID existence oracle)
+    await request(app.getHttpServer())
+      .post(`/v1/posts/${privPostId}/report`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .set("X-CSRF-Token", stranger.csrfToken)
+      .send({ reasonCategory: "spam", details: "Oracle attempt" })
+      .expect(404);
+
+    // 4. C-4: Commenting on nonexistent/unpublished community_layout fails with 404 (no IDOR fallthrough)
+    await request(app.getHttpServer())
+      .post("/v1/comments")
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .set("X-CSRF-Token", stranger.csrfToken)
+      .send({
+        targetType: "community_layout",
+        targetId: "00000000-0000-4000-8000-000000000099",
+        bodyText: "IDOR attempt",
+      })
+      .expect(404);
+
+    // 5. H-5: Deleting parent comment cascades to hide child replies
+    const pubPost = await request(app.getHttpServer())
+      .post("/v1/posts")
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .set("X-CSRF-Token", author.csrfToken)
+      .send({ bodyText: "Parent comment cascade test post", visibility: "public" })
+      .expect(201);
+    const pubPostId = pubPost.body.post.id as string;
+    const parentComment = await request(app.getHttpServer())
+      .post("/v1/comments")
+      .set("Origin", ORIGIN)
+      .set("Cookie", friend.cookie)
+      .set("X-CSRF-Token", friend.csrfToken)
+      .send({ targetType: "post", targetId: pubPostId, bodyText: "Parent comment" })
+      .expect(201);
+    const parentId = parentComment.body.comment.id as string;
+    await request(app.getHttpServer())
+      .post("/v1/comments")
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .set("X-CSRF-Token", stranger.csrfToken)
+      .send({
+        targetType: "post",
+        targetId: pubPostId,
+        parentCommentId: parentId,
+        bodyText: "Child reply",
+      })
+      .expect(201);
+    await request(app.getHttpServer())
+      .delete(`/v1/comments/${parentId}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", friend.cookie)
+      .set("X-CSRF-Token", friend.csrfToken)
+      .expect(200);
+    const commentsAfterDelete = await request(app.getHttpServer())
+      .get(`/v1/comments?targetType=post&targetId=${pubPostId}`)
+      .expect(200);
+    expect(commentsAfterDelete.body.items).toHaveLength(0);
+
+    // 6. C-2 & Step-Up MFA: Quarantined post cannot be self-edited by author; Step-Up required on admin moderation
+    await request(app.getHttpServer())
+      .post(`/v1/admin/content/posts/${pubPostId}/moderate`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", staffNoStepUp.cookie)
+      .set("X-CSRF-Token", staffNoStepUp.csrfToken)
+      .send({ action: "quarantine", reason: "No step-up attempt" })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post(`/v1/admin/content/posts/${pubPostId}/moderate`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", superAdmin.cookie)
+      .set("X-CSRF-Token", superAdmin.csrfToken)
+      .send({ action: "quarantine", reason: "Quarantining post for C-2 test" })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/v1/posts/${pubPostId}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .set("X-CSRF-Token", author.csrfToken)
+      .send({ bodyText: "Trying to bypass quarantine via self-edit" })
+      .expect(404);
+
+    // 7. H-9: Reading signal excludes author self-read & deduplicates same reader per UTC day
+    const blogCreate = await request(app.getHttpServer())
+      .post("/v1/blogs")
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .set("X-CSRF-Token", author.csrfToken)
+      .send({
+        title: "Deep Dive on CRT Phosphors and Pixel Fonts",
+        categorySlugOrId: "technology",
+        bodyHtml:
+          "<p>Early desktop CRT displays relied on aperture grilles and shadow masks to render crisp bitmap typography at low resolutions. Understanding subpixel geometry helps modern designers recreate legible retro interfaces without eyestrain or blurry scaling artifacts. In this practical engineering note we compare bitmap metrics, line heights, and contrast ratios across classic web layouts.</p>",
+        visibility: "public",
+      })
+      .expect(201);
+    const blogId = blogCreate.body.blog.id as string;
+
+    // Author self-read -> not recorded
+    const selfSig = await request(app.getHttpServer())
+      .post(`/v1/blogs/${blogId}/reading-signal`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", author.cookie)
+      .send({ completionBucket: "gt75", dwellSeconds: 120 })
+      .expect(200);
+    expect(selfSig.body.recorded).toBe(false);
+
+    // Stranger first read -> recorded; duplicate read same day -> deduplicated
+    const read1 = await request(app.getHttpServer())
+      .post(`/v1/blogs/${blogId}/reading-signal`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .send({ completionBucket: "gt75", dwellSeconds: 120 })
+      .expect(200);
+    expect(read1.body.recorded).toBe(true);
+    const read2 = await request(app.getHttpServer())
+      .post(`/v1/blogs/${blogId}/reading-signal`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .send({ completionBucket: "gt75", dwellSeconds: 120 })
+      .expect(200);
+    expect(read2.body.recorded).toBe(false);
+    expect(read2.body.deduplicated).toBe(true);
+
+    // 8. M-9: mutedAuthorIds persists & filters for_you tab
+    const prefUpdate = await request(app.getHttpServer())
+      .patch("/v1/me/blog-preferences")
+      .set("Origin", ORIGIN)
+      .set("Cookie", stranger.cookie)
+      .set("X-CSRF-Token", stranger.csrfToken)
+      .send({ personalizationOptOut: false, mutedAuthorIds: [author.userId] })
+      .expect(200);
+    expect(prefUpdate.body.mutedAuthorIds).toEqual([author.userId]);
+    const forYouAfterMute = await request(app.getHttpServer())
+      .get("/v1/blogs?tab=for_you")
+      .set("Cookie", stranger.cookie)
+      .expect(200);
+    expect(forYouAfterMute.body.items.map((b: { id: string }) => b.id)).not.toContain(blogId);
+
+    // 9. H-13: Config rollback endpoint works with Step-Up MFA
+    await request(app.getHttpServer())
+      .post("/v1/admin/blogs/quality-configs")
+      .set("Origin", ORIGIN)
+      .set("Cookie", superAdmin.cookie)
+      .set("X-CSRF-Token", superAdmin.csrfToken)
+      .send({
+        weightSubstance: 30,
+        weightCoherence: 15,
+        weightOriginality: 15,
+        weightCategoryRelevance: 10,
+        weightTitleConsistency: 10,
+        weightReaderValue: 10,
+        weightSpamFree: 10,
+        discoverableMinScore: 60,
+        limitedMinScore: 35,
+        reviewConfidenceMin: 0.55,
+        burstLimitPerHour: 8,
+        notes: "v2 before rollback",
+      })
+      .expect(201);
+    const rollbackRes = await request(app.getHttpServer())
+      .post("/v1/admin/blogs/quality-configs/1/activate")
+      .set("Origin", ORIGIN)
+      .set("Cookie", superAdmin.cookie)
+      .set("X-CSRF-Token", superAdmin.csrfToken)
+      .send({ notes: "Rolling back to v1" })
+      .expect(200);
+    expect(rollbackRes.body.config.version).toBe(1);
+    expect(rollbackRes.body.config.isActive).toBe(true);
+
+    // 10. H-7: Blocking purges mutual saved blogs
+    await request(app.getHttpServer())
+      .post(`/v1/blogs/${blogId}/save`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", friend.cookie)
+      .set("X-CSRF-Token", friend.csrfToken)
+      .expect(200);
+    await request(app.getHttpServer())
+      .post(`/v1/blocks/${author.userId}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", friend.cookie)
+      .set("X-CSRF-Token", friend.csrfToken)
+      .expect(201);
+    const savedAfterBlock = await adminDb.pool.query(
+      `SELECT 1 FROM app.saved_blogs WHERE user_id = $1::uuid AND blog_id = $2::uuid`,
+      [friend.userId, blogId],
+    );
+    expect(savedAfterBlock.rows).toHaveLength(0);
+  });
 });

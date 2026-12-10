@@ -305,7 +305,7 @@ export default function BlogReaderPage() {
                 targetType="blog_entry"
                 targetId={blog.id}
                 session={session}
-                commentsEnabled={blog.commentPolicy !== "disabled"}
+                commentsEnabled={blog.commentPolicy !== "off"}
                 disabledNotice="The author disabled comments on this blog entry."
               />
             </div>

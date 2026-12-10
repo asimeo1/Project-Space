@@ -6,11 +6,14 @@ import {
   blogDrafts,
   blogEngagementFraudSignals,
   blogKudos,
+  blogKudosToggleEvents,
   blogReadingAggregates,
+  blogReadingSignalDedupes,
   blogRevisions,
   blogs,
   blogSubscriptions,
   mediaObjects,
+  moderationItems,
   savedBlogs,
   seedPhase6Catalogue,
   userBlogPreferences,
@@ -51,6 +54,10 @@ export type BlogDiscoveryTab =
 
 export type BlogTimeframe = "24h" | "7d" | "30d" | "all";
 export type BlogCommentPolicy = "everyone" | "friends_only" | "off";
+
+function escapeIlike(raw: string): string {
+  return raw.replace(/[\\%_]/g, (m) => `\\${m}`);
+}
 
 function makeSlug(title: string): string {
   const base = title
@@ -174,14 +181,17 @@ export class BlogsService {
   ): Promise<Set<string>> {
     const unique = Array.from(new Set(candidateIds.filter(Boolean)));
     if (unique.length === 0) return new Set();
+    // M-10: Cross-check BOTH media_objects.upload_state='approved' AND moderation_items.lifecycle_state='approved'
     const rows = await this.dbHandle.db
       .select({ id: mediaObjects.id })
       .from(mediaObjects)
+      .innerJoin(moderationItems, eq(moderationItems.id, mediaObjects.moderationItemId))
       .where(
         and(
           inArray(mediaObjects.id, unique),
           eq(mediaObjects.ownerUserId, authorUserId),
           eq(mediaObjects.uploadState, "approved"),
+          eq(moderationItems.lifecycleState, "approved"),
         ),
       );
     return new Set(rows.map((r) => r.id.toLowerCase()));
@@ -191,8 +201,13 @@ export class BlogsService {
     const rows = await this.dbHandle.db
       .select({ id: mediaObjects.id })
       .from(mediaObjects)
+      .innerJoin(moderationItems, eq(moderationItems.id, mediaObjects.moderationItemId))
       .where(
-        and(eq(mediaObjects.ownerUserId, authorUserId), eq(mediaObjects.uploadState, "approved")),
+        and(
+          eq(mediaObjects.ownerUserId, authorUserId),
+          eq(mediaObjects.uploadState, "approved"),
+          eq(moderationItems.lifecycleState, "approved"),
+        ),
       );
     return new Set(rows.map((r) => r.id.toLowerCase()));
   }
@@ -240,6 +255,8 @@ export class BlogsService {
     },
     now: Date = new Date(),
   ) {
+    // M-11: Enforce account standing before persisting drafts
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
     const [created] = await this.dbHandle.db
       .insert(blogDrafts)
       .values({
@@ -292,6 +309,8 @@ export class BlogsService {
     },
     now: Date = new Date(),
   ) {
+    // M-11: Enforce account standing before updating drafts
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
     const [existing] = await this.dbHandle.db
       .select()
       .from(blogDrafts)
@@ -365,6 +384,7 @@ export class BlogsService {
       visibility: SocialContentVisibility;
       commentPolicy?: BlogCommentPolicy;
       tags?: string[];
+      hashtags?: string[];
       scheduledPublishAt?: string | null;
       draftId?: string | null;
     },
@@ -439,8 +459,16 @@ export class BlogsService {
 
     const moodText = input.moodText ? input.moodText.trim().slice(0, 80) : null;
     const commentPolicy: BlogCommentPolicy = input.commentPolicy ?? "everyone";
-    const extractedTags = extractHashtags(`${title} ${sanitized.plainText}`, input.tags ?? []);
-    const normalizedTags = extractedTags.map((t) => t.normalized);
+    const explicitHashtags = input.hashtags ?? input.tags ?? [];
+    const extractedHashtags = extractHashtags(`${title} ${sanitized.plainText}`, explicitHashtags);
+    const normalizedHashtags = extractedHashtags.map((t) => t.normalized);
+    const cleanTags = Array.from(
+      new Set(
+        (input.tags ?? [])
+          .map((t) => t.trim().replace(/^#+/, "").slice(0, 40))
+          .filter((t) => t.length > 0),
+      ),
+    ).slice(0, 8);
 
     let scheduledDate: Date | null = null;
     let scheduleStatus: "none" | "scheduled" = "none";
@@ -506,8 +534,8 @@ export class BlogsService {
           coverMediaId,
           visibility: input.visibility,
           commentPolicy,
-          hashtagsJson: normalizedTags,
-          tagsJson: normalizedTags,
+          hashtagsJson: normalizedHashtags,
+          tagsJson: cleanTags.length > 0 ? cleanTags : normalizedHashtags,
           inlineMediaIdsJson: sanitized.inlineMediaIds,
           status: "pending_moderation",
           createdAt: now,
@@ -518,12 +546,12 @@ export class BlogsService {
       return { blogId: blog!.id, slug: blog!.slug, revisionId: rev!.id };
     });
 
-    // Submit through Universal Moderation Pipeline BEFORE publication or quality assessment
+    // C-1: Unique per-revision externalRefId prevents collisions across edits
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "blog",
-        externalRefId: created.blogId,
+        externalRefId: `blog:${created.blogId}:rev:1`,
         text: `${title}\n${sanitized.plainText}${moodText ? `\nMood: ${moodText}` : ""}`,
         visibilityScope: input.visibility,
         assessSynchronously: true,
@@ -574,6 +602,7 @@ export class BlogsService {
       visibility?: SocialContentVisibility;
       commentPolicy?: BlogCommentPolicy;
       tags?: string[];
+      hashtags?: string[];
     },
     now: Date = new Date(),
   ) {
@@ -585,11 +614,26 @@ export class BlogsService {
       .where(eq(blogs.id, blogId))
       .limit(1);
 
-    if (!existing || existing.status === "deleted" || existing.status === "removed") {
+    if (
+      !existing ||
+      existing.status === "deleted" ||
+      existing.status === "removed" ||
+      existing.status === "quarantined" ||
+      existing.status === "rejected"
+    ) {
       throw new AuthApiError({
-        statusCode: HttpStatus.NOT_FOUND,
-        code: "BLOG_NOT_FOUND",
-        message: "Blog entry not found.",
+        statusCode:
+          existing && (existing.status === "quarantined" || existing.status === "rejected")
+            ? HttpStatus.FORBIDDEN
+            : HttpStatus.NOT_FOUND,
+        code:
+          existing && (existing.status === "quarantined" || existing.status === "rejected")
+            ? "BLOG_EDIT_FORBIDDEN_STATE"
+            : "BLOG_NOT_FOUND",
+        message:
+          existing && (existing.status === "quarantined" || existing.status === "rejected")
+            ? "Moderated or rejected blog entries cannot be self-edited."
+            : "Blog entry not found.",
       });
     }
     if (existing.authorUserId !== session.userId) {
@@ -664,16 +708,43 @@ export class BlogsService {
         : existing.moodText;
     const nextVisibility = (input.visibility ?? existing.visibility) as SocialContentVisibility;
     const nextCommentPolicy = (input.commentPolicy ?? existing.commentPolicy) as BlogCommentPolicy;
-    const normalizedTags = extractHashtags(
+    const explicitHashtags = input.hashtags ?? input.tags ?? [];
+    const normalizedHashtags = extractHashtags(
       `${nextTitle} ${sanitized.plainText}`,
-      input.tags ?? [],
+      explicitHashtags,
     ).map((t) => t.normalized);
+    const cleanTags = Array.from(
+      new Set(
+        (input.tags ?? [])
+          .map((t) => t.trim().replace(/^#+/, "").slice(0, 40))
+          .filter((t) => t.length > 0),
+      ),
+    ).slice(0, 8);
 
-    const nextRevNum = existing.latestRevisionNumber + 1;
-    const revId = await withTransaction(this.dbHandle.db, async (tx) => {
+    // H-11 & C-2: Lock parent blog row FOR UPDATE, re-verify mutable status, and allocate revision atomically
+    const { revId, nextRevNum } = await withTransaction(this.dbHandle.db, async (tx) => {
+      const locked = await tx.execute(sql`
+        SELECT status, latest_revision_number FROM app.blogs WHERE id = ${blogId}::uuid FOR UPDATE
+      `);
+      const lockRow = locked.rows[0] as
+        { status: string; latest_revision_number: number } | undefined;
+      if (
+        !lockRow ||
+        lockRow.status === "deleted" ||
+        lockRow.status === "removed" ||
+        lockRow.status === "quarantined" ||
+        lockRow.status === "rejected"
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "BLOG_EDIT_FORBIDDEN_STATE",
+          message: "Blog entry cannot be edited in its current state.",
+        });
+      }
+      const allocatedRevNum = Number(lockRow.latest_revision_number) + 1;
       await tx
         .update(blogs)
-        .set({ latestRevisionNumber: nextRevNum, updatedAt: now })
+        .set({ latestRevisionNumber: allocatedRevNum, updatedAt: now })
         .where(eq(blogs.id, blogId));
 
       const [rev] = await tx
@@ -681,7 +752,7 @@ export class BlogsService {
         .values({
           blogId,
           authorUserId: session.userId,
-          revisionNumber: nextRevNum,
+          revisionNumber: allocatedRevNum,
           title: nextTitle,
           categoryId: nextCategoryId,
           rawHtml: (input.bodyHtml ?? existing.sanitizedHtml).slice(0, 128 * 1024),
@@ -694,22 +765,23 @@ export class BlogsService {
           coverMediaId: nextCoverMediaId,
           visibility: nextVisibility,
           commentPolicy: nextCommentPolicy,
-          hashtagsJson: normalizedTags,
-          tagsJson: normalizedTags,
+          hashtagsJson: normalizedHashtags,
+          tagsJson: cleanTags.length > 0 ? cleanTags : normalizedHashtags,
           inlineMediaIdsJson: sanitized.inlineMediaIds,
           status: "pending_moderation",
           createdAt: now,
           updatedAt: now,
         })
         .returning();
-      return rev!.id;
+      return { revId: rev!.id, nextRevNum: allocatedRevNum };
     });
 
+    // C-1: Unique per-revision externalRefId
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "blog",
-        externalRefId: blogId,
+        externalRefId: `blog:${blogId}:rev:${nextRevNum}`,
         text: `${nextTitle}\n${sanitized.plainText}${nextMood ? `\nMood: ${nextMood}` : ""}`,
         visibilityScope: nextVisibility,
         assessSynchronously: true,
@@ -968,6 +1040,10 @@ export class BlogsService {
       });
     }
 
+    const blockedIds = viewerUserId
+      ? await this.visibilityPolicy.getBlockedUserIds(viewerUserId)
+      : [];
+
     const [tagsRes, kudosRow, savedRow, subRow, relatedRes] = await Promise.all([
       this.dbHandle.pool.query<{ normalized_tag: string }>(
         `SELECT h.normalized_tag
@@ -1002,15 +1078,17 @@ export class BlogsService {
             )
             .limit(1)
         : Promise.resolve([]),
+      // C-6: Filter relatedEntries by active standing & non-blocked, then pass through visibilityPolicy
       this.dbHandle.pool.query<{
         id: string;
         slug: string;
+        author_user_id: string;
         title: string;
         username: string;
         display_name: string;
         published_at: Date | null;
       }>(
-        `SELECT b.id, b.slug, b.title, u.username, u.display_name, b.published_at
+        `SELECT b.id, b.slug, b.author_user_id, b.title, u.username, u.display_name, b.published_at
          FROM app.blogs b
          INNER JOIN app.users u ON u.id = b.author_user_id
          WHERE b.category_id = $1::uuid
@@ -1018,11 +1096,34 @@ export class BlogsService {
            AND b.status = 'published'
            AND b.visibility = 'public'
            AND b.quality_state = 'approved_discoverable'
+           AND u.account_status IN ('active', 'restricted')
+           AND NOT (b.author_user_id = ANY($3::uuid[]))
          ORDER BY b.published_at DESC NULLS LAST
-         LIMIT 4`,
-        [row.category_id, row.id],
+         LIMIT 12`,
+        [row.category_id, row.id, blockedIds],
       ),
     ]);
+
+    const visibleRelated = [];
+    for (const r of relatedRes.rows) {
+      if (visibleRelated.length >= 4) break;
+      const relDec = await this.visibilityPolicy.canViewContent({
+        authorUserId: r.author_user_id,
+        viewerUserId,
+        visibility: "public",
+        status: "published",
+        now,
+      });
+      if (!relDec.allowed) continue;
+      visibleRelated.push({
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        authorUsername: r.username,
+        authorDisplayName: r.display_name,
+        publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
+      });
+    }
 
     return {
       id: row.id,
@@ -1068,14 +1169,7 @@ export class BlogsService {
       publishedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
       editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
       createdAt: new Date(row.created_at).toISOString(),
-      relatedEntries: relatedRes.rows.map((r) => ({
-        id: r.id,
-        slug: r.slug,
-        title: r.title,
-        authorUsername: r.username,
-        authorDisplayName: r.display_name,
-        publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
-      })),
+      relatedEntries: visibleRelated,
     };
   }
 
@@ -1120,9 +1214,10 @@ export class BlogsService {
       ? await this.visibilityPolicy.getBlockedUserIds(viewerUserId)
       : [];
 
-    // Load user personalization preferences for For You tab
+    // Load user personalization preferences for For You tab (M-9: includes mutedAuthorIds + preferredCategoryIds)
     let excludedCategoryIds: string[] = [];
-    const mutedAuthorIds: string[] = [];
+    let preferredCategoryIds: string[] = [];
+    let mutedAuthorIds: string[] = [];
     let personalizationOptOut = false;
     if (viewerUserId) {
       const [prefs] = await this.dbHandle.db
@@ -1133,10 +1228,17 @@ export class BlogsService {
       if (prefs) {
         personalizationOptOut = !prefs.personalizationEnabled;
         excludedCategoryIds = (prefs.mutedCategoryIdsJson as string[]) ?? [];
+        preferredCategoryIds = (prefs.preferredCategoryIdsJson as string[]) ?? [];
+        mutedAuthorIds = (prefs.mutedAuthorIdsJson as string[]) ?? [];
       }
     }
 
-    const effectiveExcludedAuthors = Array.from(new Set([...blockedIds, ...mutedAuthorIds]));
+    const effectiveExcludedAuthors = Array.from(
+      new Set([
+        ...blockedIds,
+        ...(tab === "for_you" && !personalizationOptOut ? mutedAuthorIds : []),
+      ]),
+    );
 
     const timeframeSince =
       timeframe === "24h"
@@ -1165,6 +1267,8 @@ export class BlogsService {
     }
 
     const searchQ = params.q?.trim() || null;
+    const escapedSearchLike = searchQ ? `%${escapeIlike(searchQ)}%` : null;
+    const fetchLimit = Math.min(limit * 4, 200);
 
     let rowsRes;
     if (tab === "my_blogs" && viewerUserId) {
@@ -1251,7 +1355,7 @@ export class BlogsService {
         [now.toISOString(), effectiveExcludedAuthors, limit * 2, offset],
       );
     } else if (tab === "recent" || authorFilterId) {
-      // Recent & Author Profile include safety-approved discoverable, limited-promotion, AND quality_unavailable_pending!
+      // M-6 & M-8: Global recent directory requires visibility = 'public' (author profile permits friends_only filtered by visibilityPolicy), over-fetches limit*4, and escapes ILIKE
       rowsRes = await this.dbHandle.pool.query(
         `SELECT b.id, b.slug, b.author_user_id, u.username, u.display_name, pr.avatar_media_id,
                 bc.id AS category_id, bc.slug AS category_slug, bc.name AS category_name,
@@ -1266,21 +1370,33 @@ export class BlogsService {
          LEFT JOIN app.profiles pr ON pr.user_id = b.author_user_id
          INNER JOIN app.blog_categories bc ON bc.id = b.category_id
          WHERE b.status = 'published'
+           AND u.account_status IN ('active', 'restricted')
+           AND ($1::uuid IS NOT NULL OR b.visibility = 'public')
            AND b.quality_state IN ('approved_discoverable', 'approved_limited_promotion', 'quality_unavailable_pending')
            AND ($1::uuid IS NULL OR b.author_user_id = $1::uuid)
            AND ($2::uuid IS NULL OR b.category_id = $2::uuid)
-           AND ($3::text IS NULL OR b.search_tsv @@ plainto_tsquery('simple', $3) OR b.title ILIKE '%' || $3 || '%')
-           AND NOT (b.author_user_id = ANY($4::uuid[]))
+           AND ($3::text IS NULL OR b.search_tsv @@ plainto_tsquery('simple', $3) OR b.title ILIKE $4 ESCAPE '\\')
+           AND NOT (b.author_user_id = ANY($5::uuid[]))
          ORDER BY b.published_at DESC NULLS LAST, b.id DESC
-         LIMIT $5 OFFSET $6`,
-        [authorFilterId, categoryFilterId, searchQ, effectiveExcludedAuthors, limit * 2, offset],
+         LIMIT $6 OFFSET $7`,
+        [
+          authorFilterId,
+          categoryFilterId,
+          searchQ,
+          escapedSearchLike,
+          effectiveExcludedAuthors,
+          fetchLimit,
+          offset,
+        ],
       );
     } else {
       // Top, Rising, or For You: STRICTLY requires `approved_discoverable` + `visibility = 'public'` + `status = 'published'`
+      const activePreferredCats =
+        tab === "for_you" && !personalizationOptOut ? preferredCategoryIds : [];
       const orderExpr =
         tab === "rising"
-          ? `((b.quality_score * 0.45) + (b.kudos_count * 4.0) + (b.comments_count * 5.0)) / GREATEST(1.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(b.published_at, b.created_at))) / 3600.0) DESC, b.published_at DESC`
-          : `COALESCE(rs.score, (b.quality_score * 0.35) + (LEAST(100, (b.kudos_count * 3 + b.comments_count * 4 + b.saves_count * 2)) * 0.25)) DESC, b.published_at DESC`;
+          ? `((b.quality_score * 0.45) + (b.kudos_count * 4.0) + (b.comments_count * 5.0)) / GREATEST(1.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(b.published_at, b.created_at))) / 3600.0) + (CASE WHEN b.category_id = ANY($9::uuid[]) THEN 0.0 ELSE 0.0 END) DESC, b.published_at DESC`
+          : `(CASE WHEN b.category_id = ANY($9::uuid[]) THEN 25.0 ELSE 0.0 END) + COALESCE(rs.score, (b.quality_score * 0.35) + (LEAST(100, (b.kudos_count * 3 + b.comments_count * 4 + b.saves_count * 2)) * 0.25)) DESC, b.published_at DESC`;
 
       rowsRes = await this.dbHandle.pool.query(
         `SELECT b.id, b.slug, b.author_user_id, u.username, u.display_name, pr.avatar_media_id,
@@ -1302,11 +1418,11 @@ export class BlogsService {
            AND u.account_status IN ('active', 'restricted')
            AND ($2::timestamptz IS NULL OR COALESCE(b.published_at, b.created_at) >= $2::timestamptz)
            AND ($3::uuid IS NULL OR b.category_id = $3::uuid)
-           AND ($4::text IS NULL OR b.search_tsv @@ plainto_tsquery('simple', $4) OR b.title ILIKE '%' || $4 || '%')
-           AND NOT (b.author_user_id = ANY($5::uuid[]))
-           AND NOT (b.category_id = ANY($6::uuid[]))
+           AND ($4::text IS NULL OR b.search_tsv @@ plainto_tsquery('simple', $4) OR b.title ILIKE $5 ESCAPE '\\')
+           AND NOT (b.author_user_id = ANY($6::uuid[]))
+           AND NOT (b.category_id = ANY($7::uuid[]))
          ORDER BY ${orderExpr}
-         LIMIT $7 OFFSET $8`,
+         LIMIT $8 OFFSET $10`,
         [
           tab === "rising"
             ? "rising"
@@ -1320,9 +1436,11 @@ export class BlogsService {
           timeframeSince,
           categoryFilterId,
           searchQ,
+          escapedSearchLike,
           effectiveExcludedAuthors,
           tab === "for_you" && !personalizationOptOut ? excludedCategoryIds : [],
-          limit * 2,
+          fetchLimit,
+          activePreferredCats,
           offset,
         ],
       );
@@ -1409,6 +1527,12 @@ export class BlogsService {
         .returning({ id: blogKudos.id });
 
       if (inserted.length > 0) {
+        await tx.insert(blogKudosToggleEvents).values({
+          blogId: blog.id,
+          userId: session.userId,
+          action: "add",
+          createdAt: now,
+        });
         await tx.execute(sql`
           UPDATE app.blogs
           SET kudos_count = kudos_count + 1, updated_at = ${now.toISOString()}::timestamptz
@@ -1449,32 +1573,42 @@ export class BlogsService {
   }
 
   async removeKudos(session: ValidatedSessionContext, blogId: string, now: Date = new Date()) {
+    // M-5: Verify blog access before returning updated engagement counts
+    const blog = await this.getBlogBySlugOrId(session, blogId, now);
     const kudosCount = await withTransaction(this.dbHandle.db, async (tx) => {
       const deleted = await tx
         .delete(blogKudos)
-        .where(and(eq(blogKudos.blogId, blogId), eq(blogKudos.userId, session.userId)))
+        .where(and(eq(blogKudos.blogId, blog.id), eq(blogKudos.userId, session.userId)))
         .returning({ id: blogKudos.id });
 
       if (deleted.length > 0) {
+        await tx.insert(blogKudosToggleEvents).values({
+          blogId: blog.id,
+          userId: session.userId,
+          action: "remove",
+          createdAt: now,
+        });
         await tx.execute(sql`
           UPDATE app.blogs
           SET kudos_count = GREATEST(0, kudos_count - 1), updated_at = ${now.toISOString()}::timestamptz
-          WHERE id = ${blogId}::uuid
+          WHERE id = ${blog.id}::uuid
         `);
       }
 
       const [updated] = await tx
         .select({ kudosCount: blogs.kudosCount })
         .from(blogs)
-        .where(eq(blogs.id, blogId))
+        .where(eq(blogs.id, blog.id))
         .limit(1);
       return updated?.kudosCount ?? 0;
     });
 
-    return { blogId, kudos: false, kudosCount };
+    return { blogId: blog.id, kudos: false, kudosCount };
   }
 
   async saveBlog(session: ValidatedSessionContext, blogId: string, now: Date = new Date()) {
+    // M-11: Enforce account standing on saves
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
     const blog = await this.getBlogBySlugOrId(session, blogId, now);
     await withTransaction(this.dbHandle.db, async (tx) => {
       const inserted = await tx
@@ -1483,7 +1617,8 @@ export class BlogsService {
         .onConflictDoNothing()
         .returning({ blogId: savedBlogs.blogId });
 
-      if (inserted.length > 0) {
+      // Author self-saves are bookmarked privately but do not inflate public saves_count
+      if (inserted.length > 0 && blog.author.id !== session.userId) {
         await tx.execute(sql`
           UPDATE app.blogs
           SET saves_count = saves_count + 1, updated_at = ${now.toISOString()}::timestamptz
@@ -1505,7 +1640,7 @@ export class BlogsService {
         await tx.execute(sql`
           UPDATE app.blogs
           SET saves_count = GREATEST(0, saves_count - 1), updated_at = ${now.toISOString()}::timestamptz
-          WHERE id = ${blogId}::uuid
+          WHERE id = ${blogId}::uuid AND author_user_id <> ${session.userId}::uuid
         `);
       }
     });
@@ -1514,24 +1649,30 @@ export class BlogsService {
 
   /**
    * Privacy-safe, coarse-bucketed blog reading signal (`docs/BLOGS_SPECIFICATION.md` §15):
-   * - Stores ONLY daily aggregates per blog (ZERO per-user reading history!).
-   * - Accepts coarse scroll completion buckets (`lt25 | mid25_75 | gt75`) and dwell seconds capped at 1800s.
+   * - Stores ONLY daily aggregates per blog + ephemeral non-reversible daily dedupe hash (ZERO per-user reading history!).
+   * - Excludes author self-reads and deduplicates per (blog_id, hmac_viewer_bucket, utc_day) (H-9).
    */
   async recordReadingSignal(
     session: ValidatedSessionContext | null,
     blogId: string,
     input: { completionBucket: "lt25" | "mid25_75" | "gt75"; dwellSeconds: number },
     now: Date = new Date(),
+    anonymousSignalKey?: string,
   ) {
     const blog = await this.getBlogBySlugOrId(session, blogId, now);
     const dayBucket = now.toISOString().slice(0, 10);
 
-    // Keep signed ephemeral hash in memory only for anti-inflation audit if needed; never persisted per user
-    if (session?.userId) {
-      createHmac("sha256", this.config.rateLimitKeySecret)
-        .update(`${blog.id}:${dayBucket}:${session.userId}`)
-        .digest("hex");
+    // H-9: Exclude author self-reads from inflating reading aggregates
+    if (session?.userId && session.userId === blog.author.id) {
+      return { recorded: false, deduplicated: true, dayBucket };
     }
+
+    const bucketSeed = session?.userId
+      ? `u:${session.userId}`
+      : `anon:${anonymousSignalKey ?? "unknown"}`;
+    const viewerBucketHash = createHmac("sha256", this.config.rateLimitKeySecret)
+      .update(`${blog.id}:${dayBucket}:${bucketSeed}`)
+      .digest("hex");
 
     const inc25 = input.completionBucket === "lt25" ? 1 : 0;
     const inc50 = input.completionBucket === "mid25_75" ? 1 : 0;
@@ -1540,32 +1681,50 @@ export class BlogsService {
     const ratio =
       input.completionBucket === "gt75" ? 0.9 : input.completionBucket === "mid25_75" ? 0.5 : 0.2;
 
-    await this.dbHandle.db
-      .insert(blogReadingAggregates)
-      .values({
-        blogId: blog.id,
-        totalViews: 1,
-        bucket25Count: inc25,
-        bucket50Count: inc50,
-        bucket75Count: inc75,
-        bucket100Count: inc100,
-        avgCompletionRatio: ratio,
-        updatedAt: now,
-      })
-      .onConflictDoUpdate({
-        target: blogReadingAggregates.blogId,
-        set: {
-          totalViews: sql`${blogReadingAggregates.totalViews} + 1`,
-          bucket25Count: sql`${blogReadingAggregates.bucket25Count} + ${inc25}`,
-          bucket50Count: sql`${blogReadingAggregates.bucket50Count} + ${inc50}`,
-          bucket75Count: sql`${blogReadingAggregates.bucket75Count} + ${inc75}`,
-          bucket100Count: sql`${blogReadingAggregates.bucket100Count} + ${inc100}`,
-          avgCompletionRatio: sql`((${blogReadingAggregates.avgCompletionRatio} * ${blogReadingAggregates.totalViews}) + ${ratio}) / (${blogReadingAggregates.totalViews} + 1)`,
-          updatedAt: now,
-        },
-      });
+    const inserted = await withTransaction(this.dbHandle.db, async (tx) => {
+      const dedupeRow = await tx
+        .insert(blogReadingSignalDedupes)
+        .values({
+          blogId: blog.id,
+          viewerBucketHash,
+          bucketDate: dayBucket,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .returning({ blogId: blogReadingSignalDedupes.blogId });
 
-    return { recorded: true, dayBucket };
+      if (dedupeRow.length === 0) {
+        return false;
+      }
+
+      await tx
+        .insert(blogReadingAggregates)
+        .values({
+          blogId: blog.id,
+          totalViews: 1,
+          bucket25Count: inc25,
+          bucket50Count: inc50,
+          bucket75Count: inc75,
+          bucket100Count: inc100,
+          avgCompletionRatio: ratio,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: blogReadingAggregates.blogId,
+          set: {
+            totalViews: sql`${blogReadingAggregates.totalViews} + 1`,
+            bucket25Count: sql`${blogReadingAggregates.bucket25Count} + ${inc25}`,
+            bucket50Count: sql`${blogReadingAggregates.bucket50Count} + ${inc50}`,
+            bucket75Count: sql`${blogReadingAggregates.bucket75Count} + ${inc75}`,
+            bucket100Count: sql`${blogReadingAggregates.bucket100Count} + ${inc100}`,
+            avgCompletionRatio: sql`((${blogReadingAggregates.avgCompletionRatio} * ${blogReadingAggregates.totalViews}) + ${ratio}) / (${blogReadingAggregates.totalViews} + 1)`,
+            updatedAt: now,
+          },
+        });
+      return true;
+    });
+
+    return { recorded: inserted, deduplicated: !inserted, dayBucket };
   }
 
   async subscribeAuthor(
@@ -1573,6 +1732,8 @@ export class BlogsService {
     authorUserId: string,
     now: Date = new Date(),
   ) {
+    // M-11 & M-4: Check account standing, target author active standing, and visibility eligibility
+    await this.enforcementService.assertCapabilityAllowed(session.userId, "blogs_and_forums", now);
     if (session.userId === authorUserId) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
@@ -1589,11 +1750,26 @@ export class BlogsService {
     }
 
     const [author] = await this.dbHandle.db
-      .select({ id: users.id })
+      .select({ id: users.id, accountStatus: users.accountStatus })
       .from(users)
       .where(eq(users.id, authorUserId))
       .limit(1);
-    if (!author) {
+    if (!author || (author.accountStatus !== "active" && author.accountStatus !== "restricted")) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "AUTHOR_NOT_FOUND",
+        message: "Author not found.",
+      });
+    }
+
+    const canFollow = await this.visibilityPolicy.canViewContent({
+      authorUserId,
+      viewerUserId: session.userId,
+      visibility: "public",
+      status: "published",
+      now,
+    });
+    if (!canFollow.allowed) {
       throw new AuthApiError({
         statusCode: HttpStatus.NOT_FOUND,
         code: "AUTHOR_NOT_FOUND",
@@ -1622,6 +1798,7 @@ export class BlogsService {
   }
 
   async listSubscriptions(session: ValidatedSessionContext) {
+    const blockedIds = await this.visibilityPolicy.getBlockedUserIds(session.userId);
     const res = await this.dbHandle.pool.query<{
       author_user_id: string;
       username: string;
@@ -1634,8 +1811,10 @@ export class BlogsService {
        INNER JOIN app.users u ON u.id = bs.author_user_id
        LEFT JOIN app.profiles pr ON pr.user_id = bs.author_user_id
        WHERE bs.subscriber_user_id = $1::uuid
+         AND u.account_status IN ('active', 'restricted')
+         AND NOT (bs.author_user_id = ANY($2::uuid[]))
        ORDER BY bs.created_at DESC`,
-      [session.userId],
+      [session.userId, blockedIds],
     );
     return {
       subscriptions: res.rows.map((r) => ({
@@ -1659,7 +1838,7 @@ export class BlogsService {
       personalizationOptOut: prefs ? !prefs.personalizationEnabled : false,
       excludedCategoryIds: (prefs?.mutedCategoryIdsJson as string[]) ?? [],
       preferredCategoryIds: (prefs?.preferredCategoryIdsJson as string[]) ?? [],
-      mutedAuthorIds: [] as string[],
+      mutedAuthorIds: (prefs?.mutedAuthorIdsJson as string[]) ?? [],
     };
   }
 
@@ -1683,6 +1862,14 @@ export class BlogsService {
       0,
       41,
     );
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const nextMutedAuthors = Array.from(
+      new Set(
+        (input.mutedAuthorIds ?? current.mutedAuthorIds).filter(
+          (id) => typeof id === "string" && uuidRe.test(id),
+        ),
+      ),
+    ).slice(0, 100);
 
     await this.dbHandle.db
       .insert(userBlogPreferences)
@@ -1691,6 +1878,7 @@ export class BlogsService {
         personalizationEnabled: !nextOptOut,
         preferredCategoryIdsJson: nextPreferredCats,
         mutedCategoryIdsJson: nextExcludedCats,
+        mutedAuthorIdsJson: nextMutedAuthors,
         updatedAt: now,
       })
       .onConflictDoUpdate({
@@ -1699,6 +1887,7 @@ export class BlogsService {
           personalizationEnabled: !nextOptOut,
           preferredCategoryIdsJson: nextPreferredCats,
           mutedCategoryIdsJson: nextExcludedCats,
+          mutedAuthorIdsJson: nextMutedAuthors,
           updatedAt: now,
         },
       });
@@ -1707,7 +1896,7 @@ export class BlogsService {
       personalizationOptOut: nextOptOut,
       excludedCategoryIds: nextExcludedCats,
       preferredCategoryIds: nextPreferredCats,
-      mutedAuthorIds: [] as string[],
+      mutedAuthorIds: nextMutedAuthors,
     };
   }
 }

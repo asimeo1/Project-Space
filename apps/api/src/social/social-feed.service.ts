@@ -4,12 +4,14 @@ import type { ServerConfig } from "@retro-social/config";
 import {
   blogs,
   bulletins,
+  communityLayouts,
   contentCommentRevisions,
   contentComments,
   contentReactions,
   hashtags,
   mediaObjects,
   moderationCases,
+  moderationItems,
   moderationReports,
   postDrafts,
   postMedia,
@@ -33,6 +35,10 @@ import { applyPhase6SocialModerationOutcomeInTx } from "./social-promotion.js";
 
 export type FeedTab = "friends" | "explore" | "saved";
 export type ReactionType = "like" | "cool" | "vibe" | "rad";
+
+function escapeIlike(raw: string): string {
+  return raw.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
 export type CommentTargetType = "post" | "blog_entry" | "bulletin" | "community_layout";
 
 const MAX_POST_BODY_CHARS = 3_000;
@@ -61,8 +67,10 @@ export class SocialFeedService {
         id: mediaObjects.id,
         ownerUserId: mediaObjects.ownerUserId,
         uploadState: mediaObjects.uploadState,
+        lifecycleState: moderationItems.lifecycleState,
       })
       .from(mediaObjects)
+      .innerJoin(moderationItems, eq(moderationItems.id, mediaObjects.moderationItemId))
       .where(inArray(mediaObjects.id, unique));
 
     if (rows.length !== unique.length) {
@@ -80,7 +88,7 @@ export class SocialFeedService {
           message: "You can only attach images uploaded by your own account.",
         });
       }
-      if (row.uploadState !== "approved") {
+      if (row.uploadState !== "approved" || row.lifecycleState !== "approved") {
         throw new AuthApiError({
           statusCode: HttpStatus.BAD_REQUEST,
           code: "MEDIA_NOT_APPROVED",
@@ -241,6 +249,11 @@ export class SocialFeedService {
     },
     now: Date = new Date(),
   ) {
+    await this.enforcementService.assertCapabilityAllowed(
+      session.userId,
+      "posts_and_comments",
+      now,
+    );
     const bodyText = input.bodyText.slice(0, MAX_POST_BODY_CHARS);
     const moodText = input.moodText ? input.moodText.trim().slice(0, 80) : null;
     const mediaIds = (input.mediaIds ?? []).slice(0, MAX_POST_IMAGES);
@@ -341,12 +354,12 @@ export class SocialFeedService {
       return { postId: post!.id, revisionId: rev!.id };
     });
 
-    // Route through Universal Moderation Pipeline
+    // Route through Universal Moderation Pipeline (C-1: unique per-revision externalRefId)
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "post",
-        externalRefId: created.postId,
+        externalRefId: `post:${created.postId}:rev:1`,
         text: `${bodyText}${moodText ? `\nMood: ${moodText}` : ""}`,
         visibilityScope: input.visibility,
         assessSynchronously: true,
@@ -403,11 +416,17 @@ export class SocialFeedService {
       .where(eq(posts.id, postId))
       .limit(1);
 
-    if (!existing || existing.status === "deleted" || existing.status === "removed") {
+    if (
+      !existing ||
+      existing.status === "deleted" ||
+      existing.status === "removed" ||
+      existing.status === "quarantined" ||
+      existing.status === "rejected"
+    ) {
       throw new AuthApiError({
         statusCode: HttpStatus.NOT_FOUND,
         code: "POST_NOT_FOUND",
-        message: "Post not found.",
+        message: "Post not found or cannot be edited in its current state.",
       });
     }
     if (existing.authorUserId !== session.userId) {
@@ -445,13 +464,33 @@ export class SocialFeedService {
         : existingMediaRows.map((m) => m.mediaObjectId);
 
     const normalizedTags = extractHashtags(nextBody).map((t) => t.normalized);
-    const nextRevNum = existing.latestRevisionNumber + 1;
 
-    const revId = await withTransaction(this.dbHandle.db, async (tx) => {
+    // H-11: Lock parent row FOR UPDATE inside transaction before computing next revision number
+    const { revId, nextRevNum } = await withTransaction(this.dbHandle.db, async (tx) => {
+      const lockedRes = await tx.execute(sql`
+        SELECT status, latest_revision_number FROM app.posts WHERE id = ${postId}::uuid FOR UPDATE
+      `);
+      const locked = lockedRes.rows[0] as
+        { status: string; latest_revision_number: number } | undefined;
+      if (
+        !locked ||
+        locked.status === "deleted" ||
+        locked.status === "removed" ||
+        locked.status === "quarantined" ||
+        locked.status === "rejected"
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "POST_NOT_FOUND",
+          message: "Post not found or cannot be edited in its current state.",
+        });
+      }
+      const allocatedRevNum = Number(locked.latest_revision_number) + 1;
+
       await tx
         .update(posts)
         .set({
-          latestRevisionNumber: nextRevNum,
+          latestRevisionNumber: allocatedRevNum,
           commentsEnabled: nextCommentsEnabled,
           updatedAt: now,
         })
@@ -462,7 +501,7 @@ export class SocialFeedService {
         .values({
           postId,
           authorUserId: session.userId,
-          revisionNumber: nextRevNum,
+          revisionNumber: allocatedRevNum,
           bodyText: nextBody,
           moodText: nextMood,
           visibility: nextVisibility,
@@ -473,14 +512,14 @@ export class SocialFeedService {
           updatedAt: now,
         })
         .returning();
-      return rev!.id;
+      return { revId: rev!.id, nextRevNum: allocatedRevNum };
     });
 
     const moderationRes = await this.moderationGateway.submitContentForModeration(
       session,
       {
         contentType: "post",
-        externalRefId: postId,
+        externalRefId: `post:${postId}:rev:${nextRevNum}`,
         text: `${nextBody}${nextMood ? `\nMood: ${nextMood}` : ""}`,
         visibilityScope: nextVisibility,
         assessSynchronously: true,
@@ -662,7 +701,8 @@ export class SocialFeedService {
       queryRes = await this.dbHandle.pool.query(
         `SELECT p.id, p.author_user_id, u.username, u.display_name, pr.avatar_media_id,
                 p.visibility, p.status, p.body_text, p.mood_text, p.comments_enabled,
-                p.reactions_count, p.comments_count, p.published_at, p.edited_at, p.created_at
+                p.reactions_count, p.comments_count, p.published_at, p.edited_at, p.created_at,
+                sp.created_at AS saved_at
          FROM app.saved_posts sp
          INNER JOIN app.posts p ON p.id = sp.post_id
          INNER JOIN app.users u ON u.id = p.author_user_id
@@ -672,7 +712,7 @@ export class SocialFeedService {
            AND ($2::timestamptz IS NULL OR sp.created_at < $2::timestamptz)
          ORDER BY sp.created_at DESC, p.id DESC
          LIMIT $3`,
-        [viewerUserId, cursorCreatedAt, limit * 2],
+        [viewerUserId, cursorCreatedAt, Math.min(limit * 4, 100)],
       );
     } else if (params.tab === "friends" && viewerUserId) {
       const allowedAuthors = Array.from(new Set([viewerUserId, ...friendIds]));
@@ -690,7 +730,7 @@ export class SocialFeedService {
            AND ($4::timestamptz IS NULL OR p.created_at < $4::timestamptz)
          ORDER BY p.created_at DESC, p.id DESC
          LIMIT $5`,
-        [allowedAuthors, viewerUserId, blockedIds, cursorCreatedAt, limit * 2],
+        [allowedAuthors, viewerUserId, blockedIds, cursorCreatedAt, Math.min(limit * 4, 100)],
       );
     } else {
       // Explore tab: public approved posts, strictly respecting blocks & minor visibility
@@ -708,7 +748,7 @@ export class SocialFeedService {
            AND ($2::timestamptz IS NULL OR p.created_at < $2::timestamptz)
          ORDER BY p.created_at DESC, p.id DESC
          LIMIT $3`,
-        [blockedIds, cursorCreatedAt, limit * 2],
+        [blockedIds, cursorCreatedAt, Math.min(limit * 4, 100)],
       );
     }
 
@@ -728,10 +768,16 @@ export class SocialFeedService {
     }
 
     const items = await this.hydratePosts(visibleRows, viewerUserId);
+    const lastVisibleRow = visibleRows[visibleRows.length - 1] as
+      ((typeof visibleRows)[number] & { saved_at?: Date }) | undefined;
     const lastItem = items[items.length - 1];
+    const nextCursorValue =
+      params.tab === "saved" && lastVisibleRow?.saved_at
+        ? new Date(lastVisibleRow.saved_at).toISOString()
+        : (lastItem?.createdAt ?? null);
     return {
       items,
-      nextCursor: items.length === limit && lastItem ? lastItem.createdAt : null,
+      nextCursor: items.length === limit && nextCursorValue ? nextCursorValue : null,
     };
   }
 
@@ -797,6 +843,8 @@ export class SocialFeedService {
     postId: string,
     now: Date = new Date(),
   ) {
+    // M-5: Verify viewer can access the target post before returning counts
+    await this.getPostById(session, postId, now);
     const reactionsCount = await withTransaction(this.dbHandle.db, async (tx) => {
       const deleted = await tx
         .delete(contentReactions)
@@ -828,6 +876,11 @@ export class SocialFeedService {
   }
 
   async savePost(session: ValidatedSessionContext, postId: string, now: Date = new Date()) {
+    await this.enforcementService.assertCapabilityAllowed(
+      session.userId,
+      "posts_and_comments",
+      now,
+    );
     await this.getPostById(session, postId, now);
     await this.dbHandle.db
       .insert(savedPosts)
@@ -962,6 +1015,7 @@ export class SocialFeedService {
           visibility: bulletins.visibility,
           status: bulletins.status,
           repliesEnabled: bulletins.repliesEnabled,
+          expiresAt: bulletins.expiresAt,
         })
         .from(bulletins)
         .where(eq(bulletins.id, targetId))
@@ -973,11 +1027,14 @@ export class SocialFeedService {
           message: "Bulletin not found.",
         });
       }
+      // H-2: Treat expired bulletins as expired immediately even before BulletinExpiryWorker runs
+      const effectiveStatus =
+        row.expiresAt && row.expiresAt.getTime() <= now.getTime() ? "expired" : row.status;
       const decision = await this.visibilityPolicy.canViewContent({
         authorUserId: row.authorUserId,
         viewerUserId,
         visibility: row.visibility as SocialContentVisibility,
-        status: row.status,
+        status: effectiveStatus,
         now,
       });
       if (!decision.allowed) {
@@ -987,7 +1044,7 @@ export class SocialFeedService {
           message: "Bulletin not found.",
         });
       }
-      if (requireCommentingOpen && !row.repliesEnabled) {
+      if (requireCommentingOpen && (!row.repliesEnabled || effectiveStatus === "expired")) {
         throw new AuthApiError({
           statusCode: HttpStatus.FORBIDDEN,
           code: "REPLIES_DISABLED",
@@ -1000,7 +1057,38 @@ export class SocialFeedService {
       };
     }
 
-    return { ownerUserId: viewerUserId ?? "", visibility: "public" };
+    // C-4: Strictly validate community_layout target instead of falling through with viewerUserId!
+    const [layout] = await this.dbHandle.db
+      .select({
+        creatorUserId: communityLayouts.creatorUserId,
+        status: communityLayouts.status,
+      })
+      .from(communityLayouts)
+      .where(eq(communityLayouts.id, targetId))
+      .limit(1);
+
+    if (!layout || layout.status !== "published" || !layout.creatorUserId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "TARGET_NOT_FOUND",
+        message: "Community layout not found.",
+      });
+    }
+    const layoutDecision = await this.visibilityPolicy.canViewContent({
+      authorUserId: layout.creatorUserId,
+      viewerUserId,
+      visibility: "public",
+      status: "published",
+      now,
+    });
+    if (!layoutDecision.allowed) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "TARGET_NOT_FOUND",
+        message: "Community layout not found.",
+      });
+    }
+    return { ownerUserId: layout.creatorUserId, visibility: "public" };
   }
 
   async listComments(
@@ -1043,9 +1131,11 @@ export class SocialFeedService {
        FROM app.content_comments c
        INNER JOIN app.users u ON u.id = c.author_user_id
        LEFT JOIN app.profiles pr ON pr.user_id = c.author_user_id
+       LEFT JOIN app.content_comments parent_c ON parent_c.id = c.parent_comment_id
        WHERE c.target_type = $1
          AND c.target_id = $2::uuid
          AND c.status = 'published'
+         AND (c.parent_comment_id IS NULL OR parent_c.status = 'published')
          AND u.account_status IN ('active', 'restricted')
          AND NOT (c.author_user_id = ANY($3::uuid[]))
        ORDER BY c.created_at ASC, c.id ASC
@@ -1217,7 +1307,7 @@ export class SocialFeedService {
       session,
       {
         contentType: moderationContentType,
-        externalRefId: created.commentId,
+        externalRefId: `comment:${created.commentId}:rev:1`,
         text: bodyText,
         visibilityScope: visibility,
         assessSynchronously: true,
@@ -1287,11 +1377,18 @@ export class SocialFeedService {
       .from(contentComments)
       .where(eq(contentComments.id, commentId))
       .limit(1);
-    if (!existing || existing.status === "deleted" || existing.status === "removed") {
+    if (
+      !existing ||
+      existing.status === "deleted" ||
+      existing.status === "removed" ||
+      existing.status === "quarantined" ||
+      existing.status === "rejected" ||
+      existing.status === "hidden_by_author"
+    ) {
       throw new AuthApiError({
         statusCode: HttpStatus.NOT_FOUND,
         code: "COMMENT_NOT_FOUND",
-        message: "Comment not found.",
+        message: "Comment not found or cannot be edited in its current state.",
       });
     }
     if (existing.authorUserId !== session.userId) {
@@ -1302,24 +1399,53 @@ export class SocialFeedService {
       });
     }
 
-    const nextRevNum = existing.latestRevisionNumber + 1;
-    const revId = await withTransaction(this.dbHandle.db, async (tx) => {
+    // H-6: Re-verify parent target visibility, blocks, commenting-open & expiry on edit
+    const { visibility: parentVisibility } = await this.verifyCommentTargetAccess(
+      existing.targetType as CommentTargetType,
+      existing.targetId,
+      session.userId,
+      true,
+      now,
+    );
+
+    // H-11: Lock comment row FOR UPDATE inside transaction before allocating next revision number
+    const { revId, nextRevNum } = await withTransaction(this.dbHandle.db, async (tx) => {
+      const lockedRes = await tx.execute(sql`
+        SELECT status, latest_revision_number FROM app.content_comments WHERE id = ${commentId}::uuid FOR UPDATE
+      `);
+      const locked = lockedRes.rows[0] as
+        { status: string; latest_revision_number: number } | undefined;
+      if (
+        !locked ||
+        locked.status === "deleted" ||
+        locked.status === "removed" ||
+        locked.status === "quarantined" ||
+        locked.status === "rejected" ||
+        locked.status === "hidden_by_author"
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "COMMENT_NOT_FOUND",
+          message: "Comment not found or cannot be edited in its current state.",
+        });
+      }
+      const allocatedRevNum = Number(locked.latest_revision_number) + 1;
       await tx
         .update(contentComments)
-        .set({ latestRevisionNumber: nextRevNum, updatedAt: now })
+        .set({ latestRevisionNumber: allocatedRevNum, updatedAt: now })
         .where(eq(contentComments.id, commentId));
       const [rev] = await tx
         .insert(contentCommentRevisions)
         .values({
           commentId,
           authorUserId: session.userId,
-          revisionNumber: nextRevNum,
+          revisionNumber: allocatedRevNum,
           bodyText,
           status: "pending_moderation",
           createdAt: now,
         })
         .returning();
-      return rev!.id;
+      return { revId: rev!.id, nextRevNum: allocatedRevNum };
     });
 
     const moderationRes = await this.moderationGateway.submitContentForModeration(
@@ -1331,9 +1457,9 @@ export class SocialFeedService {
             : existing.targetType === "bulletin"
               ? "bulletin_reply"
               : "comment",
-        externalRefId: commentId,
+        externalRefId: `comment:${commentId}:rev:${nextRevNum}`,
         text: bodyText,
-        visibilityScope: "public",
+        visibilityScope: parentVisibility,
         assessSynchronously: true,
       },
       now,
@@ -1494,6 +1620,41 @@ export class SocialFeedService {
     commentId: string,
     now: Date = new Date(),
   ) {
+    // M-5: Verify viewer can access the comment and its parent target before returning counts
+    const [comment] = await this.dbHandle.db
+      .select({
+        id: contentComments.id,
+        authorUserId: contentComments.authorUserId,
+        status: contentComments.status,
+        targetType: contentComments.targetType,
+        targetId: contentComments.targetId,
+      })
+      .from(contentComments)
+      .where(eq(contentComments.id, commentId))
+      .limit(1);
+    if (!comment || comment.status !== "published") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "COMMENT_NOT_FOUND",
+        message: "Comment not found.",
+      });
+    }
+    await this.verifyCommentTargetAccess(
+      comment.targetType as CommentTargetType,
+      comment.targetId,
+      session.userId,
+      false,
+      now,
+    );
+    const blocked = await this.visibilityPolicy.getBlockedUserIds(session.userId);
+    if (blocked.includes(comment.authorUserId)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "COMMENT_NOT_FOUND",
+        message: "Comment not found.",
+      });
+    }
+
     const reactionsCount = await withTransaction(this.dbHandle.db, async (tx) => {
       const deleted = await tx
         .delete(contentReactions)
@@ -1558,16 +1719,27 @@ export class SocialFeedService {
       };
     }
 
-    const usageRes = await this.dbHandle.pool.query<{ n: number }>(
-      `SELECT count(*)::int AS n FROM app.content_hashtags WHERE hashtag_id = $1::uuid`,
-      [tagRow.id],
-    );
-    const usageCount = Number(usageRes.rows[0]?.n ?? 0);
-
     const viewerUserId = session?.userId ?? null;
     const blockedIds = viewerUserId
       ? await this.visibilityPolicy.getBlockedUserIds(viewerUserId)
       : [];
+
+    // H-4: Count only publicly eligible active non-blocked hashtag usages so private/minor/blocked items never leak
+    const usageRes = await this.dbHandle.pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n
+       FROM app.content_hashtags ch
+       LEFT JOIN app.posts p ON ch.target_type = 'post' AND p.id = ch.target_id
+       LEFT JOIN app.blogs b ON ch.target_type = 'blog_entry' AND b.id = ch.target_id
+       WHERE ch.hashtag_id = $1::uuid
+         AND ch.is_public_eligible = true
+         AND (
+           (ch.target_type = 'post' AND p.status = 'published' AND p.visibility = 'public' AND NOT (p.author_user_id = ANY($2::uuid[])))
+           OR
+           (ch.target_type = 'blog_entry' AND b.status = 'published' AND b.visibility = 'public' AND NOT (b.author_user_id = ANY($2::uuid[])))
+         )`,
+      [tagRow.id, blockedIds],
+    );
+    const usageCount = Number(usageRes.rows[0]?.n ?? 0);
 
     const postRes = await this.dbHandle.pool.query(
       `SELECT p.id, p.author_user_id, u.username, u.display_name, pr.avatar_media_id,
@@ -1694,10 +1866,10 @@ export class SocialFeedService {
          AND p.visibility = 'public'
          AND u.account_status IN ('active', 'restricted')
          AND NOT (p.author_user_id = ANY($1::uuid[]))
-         AND (p.search_tsv @@ plainto_tsquery('simple', $2) OR p.body_text ILIKE $3)
+         AND (p.search_tsv @@ plainto_tsquery('simple', $2) OR p.body_text ILIKE $3 ESCAPE '\\')
        ORDER BY p.created_at DESC
        LIMIT $4`,
-      [blockedIds, q, `%${q}%`, Math.min(limit * 2, 50)],
+      [blockedIds, q, `%${escapeIlike(q)}%`, Math.min(limit * 2, 50)],
     );
 
     const visible = [];
@@ -1759,10 +1931,10 @@ export class SocialFeedService {
          AND b.quality_state IN ('approved_discoverable', 'approved_limited_promotion', 'quality_unavailable_pending')
          AND u.account_status IN ('active', 'restricted')
          AND NOT (b.author_user_id = ANY($1::uuid[]))
-         AND (b.search_tsv @@ plainto_tsquery('simple', $2) OR b.title ILIKE $3)
+         AND (b.search_tsv @@ plainto_tsquery('simple', $2) OR b.title ILIKE $3 ESCAPE '\\')
        ORDER BY b.published_at DESC NULLS LAST
        LIMIT $4`,
-      [blockedIds, q, `%${q}%`, Math.min(limit * 2, 50)],
+      [blockedIds, q, `%${escapeIlike(q)}%`, Math.min(limit * 2, 50)],
     );
 
     const items = [];
@@ -1795,6 +1967,7 @@ export class SocialFeedService {
 
   async searchHashtags(query: string, limit = 20) {
     const q = query.trim().toLowerCase().replace(/^#+/, "");
+    // H-4: Public hashtag directory/search aggregates strictly `is_public_eligible = true` links on published public content by active authors
     const rows = q
       ? await this.dbHandle.pool.query<{
           id: string;
@@ -1805,12 +1978,13 @@ export class SocialFeedService {
         }>(
           `SELECT h.id, h.normalized_tag, h.display_tag, count(ch.target_id)::int AS usage_count, h.status
            FROM app.hashtags h
-           LEFT JOIN app.content_hashtags ch ON ch.hashtag_id = h.id
-           WHERE h.status = 'active' AND h.normalized_tag ILIKE $1
+           INNER JOIN app.content_hashtags ch ON ch.hashtag_id = h.id AND ch.is_public_eligible = true
+           WHERE h.status = 'active' AND h.normalized_tag ILIKE $1 ESCAPE '\\'
            GROUP BY h.id, h.normalized_tag, h.display_tag, h.status
+           HAVING count(ch.target_id) > 0
            ORDER BY usage_count DESC, h.updated_at DESC
            LIMIT $2`,
-          [`%${q}%`, Math.min(limit, 50)],
+          [`%${escapeIlike(q)}%`, Math.min(limit, 50)],
         )
       : await this.dbHandle.pool.query<{
           id: string;
@@ -1821,9 +1995,10 @@ export class SocialFeedService {
         }>(
           `SELECT h.id, h.normalized_tag, h.display_tag, count(ch.target_id)::int AS usage_count, h.status
            FROM app.hashtags h
-           INNER JOIN app.content_hashtags ch ON ch.hashtag_id = h.id
+           INNER JOIN app.content_hashtags ch ON ch.hashtag_id = h.id AND ch.is_public_eligible = true
            WHERE h.status = 'active'
            GROUP BY h.id, h.normalized_tag, h.display_tag, h.status
+           HAVING count(ch.target_id) > 0
            ORDER BY usage_count DESC, h.updated_at DESC
            LIMIT $1`,
           [Math.min(limit, 50)],
@@ -1848,35 +2023,105 @@ export class SocialFeedService {
     },
     now: Date = new Date(),
   ) {
+    // H-10: Enforce account capability & live content visibility (prevents UUID existence oracle on private/deleted/blocked items)
+    await this.enforcementService.assertCapabilityAllowed(
+      session.userId,
+      "posts_and_comments",
+      now,
+    );
+
     let subjectUserId: string | null = null;
     if (input.targetType === "post") {
       const [p] = await this.dbHandle.db
-        .select({ authorUserId: posts.authorUserId })
+        .select({
+          authorUserId: posts.authorUserId,
+          visibility: posts.visibility,
+          status: posts.status,
+        })
         .from(posts)
         .where(eq(posts.id, input.targetId))
         .limit(1);
-      subjectUserId = p?.authorUserId ?? null;
+      if (p) {
+        const dec = await this.visibilityPolicy.canViewContent({
+          authorUserId: p.authorUserId,
+          viewerUserId: session.userId,
+          visibility: p.visibility as SocialContentVisibility,
+          status: p.status,
+          now,
+        });
+        if (dec.allowed) subjectUserId = p.authorUserId;
+      }
     } else if (input.targetType === "comment") {
       const [c] = await this.dbHandle.db
-        .select({ authorUserId: contentComments.authorUserId })
+        .select({
+          authorUserId: contentComments.authorUserId,
+          status: contentComments.status,
+          targetType: contentComments.targetType,
+          targetId: contentComments.targetId,
+        })
         .from(contentComments)
         .where(eq(contentComments.id, input.targetId))
         .limit(1);
-      subjectUserId = c?.authorUserId ?? null;
+      if (c && c.status === "published") {
+        try {
+          await this.verifyCommentTargetAccess(
+            c.targetType as CommentTargetType,
+            c.targetId,
+            session.userId,
+            false,
+            now,
+          );
+          const blocked = await this.visibilityPolicy.getBlockedUserIds(session.userId);
+          if (!blocked.includes(c.authorUserId)) {
+            subjectUserId = c.authorUserId;
+          }
+        } catch {
+          subjectUserId = null;
+        }
+      }
     } else if (input.targetType === "blog_entry") {
       const [b] = await this.dbHandle.db
-        .select({ authorUserId: blogs.authorUserId })
+        .select({
+          authorUserId: blogs.authorUserId,
+          visibility: blogs.visibility,
+          status: blogs.status,
+        })
         .from(blogs)
         .where(eq(blogs.id, input.targetId))
         .limit(1);
-      subjectUserId = b?.authorUserId ?? null;
+      if (b) {
+        const dec = await this.visibilityPolicy.canViewContent({
+          authorUserId: b.authorUserId,
+          viewerUserId: session.userId,
+          visibility: b.visibility as SocialContentVisibility,
+          status: b.status,
+          now,
+        });
+        if (dec.allowed) subjectUserId = b.authorUserId;
+      }
     } else if (input.targetType === "bulletin") {
       const [bul] = await this.dbHandle.db
-        .select({ authorUserId: bulletins.authorUserId })
+        .select({
+          authorUserId: bulletins.authorUserId,
+          visibility: bulletins.visibility,
+          status: bulletins.status,
+          expiresAt: bulletins.expiresAt,
+        })
         .from(bulletins)
         .where(eq(bulletins.id, input.targetId))
         .limit(1);
-      subjectUserId = bul?.authorUserId ?? null;
+      if (bul) {
+        const effStatus =
+          bul.expiresAt && bul.expiresAt.getTime() <= now.getTime() ? "expired" : bul.status;
+        const dec = await this.visibilityPolicy.canViewContent({
+          authorUserId: bul.authorUserId,
+          viewerUserId: session.userId,
+          visibility: bul.visibility as SocialContentVisibility,
+          status: effStatus,
+          now,
+        });
+        if (dec.allowed) subjectUserId = bul.authorUserId;
+      }
     }
 
     if (!subjectUserId) {

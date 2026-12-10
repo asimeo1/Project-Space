@@ -81,8 +81,30 @@ export class ContentVisibilityPolicyService {
     const now = params.now ?? new Date();
     const isAuthor = Boolean(params.viewerUserId && params.viewerUserId === params.authorUserId);
 
-    // Author self-view of own non-deleted content (including drafts, scheduled, pending_moderation, rejected)
+    // Check author account status FIRST (M-3: suspended/terminated/deleted accounts cannot bypass via isAuthor)
+    const [authorRow] = await this.dbHandle.db
+      .select({ accountStatus: users.accountStatus })
+      .from(users)
+      .where(eq(users.id, params.authorUserId))
+      .limit(1);
+
+    const authorIsActiveOrRestricted = Boolean(
+      authorRow &&
+      (authorRow.accountStatus === "active" || authorRow.accountStatus === "restricted"),
+    );
+
+    // Author self-view of own non-deleted content (active/restricted accounts only)
     if (isAuthor) {
+      if (!authorIsActiveOrRestricted) {
+        return {
+          allowed: false,
+          effectiveVisibility: params.visibility,
+          reason: "author_inactive",
+          isAuthor: true,
+          isFriend: false,
+          authorIsMinor: false,
+        };
+      }
       if (params.status === "deleted") {
         return {
           allowed: false,
@@ -125,17 +147,7 @@ export class ContentVisibilityPolicyService {
       };
     }
 
-    // Check author account status
-    const [authorRow] = await this.dbHandle.db
-      .select({ accountStatus: users.accountStatus })
-      .from(users)
-      .where(eq(users.id, params.authorUserId))
-      .limit(1);
-
-    if (
-      !authorRow ||
-      (authorRow.accountStatus !== "active" && authorRow.accountStatus !== "restricted")
-    ) {
+    if (!authorIsActiveOrRestricted) {
       return {
         allowed: false,
         effectiveVisibility: params.visibility,
@@ -164,14 +176,14 @@ export class ContentVisibilityPolicyService {
       }
     }
 
-    // Author age/privacy evaluation for MINOR-CONTENT-VISIBILITY
+    // Author age/privacy evaluation for MINOR-CONTENT-VISIBILITY (C-7: fail-closed for minor_16_17, unknown, under_16, or missing age state)
     const authorPrivacy = await this.profileVisibility.getEffectivePrivacy(
       params.authorUserId,
       now,
     );
-    const authorIsMinor = authorPrivacy.ageEvaluated?.ageBand === "minor_16_17";
+    const authorIsMinor = authorPrivacy.ageEvaluated?.ageBand !== "adult";
 
-    // Minors' public UGC is capped to `friends_only` for unauthenticated viewers and non-friend adults
+    // Minors & unknown-age accounts' public UGC is capped to `friends_only` for unauthenticated viewers and non-friend adults
     let effectiveVisibility: SocialContentVisibility = params.visibility;
     if (authorIsMinor && params.visibility === "public") {
       if (!params.viewerUserId) {
@@ -257,8 +269,9 @@ export class ContentVisibilityPolicyService {
         return { allowed: false, reason: "quarantine_restricted" };
       }
 
-      // 1. Check if attached to a Post
-      const [postLink] = await this.dbHandle.db
+      // H-1: Collect ALL parent attachments across posts, blogs (inline + cover), and bulletins.
+      // Fail closed if ANY parent is quarantined/removed for safety, or if no active parent permits the viewer.
+      const postLinks = await this.dbHandle.db
         .select({
           authorUserId: posts.authorUserId,
           visibility: posts.visibility,
@@ -266,22 +279,9 @@ export class ContentVisibilityPolicyService {
         })
         .from(postMedia)
         .innerJoin(posts, eq(posts.id, postMedia.postId))
-        .where(eq(postMedia.mediaObjectId, params.mediaId))
-        .limit(1);
+        .where(eq(postMedia.mediaObjectId, params.mediaId));
 
-      if (postLink) {
-        const decision = await this.canViewContent({
-          authorUserId: postLink.authorUserId,
-          viewerUserId: params.viewerUserId,
-          visibility: postLink.visibility as SocialContentVisibility,
-          status: postLink.status,
-          now: params.now,
-        });
-        return { allowed: decision.allowed, reason: decision.reason };
-      }
-
-      // 2. Check if attached to a Blog (inline media OR cover media)
-      const [blogLink] = await this.dbHandle.db
+      const blogLinks = await this.dbHandle.db
         .select({
           authorUserId: blogs.authorUserId,
           visibility: blogs.visibility,
@@ -289,65 +289,76 @@ export class ContentVisibilityPolicyService {
         })
         .from(blogMedia)
         .innerJoin(blogs, eq(blogs.id, blogMedia.blogId))
-        .where(eq(blogMedia.mediaObjectId, params.mediaId))
-        .limit(1);
+        .where(eq(blogMedia.mediaObjectId, params.mediaId));
 
-      if (blogLink) {
-        const decision = await this.canViewContent({
-          authorUserId: blogLink.authorUserId,
-          viewerUserId: params.viewerUserId,
-          visibility: blogLink.visibility as SocialContentVisibility,
-          status: blogLink.status,
-          now: params.now,
-        });
-        return { allowed: decision.allowed, reason: decision.reason };
-      }
-
-      const [blogCover] = await this.dbHandle.db
+      const blogCovers = await this.dbHandle.db
         .select({
           authorUserId: blogs.authorUserId,
           visibility: blogs.visibility,
           status: blogs.status,
         })
         .from(blogs)
-        .where(eq(blogs.coverMediaId, params.mediaId))
-        .limit(1);
+        .where(eq(blogs.coverMediaId, params.mediaId));
 
-      if (blogCover) {
-        const decision = await this.canViewContent({
-          authorUserId: blogCover.authorUserId,
-          viewerUserId: params.viewerUserId,
-          visibility: blogCover.visibility as SocialContentVisibility,
-          status: blogCover.status,
-          now: params.now,
-        });
-        return { allowed: decision.allowed, reason: decision.reason };
-      }
-
-      // 3. Check if attached to a Bulletin
-      const [bulletinLink] = await this.dbHandle.db
+      const bulletinLinks = await this.dbHandle.db
         .select({
           authorUserId: bulletins.authorUserId,
           visibility: bulletins.visibility,
           status: bulletins.status,
+          expiresAt: bulletins.expiresAt,
         })
         .from(bulletinMedia)
         .innerJoin(bulletins, eq(bulletins.id, bulletinMedia.bulletinId))
-        .where(eq(bulletinMedia.mediaObjectId, params.mediaId))
-        .limit(1);
+        .where(eq(bulletinMedia.mediaObjectId, params.mediaId));
 
-      if (bulletinLink) {
-        const decision = await this.canViewContent({
-          authorUserId: bulletinLink.authorUserId,
-          viewerUserId: params.viewerUserId,
-          visibility: bulletinLink.visibility as SocialContentVisibility,
-          status: bulletinLink.status,
-          now: params.now,
-        });
-        return { allowed: decision.allowed, reason: decision.reason };
+      const allSocialParents: Array<{
+        authorUserId: string;
+        visibility: SocialContentVisibility;
+        status: string;
+      }> = [
+        ...postLinks.map((p) => ({
+          authorUserId: p.authorUserId,
+          visibility: p.visibility as SocialContentVisibility,
+          status: p.status,
+        })),
+        ...blogLinks.map((b) => ({
+          authorUserId: b.authorUserId,
+          visibility: b.visibility as SocialContentVisibility,
+          status: b.status,
+        })),
+        ...blogCovers.map((b) => ({
+          authorUserId: b.authorUserId,
+          visibility: b.visibility as SocialContentVisibility,
+          status: b.status,
+        })),
+        ...bulletinLinks.map((b) => ({
+          authorUserId: b.authorUserId,
+          visibility: b.visibility as SocialContentVisibility,
+          status:
+            b.expiresAt && b.expiresAt.getTime() <= params.now.getTime() ? "expired" : b.status,
+        })),
+      ];
+
+      if (allSocialParents.length > 0) {
+        if (allSocialParents.some((p) => p.status === "quarantined" || p.status === "removed")) {
+          return { allowed: false, reason: "parent_quarantined_or_removed" };
+        }
+        for (const parent of allSocialParents) {
+          const decision = await this.canViewContent({
+            authorUserId: parent.authorUserId,
+            viewerUserId: params.viewerUserId,
+            visibility: parent.visibility,
+            status: parent.status,
+            now: params.now,
+          });
+          if (decision.allowed) {
+            return { allowed: true };
+          }
+        }
+        return { allowed: false, reason: "parent_visibility_denied" };
       }
 
-      // 4. Check if attached to profile avatar/banner or fall back to Phase 3 evaluator
+      // 4. Check if attached to profile avatar/banner
       const [attachedProfile] = await this.dbHandle.db
         .select({ userId: profiles.userId })
         .from(profiles)
@@ -366,6 +377,23 @@ export class ContentVisibilityPolicyService {
 
       if (attachedProfile) {
         return profileEvaluator(params);
+      }
+
+      // 5. Detached / unattached social media (H-1): apply owner account standing + minor cap + visibility scope
+      const detachedDecision = await this.canViewContent({
+        authorUserId: params.ownerUserId,
+        viewerUserId: params.viewerUserId,
+        visibility:
+          params.visibilityScope === "private"
+            ? "private"
+            : params.visibilityScope === "friends_only"
+              ? "friends_only"
+              : "public",
+        status: "published",
+        now: params.now,
+      });
+      if (!detachedDecision.allowed) {
+        return { allowed: false, reason: detachedDecision.reason };
       }
 
       return profileEvaluator(params);

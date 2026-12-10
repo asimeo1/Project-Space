@@ -1454,6 +1454,8 @@ export class ModerationJobProcessor {
   /**
    * Phase 6 Social Feed, Comments, Blogs & Bulletins Worker Moderation Outcome Hook.
    * Uses strictly least-privilege worker grants (ZERO access to `post_drafts`/`blog_drafts`).
+   * Enforces C-1/C-3/C-8: FOR UPDATE locks, terminal-state guards, strict revision ordering,
+   * author standing & media approval rechecks, comment promotion, media/hashtag sync, and cleanup.
    */
   private async applyPhase6SocialModerationOutcome(
     client: {
@@ -1467,24 +1469,142 @@ export class ModerationJobProcessor {
     now: Date,
   ): Promise<void> {
     const nowIso = now.toISOString();
+    const TERMINAL_OR_RESTRICTED = new Set([
+      "deleted",
+      "removed",
+      "quarantined",
+      "expired",
+      "hidden_by_author",
+    ]);
+
+    const checkAuthorAndMedia = async (authorUserId: string, mediaIds: string[]) => {
+      const userRes = await client.query<{ account_status: string }>(
+        `SELECT account_status FROM app.users WHERE id = $1::uuid LIMIT 1`,
+        [authorUserId],
+      );
+      const acct = userRes.rows[0]?.account_status;
+      if (acct !== "active" && acct !== "restricted") return false;
+      const enfRes = await client.query<{ id: string }>(
+        `SELECT id FROM app.account_enforcements
+         WHERE user_id = $1::uuid
+           AND status = 'active'
+           AND reversed_at IS NULL
+           AND expired_at IS NULL
+           AND (ends_at IS NULL OR ends_at > $2::timestamptz)
+           AND enforcement_type IN ('suspend', 'terminate', 'emergency_lock', 'mute')
+         LIMIT 1`,
+        [authorUserId, nowIso],
+      );
+      if (enfRes.rows.length > 0) return false;
+      for (const mId of Array.from(new Set(mediaIds.filter(Boolean)))) {
+        const mRes = await client.query<{ upload_state: string; lifecycle_state: string }>(
+          `SELECT mo.upload_state, mi.lifecycle_state
+           FROM app.media_objects mo
+           JOIN app.moderation_items mi ON mi.id = mo.moderation_item_id
+           WHERE mo.id = $1::uuid AND mo.owner_user_id = $2::uuid LIMIT 1`,
+          [mId, authorUserId],
+        );
+        if (
+          !mRes.rows[0] ||
+          mRes.rows[0].upload_state !== "approved" ||
+          mRes.rows[0].lifecycle_state !== "approved"
+        ) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    const isAuthorAdult = async (authorUserId: string) => {
+      const ageRes = await client.query<{ age_band: string }>(
+        `SELECT age_band FROM app.user_age_state WHERE user_id = $1::uuid LIMIT 1`,
+        [authorUserId],
+      );
+      return ageRes.rows[0]?.age_band === "adult";
+    };
+
+    const syncHashtags = async (
+      targetType: "post" | "blog_entry",
+      targetId: string,
+      tags: string[],
+      isPublicEligible: boolean,
+    ) => {
+      await client.query(
+        `DELETE FROM app.content_hashtags WHERE target_type = $1 AND target_id = $2::uuid`,
+        [targetType, targetId],
+      );
+      for (const tag of Array.from(new Set(tags.map((t) => t.toLowerCase()).filter(Boolean)))) {
+        const tRes = await client.query<{ id: string; status: string }>(
+          `INSERT INTO app.hashtags (normalized_tag, display_tag, status, created_at, updated_at)
+           VALUES ($1, $1, 'active', $2::timestamptz, $2::timestamptz)
+           ON CONFLICT (normalized_tag) DO UPDATE SET updated_at = EXCLUDED.updated_at
+           RETURNING id, status`,
+          [tag, nowIso],
+        );
+        if (!tRes.rows[0] || tRes.rows[0].status === "blocked") continue;
+        await client.query(
+          `INSERT INTO app.content_hashtags (hashtag_id, target_type, target_id, is_public_eligible, created_at)
+           VALUES ($1::uuid, $2, $3::uuid, $4, $5::timestamptz)
+           ON CONFLICT DO NOTHING`,
+          [tRes.rows[0].id, targetType, targetId, isPublicEligible, nowIso],
+        );
+      }
+    };
 
     // 1. Post revisions
     const pRev = (
       await client.query<{
         id: string;
         post_id: string;
+        author_user_id: string;
         revision_number: number;
         body_text: string;
         mood_text: string | null;
         visibility: string;
+        hashtags_json: string[];
+        media_ids_json: string[];
+        status: string;
       }>(
-        `SELECT id, post_id, revision_number, body_text, mood_text, visibility
-         FROM app.post_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        `SELECT id, post_id, author_user_id, revision_number, body_text, mood_text, visibility,
+                hashtags_json, media_ids_json, status
+         FROM app.post_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
     ).rows[0];
     if (pRev) {
+      const parent = (
+        await client.query<{
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT status, published_revision_id, published_revision_number FROM app.posts WHERE id = $1::uuid FOR UPDATE`,
+          [pRev.post_id],
+        )
+      ).rows[0];
+      if (!parent) return;
+
       if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(parent.status) ||
+          pRev.status !== "pending_moderation" ||
+          pRev.revision_number <= Number(parent.published_revision_number)
+        ) {
+          return;
+        }
+        const mediaIds = Array.isArray(pRev.media_ids_json) ? pRev.media_ids_json : [];
+        if (!(await checkAuthorAndMedia(pRev.author_user_id, mediaIds))) {
+          await client.query(
+            `UPDATE app.post_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [pRev.id, nowIso],
+          );
+          return;
+        }
+        await client.query(
+          `UPDATE app.post_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE post_id = $1::uuid AND status = 'approved_published'`,
+          [pRev.post_id, nowIso],
+        );
         await client.query(
           `UPDATE app.post_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
           [pRev.id, nowIso],
@@ -1492,10 +1612,11 @@ export class ModerationJobProcessor {
         await client.query(
           `UPDATE app.posts
            SET status = 'published', body_text = $2, mood_text = $3, visibility = $4,
-               published_revision_id = $5::uuid,
-               published_revision_number = $6, published_at = COALESCE(published_at, $7::timestamptz),
+               published_revision_id = $5::uuid, published_revision_number = $6,
+               published_at = COALESCE(published_at, $7::timestamptz),
+               edited_at = CASE WHEN published_revision_number > 0 THEN $7::timestamptz ELSE edited_at END,
                updated_at = $7::timestamptz
-           WHERE id = $1::uuid AND published_revision_number <= $6`,
+           WHERE id = $1::uuid`,
           [
             pRev.post_id,
             pRev.body_text,
@@ -1506,6 +1627,21 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
+        await client.query(`DELETE FROM app.post_media WHERE post_id = $1::uuid`, [pRev.post_id]);
+        for (let i = 0; i < mediaIds.length; i++) {
+          await client.query(
+            `INSERT INTO app.post_media (post_id, media_object_id, sort_order, created_at)
+             VALUES ($1::uuid, $2::uuid, $3, $4::timestamptz) ON CONFLICT DO NOTHING`,
+            [pRev.post_id, mediaIds[i], i, nowIso],
+          );
+        }
+        const adult = await isAuthorAdult(pRev.author_user_id);
+        await syncHashtags(
+          "post",
+          pRev.post_id,
+          Array.isArray(pRev.hashtags_json) ? pRev.hashtags_json : [],
+          pRev.visibility === "public" && adult,
+        );
       } else if (
         targetState === "rejected" ||
         targetState === "quarantined" ||
@@ -1515,22 +1651,172 @@ export class ModerationJobProcessor {
           `UPDATE app.post_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
           [pRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
         );
-        await client.query(
-          `UPDATE app.posts
-           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
-               updated_at = $4::timestamptz
-           WHERE id = $1::uuid`,
-          [pRev.post_id, pRev.id, targetState, nowIso],
-        );
+        if (
+          parent.published_revision_id === pRev.id ||
+          Number(parent.published_revision_number) === 0
+        ) {
+          await client.query(
+            `UPDATE app.posts SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [pRev.post_id, targetState, nowIso],
+          );
+          await syncHashtags("post", pRev.post_id, [], false);
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'post' AND target_id = $1::uuid`,
+            [pRev.post_id],
+          );
+        }
       }
       return;
     }
 
-    // 2. Blog revisions (never auto-publish future scheduled blogs!)
+    // 2. Unified Comment revisions (C-8)
+    const cRev = (
+      await client.query<{
+        id: string;
+        comment_id: string;
+        author_user_id: string;
+        revision_number: number;
+        body_text: string;
+        status: string;
+      }>(
+        `SELECT id, comment_id, author_user_id, revision_number, body_text, status
+         FROM app.content_comment_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (cRev) {
+      const comment = (
+        await client.query<{
+          id: string;
+          target_type: string;
+          target_id: string;
+          parent_comment_id: string | null;
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT id, target_type, target_id, parent_comment_id, status, published_revision_id, published_revision_number
+           FROM app.content_comments WHERE id = $1::uuid FOR UPDATE`,
+          [cRev.comment_id],
+        )
+      ).rows[0];
+      if (!comment) return;
+
+      if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(comment.status) ||
+          cRev.status !== "pending_moderation" ||
+          cRev.revision_number <= Number(comment.published_revision_number)
+        ) {
+          return;
+        }
+        if (!(await checkAuthorAndMedia(cRev.author_user_id, []))) {
+          await client.query(
+            `UPDATE app.content_comment_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [cRev.id, nowIso],
+          );
+          return;
+        }
+        const wasPublished = comment.status === "published";
+        await client.query(
+          `UPDATE app.content_comment_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE comment_id = $1::uuid AND status = 'approved_published'`,
+          [comment.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.content_comment_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [cRev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.content_comments
+           SET status = 'published', body_text = $2, published_revision_id = $3::uuid,
+               published_revision_number = $4,
+               edited_at = CASE WHEN published_revision_number > 0 THEN $5::timestamptz ELSE edited_at END,
+               updated_at = $5::timestamptz
+           WHERE id = $1::uuid`,
+          [comment.id, cRev.body_text, cRev.id, cRev.revision_number, nowIso],
+        );
+        if (!wasPublished) {
+          if (comment.parent_comment_id) {
+            await client.query(
+              `UPDATE app.content_comments SET replies_count = replies_count + 1, updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [comment.parent_comment_id, nowIso],
+            );
+          }
+          if (comment.target_type === "post") {
+            await client.query(
+              `UPDATE app.posts SET comments_count = comments_count + 1, updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [comment.target_id, nowIso],
+            );
+          } else if (comment.target_type === "blog_entry") {
+            await client.query(
+              `UPDATE app.blogs SET comments_count = comments_count + 1, updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [comment.target_id, nowIso],
+            );
+          } else if (comment.target_type === "bulletin") {
+            await client.query(
+              `UPDATE app.bulletins SET replies_count = replies_count + 1, updated_at = $2::timestamptz WHERE id = $1::uuid`,
+              [comment.target_id, nowIso],
+            );
+          }
+        }
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(
+          `UPDATE app.content_comment_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [cRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        if (
+          comment.published_revision_id === cRev.id ||
+          Number(comment.published_revision_number) === 0
+        ) {
+          const wasPublished = comment.status === "published";
+          await client.query(
+            `UPDATE app.content_comments SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [comment.id, targetState, nowIso],
+          );
+          if (wasPublished) {
+            if (comment.parent_comment_id) {
+              await client.query(
+                `UPDATE app.content_comments SET replies_count = GREATEST(0, replies_count - 1), updated_at = $2::timestamptz WHERE id = $1::uuid`,
+                [comment.parent_comment_id, nowIso],
+              );
+            }
+            if (comment.target_type === "post") {
+              await client.query(
+                `UPDATE app.posts SET comments_count = GREATEST(0, comments_count - 1), updated_at = $2::timestamptz WHERE id = $1::uuid`,
+                [comment.target_id, nowIso],
+              );
+            } else if (comment.target_type === "blog_entry") {
+              await client.query(
+                `UPDATE app.blogs SET comments_count = GREATEST(0, comments_count - 1), updated_at = $2::timestamptz WHERE id = $1::uuid`,
+                [comment.target_id, nowIso],
+              );
+            } else if (comment.target_type === "bulletin") {
+              await client.query(
+                `UPDATE app.bulletins SET replies_count = GREATEST(0, replies_count - 1), updated_at = $2::timestamptz WHERE id = $1::uuid`,
+                [comment.target_id, nowIso],
+              );
+            }
+          }
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'comment' AND target_id = $1::uuid`,
+            [comment.id],
+          );
+        }
+      }
+      return;
+    }
+
+    // 3. Blog revisions (never auto-publish future scheduled blogs!)
     const bRev = (
       await client.query<{
         id: string;
         blog_id: string;
+        author_user_id: string;
         revision_number: number;
         title: string;
         category_id: string;
@@ -1543,32 +1829,65 @@ export class ModerationJobProcessor {
         cover_media_id: string | null;
         visibility: string;
         comment_policy: string;
+        hashtags_json: string[];
+        inline_media_ids_json: string[];
+        status: string;
       }>(
-        `SELECT id, blog_id, revision_number, title, category_id, excerpt, sanitized_html,
-                plain_text, content_sha256, simhash64, mood_text, cover_media_id, visibility, comment_policy
-         FROM app.blog_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        `SELECT id, blog_id, author_user_id, revision_number, title, category_id, excerpt, sanitized_html,
+                plain_text, content_sha256, simhash64, mood_text, cover_media_id, visibility, comment_policy,
+                hashtags_json, inline_media_ids_json, status
+         FROM app.blog_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
     ).rows[0];
     if (bRev) {
       const blog = (
         await client.query<{
+          status: string;
           schedule_status: string;
           scheduled_publish_at: Date | null;
+          published_revision_id: string | null;
+          published_revision_number: number;
         }>(
-          `SELECT schedule_status, scheduled_publish_at FROM app.blogs WHERE id = $1::uuid LIMIT 1`,
+          `SELECT status, schedule_status, scheduled_publish_at, published_revision_id, published_revision_number
+           FROM app.blogs WHERE id = $1::uuid FOR UPDATE`,
           [bRev.blog_id],
         )
       ).rows[0];
+      if (!blog) return;
+
       const isFutureScheduled =
-        blog?.schedule_status === "scheduled" &&
+        blog.schedule_status === "scheduled" &&
         blog.scheduled_publish_at &&
         new Date(blog.scheduled_publish_at).getTime() > now.getTime();
 
       if (targetState === "approved" && !isFutureScheduled) {
+        if (
+          TERMINAL_OR_RESTRICTED.has(blog.status) ||
+          (bRev.status !== "pending_moderation" && bRev.status !== "scheduled") ||
+          bRev.revision_number <= Number(blog.published_revision_number)
+        ) {
+          return;
+        }
+        const inlineIds = Array.isArray(bRev.inline_media_ids_json)
+          ? bRev.inline_media_ids_json
+          : [];
+        const allMedia = [...(bRev.cover_media_id ? [bRev.cover_media_id] : []), ...inlineIds];
+        if (!(await checkAuthorAndMedia(bRev.author_user_id, allMedia))) {
+          await client.query(
+            `UPDATE app.blog_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [bRev.id, nowIso],
+          );
+          return;
+        }
         await client.query(
-          `UPDATE app.blog_revisions SET status = 'approved_published' WHERE id = $1::uuid`,
-          [bRev.id],
+          `UPDATE app.blog_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE blog_id = $1::uuid AND status = 'approved_published'`,
+          [bRev.blog_id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.blog_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [bRev.id, nowIso],
         );
         await client.query(
           `UPDATE app.blogs
@@ -1577,8 +1896,9 @@ export class ModerationJobProcessor {
                mood_text = $9, cover_media_id = $10::uuid, visibility = $11, comment_policy = $12,
                published_revision_id = $13::uuid, published_revision_number = $14,
                published_at = COALESCE(published_at, $15::timestamptz),
+               edited_at = CASE WHEN published_revision_number > 0 THEN $15::timestamptz ELSE edited_at END,
                quality_state = 'pending', updated_at = $15::timestamptz
-           WHERE id = $1::uuid AND published_revision_number <= $14`,
+           WHERE id = $1::uuid`,
           [
             bRev.blog_id,
             bRev.title,
@@ -1597,44 +1917,124 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
+        await client.query(`DELETE FROM app.blog_media WHERE blog_id = $1::uuid`, [bRev.blog_id]);
+        if (bRev.cover_media_id) {
+          await client.query(
+            `INSERT INTO app.blog_media (blog_id, media_object_id, role, created_at)
+             VALUES ($1::uuid, $2::uuid, 'cover', $3::timestamptz) ON CONFLICT DO NOTHING`,
+            [bRev.blog_id, bRev.cover_media_id, nowIso],
+          );
+        }
+        for (const mId of inlineIds) {
+          await client.query(
+            `INSERT INTO app.blog_media (blog_id, media_object_id, role, created_at)
+             VALUES ($1::uuid, $2::uuid, 'inline', $3::timestamptz) ON CONFLICT DO NOTHING`,
+            [bRev.blog_id, mId, nowIso],
+          );
+        }
+        const adult = await isAuthorAdult(bRev.author_user_id);
+        await syncHashtags(
+          "blog_entry",
+          bRev.blog_id,
+          Array.isArray(bRev.hashtags_json) ? bRev.hashtags_json : [],
+          bRev.visibility === "public" && adult,
+        );
       } else if (
         targetState === "rejected" ||
         targetState === "quarantined" ||
         targetState === "removed"
       ) {
-        await client.query(`UPDATE app.blog_revisions SET status = $2 WHERE id = $1::uuid`, [
-          bRev.id,
-          targetState === "rejected" ? "rejected" : "quarantined",
-        ]);
         await client.query(
-          `UPDATE app.blogs
-           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
-               quality_state = CASE WHEN $3 = 'quarantined' THEN 'quarantined_safety' WHEN $3 = 'removed' THEN 'removed' ELSE 'rejected_spam' END,
-               updated_at = $4::timestamptz
-           WHERE id = $1::uuid`,
-          [bRev.blog_id, bRev.id, targetState, nowIso],
+          `UPDATE app.blog_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [bRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
         );
+        if (
+          blog.published_revision_id === bRev.id ||
+          Number(blog.published_revision_number) === 0
+        ) {
+          await client.query(
+            `UPDATE app.blogs
+             SET status = $2,
+                 quality_state = CASE WHEN $2 = 'quarantined' THEN 'quarantined_safety' WHEN $2 = 'removed' THEN 'removed' ELSE 'rejected_spam' END,
+                 updated_at = $3::timestamptz
+             WHERE id = $1::uuid`,
+            [bRev.blog_id, targetState, nowIso],
+          );
+          await client.query(`DELETE FROM app.blog_featured_entries WHERE blog_id = $1::uuid`, [
+            bRev.blog_id,
+          ]);
+          await client.query(`DELETE FROM app.blog_ranking_snapshots WHERE blog_id = $1::uuid`, [
+            bRev.blog_id,
+          ]);
+          await syncHashtags("blog_entry", bRev.blog_id, [], false);
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'blog_entry' AND target_id = $1::uuid`,
+            [bRev.blog_id],
+          );
+        }
       }
       return;
     }
 
-    // 3. Bulletin revisions
+    // 4. Bulletin revisions
     const bulRev = (
       await client.query<{
         id: string;
         bulletin_id: string;
+        author_user_id: string;
         revision_number: number;
         subject: string;
         body_text: string;
         visibility: string;
+        media_id: string | null;
+        media_ids_json: string[];
+        status: string;
       }>(
-        `SELECT id, bulletin_id, revision_number, subject, body_text, visibility
-         FROM app.bulletin_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1`,
+        `SELECT id, bulletin_id, author_user_id, revision_number, subject, body_text, visibility,
+                media_id, media_ids_json, status
+         FROM app.bulletin_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
         [moderationItemId],
       )
     ).rows[0];
     if (bulRev) {
+      const bul = (
+        await client.query<{
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT status, published_revision_id, published_revision_number FROM app.bulletins WHERE id = $1::uuid FOR UPDATE`,
+          [bulRev.bulletin_id],
+        )
+      ).rows[0];
+      if (!bul) return;
+
       if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(bul.status) ||
+          bulRev.status !== "pending_moderation" ||
+          bulRev.revision_number <= Number(bul.published_revision_number)
+        ) {
+          return;
+        }
+        const mediaIds =
+          Array.isArray(bulRev.media_ids_json) && bulRev.media_ids_json.length > 0
+            ? bulRev.media_ids_json
+            : bulRev.media_id
+              ? [bulRev.media_id]
+              : [];
+        if (!(await checkAuthorAndMedia(bulRev.author_user_id, mediaIds))) {
+          await client.query(
+            `UPDATE app.bulletin_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [bulRev.id, nowIso],
+          );
+          return;
+        }
+        await client.query(
+          `UPDATE app.bulletin_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE bulletin_id = $1::uuid AND status = 'approved_published'`,
+          [bulRev.bulletin_id, nowIso],
+        );
         await client.query(
           `UPDATE app.bulletin_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
           [bulRev.id, nowIso],
@@ -1642,10 +2042,11 @@ export class ModerationJobProcessor {
         await client.query(
           `UPDATE app.bulletins
            SET status = 'published', subject = $2, body_text = $3, visibility = $4,
-               published_revision_id = $5::uuid,
-               published_revision_number = $6, published_at = COALESCE(published_at, $7::timestamptz),
+               published_revision_id = $5::uuid, published_revision_number = $6,
+               published_at = COALESCE(published_at, $7::timestamptz),
+               edited_at = CASE WHEN published_revision_number > 0 THEN $7::timestamptz ELSE edited_at END,
                updated_at = $7::timestamptz
-           WHERE id = $1::uuid AND published_revision_number <= $6`,
+           WHERE id = $1::uuid`,
           [
             bulRev.bulletin_id,
             bulRev.subject,
@@ -1656,6 +2057,16 @@ export class ModerationJobProcessor {
             nowIso,
           ],
         );
+        await client.query(`DELETE FROM app.bulletin_media WHERE bulletin_id = $1::uuid`, [
+          bulRev.bulletin_id,
+        ]);
+        for (const mId of mediaIds) {
+          await client.query(
+            `INSERT INTO app.bulletin_media (bulletin_id, media_object_id, created_at)
+             VALUES ($1::uuid, $2::uuid, $3::timestamptz) ON CONFLICT DO NOTHING`,
+            [bulRev.bulletin_id, mId, nowIso],
+          );
+        }
       } else if (
         targetState === "rejected" ||
         targetState === "quarantined" ||
@@ -1665,13 +2076,19 @@ export class ModerationJobProcessor {
           `UPDATE app.bulletin_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
           [bulRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
         );
-        await client.query(
-          `UPDATE app.bulletins
-           SET status = CASE WHEN published_revision_id IS NULL OR published_revision_id = $2::uuid THEN $3 ELSE status END,
-               updated_at = $4::timestamptz
-           WHERE id = $1::uuid`,
-          [bulRev.bulletin_id, bulRev.id, targetState, nowIso],
-        );
+        if (
+          bul.published_revision_id === bulRev.id ||
+          Number(bul.published_revision_number) === 0
+        ) {
+          await client.query(
+            `UPDATE app.bulletins SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [bulRev.bulletin_id, targetState, nowIso],
+          );
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'bulletin' AND target_id = $1::uuid`,
+            [bulRev.bulletin_id],
+          );
+        }
       }
     }
   }

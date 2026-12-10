@@ -22,6 +22,7 @@ import {
   AuthSessionGuard,
   CsrfMode,
   OptionalAuthSessionGuard,
+  RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { BULLETINS_NOTIFICATIONS_SERVICE, SOCIAL_FEED_SERVICE } from "./social.tokens.js";
@@ -108,6 +109,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async createBulletin(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.createBulletin(req.authSession!, createBulletinSchema.parse(body));
   }
@@ -124,6 +126,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async editBulletin(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     return this.service.editBulletin(
       req.authSession!,
@@ -136,6 +139,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async deleteBulletin(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.service.deleteBulletin(req.authSession!, uuidSchema.parse(id));
   }
@@ -144,6 +148,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async markBulletinRead(@Req() req: AuthRequest, @Param("id") id: string) {
     return this.service.markBulletinRead(req.authSession!, uuidSchema.parse(id));
   }
@@ -152,6 +157,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_report")
   async reportBulletin(@Req() req: AuthRequest, @Param("id") id: string, @Body() body: unknown) {
     const parsed = reportSchema.parse(body);
     return this.socialFeedService.reportSocialContent(req.authSession!, {
@@ -174,6 +180,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async markRead(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.markNotificationsRead(req.authSession!, markReadSchema.parse(body));
   }
@@ -188,6 +195,7 @@ export class BulletinsNotificationsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async updateNotificationPreferences(@Req() req: AuthRequest, @Body() body: unknown) {
     return this.service.updateNotificationPreferences(
       req.authSession!,
