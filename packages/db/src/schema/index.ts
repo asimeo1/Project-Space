@@ -20,3 +20,4 @@ export * from "./community-layouts.js";
 export * from "./social.js";
 export * from "./blogs.js";
 export * from "./bulletins-notifications.js";
+export * from "./forums.js";

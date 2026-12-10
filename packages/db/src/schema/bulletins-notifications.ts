@@ -121,8 +121,11 @@ export const notificationPreferences = appSchema.table("notification_preferences
   inAppBlogs: boolean("in_app_blogs").notNull().default(true),
   inAppBulletins: boolean("in_app_bulletins").notNull().default(true),
   inAppModeration: boolean("in_app_moderation").notNull().default(true),
+  inAppForums: boolean("in_app_forums").notNull().default(true),
   emailComments: boolean("email_comments").notNull().default(false),
   emailBlogs: boolean("email_blogs").notNull().default(false),
   emailModeration: boolean("email_moderation").notNull().default(true),
+  emailForums: boolean("email_forums").notNull().default(false),
+  hideForumSignatures: boolean("hide_forum_signatures").notNull().default(false),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

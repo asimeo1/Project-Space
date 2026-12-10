@@ -2090,6 +2090,395 @@ export class ModerationJobProcessor {
           );
         }
       }
+      return;
+    }
+
+    // 5. Phase 7 Forum topic revisions
+    const ftRev = (
+      await client.query<{
+        id: string;
+        topic_id: string;
+        author_user_id: string;
+        revision_number: number;
+        title: string;
+        body_format: string;
+        raw_body: string;
+        sanitized_html: string;
+        plain_text_excerpt: string;
+        media_ids_json: string[];
+        status: string;
+      }>(
+        `SELECT id, topic_id, author_user_id, revision_number, title, body_format, raw_body,
+                sanitized_html, plain_text_excerpt, media_ids_json, status
+         FROM app.forum_topic_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (ftRev) {
+      const topic = (
+        await client.query<{
+          forum_id: string;
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT forum_id, status, published_revision_id, published_revision_number
+           FROM app.forum_topics WHERE id = $1::uuid FOR UPDATE`,
+          [ftRev.topic_id],
+        )
+      ).rows[0];
+      if (!topic) return;
+
+      if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(topic.status) ||
+          ftRev.status !== "pending_moderation" ||
+          ftRev.revision_number <= Number(topic.published_revision_number)
+        ) {
+          return;
+        }
+        const mediaIds = Array.isArray(ftRev.media_ids_json) ? ftRev.media_ids_json : [];
+        if (!(await checkAuthorAndMedia(ftRev.author_user_id, mediaIds))) {
+          await client.query(
+            `UPDATE app.forum_topic_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [ftRev.id, nowIso],
+          );
+          return;
+        }
+        await client.query(
+          `UPDATE app.forum_topic_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE topic_id = $1::uuid AND status = 'approved_published'`,
+          [ftRev.topic_id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.forum_topic_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [ftRev.id, nowIso],
+        );
+        const wasNeverPublished = Number(topic.published_revision_number) === 0;
+        await client.query(
+          `UPDATE app.forum_topics
+           SET status = 'published', title = $2, body_format = $3, raw_body = $4,
+               sanitized_html = $5, plain_text_excerpt = $6,
+               published_revision_id = $7::uuid, published_revision_number = $8,
+               published_at = COALESCE(published_at, $9::timestamptz),
+               last_activity_at = CASE WHEN published_revision_number = 0 THEN $9::timestamptz ELSE last_activity_at END,
+               edited_at = CASE WHEN published_revision_number > 0 THEN $9::timestamptz ELSE edited_at END,
+               updated_at = $9::timestamptz
+           WHERE id = $1::uuid`,
+          [
+            ftRev.topic_id,
+            ftRev.title,
+            ftRev.body_format,
+            ftRev.raw_body,
+            ftRev.sanitized_html,
+            ftRev.plain_text_excerpt,
+            ftRev.id,
+            ftRev.revision_number,
+            nowIso,
+          ],
+        );
+        await client.query(`DELETE FROM app.forum_topic_media WHERE topic_id = $1::uuid`, [
+          ftRev.topic_id,
+        ]);
+        for (let idx = 0; idx < mediaIds.length; idx += 1) {
+          await client.query(
+            `INSERT INTO app.forum_topic_media (topic_id, media_object_id, sort_order, created_at)
+             VALUES ($1::uuid, $2::uuid, $3, $4::timestamptz) ON CONFLICT DO NOTHING`,
+            [ftRev.topic_id, mediaIds[idx], idx, nowIso],
+          );
+        }
+        if (wasNeverPublished) {
+          await client.query(
+            `UPDATE app.forums
+             SET topics_count = topics_count + 1, last_topic_id = $2::uuid,
+                 last_activity_at = $3::timestamptz, last_activity_user_id = $4::uuid,
+                 updated_at = $3::timestamptz
+             WHERE id = $1::uuid`,
+            [topic.forum_id, ftRev.topic_id, nowIso, ftRev.author_user_id],
+          );
+        }
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(
+          `UPDATE app.forum_topic_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [ftRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        if (
+          topic.published_revision_id === ftRev.id ||
+          Number(topic.published_revision_number) === 0
+        ) {
+          await client.query(
+            `UPDATE app.forum_topics SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [ftRev.topic_id, targetState, nowIso],
+          );
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'forum_topic' AND target_id = $1::uuid`,
+            [ftRev.topic_id],
+          );
+        }
+      }
+      return;
+    }
+
+    // 6. Phase 7 Forum reply revisions (re-checks topic lock/status under FOR UPDATE)
+    const frRev = (
+      await client.query<{
+        id: string;
+        reply_id: string;
+        author_user_id: string;
+        revision_number: number;
+        body_format: string;
+        raw_body: string;
+        sanitized_html: string;
+        plain_text_excerpt: string;
+        media_ids_json: string[];
+        status: string;
+      }>(
+        `SELECT id, reply_id, author_user_id, revision_number, body_format, raw_body,
+                sanitized_html, plain_text_excerpt, media_ids_json, status
+         FROM app.forum_reply_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (frRev) {
+      const reply = (
+        await client.query<{
+          topic_id: string;
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT topic_id, status, published_revision_id, published_revision_number
+           FROM app.forum_replies WHERE id = $1::uuid FOR UPDATE`,
+          [frRev.reply_id],
+        )
+      ).rows[0];
+      if (!reply) return;
+
+      const parentTopic = (
+        await client.query<{
+          forum_id: string;
+          status: string;
+          is_locked: boolean;
+        }>(
+          `SELECT forum_id, status, is_locked FROM app.forum_topics WHERE id = $1::uuid FOR UPDATE`,
+          [reply.topic_id],
+        )
+      ).rows[0];
+      if (!parentTopic) return;
+
+      if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(reply.status) ||
+          frRev.status !== "pending_moderation" ||
+          frRev.revision_number <= Number(reply.published_revision_number) ||
+          parentTopic.status !== "published" ||
+          parentTopic.is_locked
+        ) {
+          return;
+        }
+        const mediaIds = Array.isArray(frRev.media_ids_json) ? frRev.media_ids_json : [];
+        if (!(await checkAuthorAndMedia(frRev.author_user_id, mediaIds))) {
+          await client.query(
+            `UPDATE app.forum_reply_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [frRev.id, nowIso],
+          );
+          return;
+        }
+        await client.query(
+          `UPDATE app.forum_reply_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE reply_id = $1::uuid AND status = 'approved_published'`,
+          [frRev.reply_id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.forum_reply_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [frRev.id, nowIso],
+        );
+        const wasNeverPublished = Number(reply.published_revision_number) === 0;
+        await client.query(
+          `UPDATE app.forum_replies
+           SET status = 'published', body_format = $2, raw_body = $3,
+               sanitized_html = $4, plain_text_excerpt = $5,
+               published_revision_id = $6::uuid, published_revision_number = $7,
+               published_at = COALESCE(published_at, $8::timestamptz),
+               edited_at = CASE WHEN published_revision_number > 0 THEN $8::timestamptz ELSE edited_at END,
+               updated_at = $8::timestamptz
+           WHERE id = $1::uuid`,
+          [
+            frRev.reply_id,
+            frRev.body_format,
+            frRev.raw_body,
+            frRev.sanitized_html,
+            frRev.plain_text_excerpt,
+            frRev.id,
+            frRev.revision_number,
+            nowIso,
+          ],
+        );
+        await client.query(`DELETE FROM app.forum_reply_media WHERE reply_id = $1::uuid`, [
+          frRev.reply_id,
+        ]);
+        for (let idx = 0; idx < mediaIds.length; idx += 1) {
+          await client.query(
+            `INSERT INTO app.forum_reply_media (reply_id, media_object_id, sort_order, created_at)
+             VALUES ($1::uuid, $2::uuid, $3, $4::timestamptz) ON CONFLICT DO NOTHING`,
+            [frRev.reply_id, mediaIds[idx], idx, nowIso],
+          );
+        }
+        if (wasNeverPublished) {
+          await client.query(
+            `UPDATE app.forum_topics
+             SET replies_count = replies_count + 1, last_reply_id = $2::uuid,
+                 last_activity_at = $3::timestamptz, last_activity_user_id = $4::uuid,
+                 updated_at = $3::timestamptz
+             WHERE id = $1::uuid`,
+            [reply.topic_id, frRev.reply_id, nowIso, frRev.author_user_id],
+          );
+          await client.query(
+            `UPDATE app.forums
+             SET replies_count = replies_count + 1, last_topic_id = $2::uuid, last_reply_id = $3::uuid,
+                 last_activity_at = $4::timestamptz, last_activity_user_id = $5::uuid,
+                 updated_at = $4::timestamptz
+             WHERE id = $1::uuid`,
+            [parentTopic.forum_id, reply.topic_id, frRev.reply_id, nowIso, frRev.author_user_id],
+          );
+        }
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(
+          `UPDATE app.forum_reply_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [frRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        if (
+          reply.published_revision_id === frRev.id ||
+          Number(reply.published_revision_number) === 0
+        ) {
+          await client.query(
+            `UPDATE app.forum_replies SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [frRev.reply_id, targetState, nowIso],
+          );
+          await client.query(
+            `DELETE FROM app.notifications WHERE target_type = 'forum_reply' AND target_id = $1::uuid`,
+            [frRev.reply_id],
+          );
+        }
+      }
+      return;
+    }
+
+    // 7. Phase 7 Forum signature revisions
+    const fsRev = (
+      await client.query<{
+        id: string;
+        signature_id: string;
+        user_id: string;
+        revision_number: number;
+        body_format: string;
+        raw_body: string;
+        sanitized_html: string;
+        plain_text: string;
+        char_count: number;
+        line_count: number;
+        media_ids_json: string[];
+        status: string;
+      }>(
+        `SELECT id, signature_id, user_id, revision_number, body_format, raw_body,
+                sanitized_html, plain_text, char_count, line_count, media_ids_json, status
+         FROM app.forum_signature_revisions WHERE moderation_item_id = $1::uuid ORDER BY revision_number DESC LIMIT 1 FOR UPDATE`,
+        [moderationItemId],
+      )
+    ).rows[0];
+    if (fsRev) {
+      const sig = (
+        await client.query<{
+          status: string;
+          published_revision_id: string | null;
+          published_revision_number: number;
+        }>(
+          `SELECT status, published_revision_id, published_revision_number
+           FROM app.forum_signatures WHERE id = $1::uuid FOR UPDATE`,
+          [fsRev.signature_id],
+        )
+      ).rows[0];
+      if (!sig) return;
+
+      if (targetState === "approved") {
+        if (
+          TERMINAL_OR_RESTRICTED.has(sig.status) ||
+          fsRev.status !== "pending_moderation" ||
+          fsRev.revision_number <= Number(sig.published_revision_number)
+        ) {
+          return;
+        }
+        const mediaIds = Array.isArray(fsRev.media_ids_json) ? fsRev.media_ids_json : [];
+        if (!(await checkAuthorAndMedia(fsRev.user_id, mediaIds))) {
+          await client.query(
+            `UPDATE app.forum_signature_revisions SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [fsRev.id, nowIso],
+          );
+          return;
+        }
+        await client.query(
+          `UPDATE app.forum_signature_revisions SET status = 'superseded', updated_at = $2::timestamptz
+           WHERE signature_id = $1::uuid AND status = 'approved_published'`,
+          [fsRev.signature_id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.forum_signature_revisions SET status = 'approved_published', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [fsRev.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.forum_signatures
+           SET status = 'published', body_format = $2, raw_body = $3,
+               sanitized_html = $4, plain_text = $5, char_count = $6, line_count = $7,
+               published_revision_id = $8::uuid, published_revision_number = $9,
+               updated_at = $10::timestamptz
+           WHERE id = $1::uuid`,
+          [
+            fsRev.signature_id,
+            fsRev.body_format,
+            fsRev.raw_body,
+            fsRev.sanitized_html,
+            fsRev.plain_text,
+            fsRev.char_count,
+            fsRev.line_count,
+            fsRev.id,
+            fsRev.revision_number,
+            nowIso,
+          ],
+        );
+        await client.query(`DELETE FROM app.forum_signature_media WHERE signature_id = $1::uuid`, [
+          fsRev.signature_id,
+        ]);
+        for (const mId of mediaIds) {
+          await client.query(
+            `INSERT INTO app.forum_signature_media (signature_id, media_object_id, created_at)
+             VALUES ($1::uuid, $2::uuid, $3::timestamptz) ON CONFLICT DO NOTHING`,
+            [fsRev.signature_id, mId, nowIso],
+          );
+        }
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(
+          `UPDATE app.forum_signature_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [fsRev.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        if (sig.published_revision_id === fsRev.id || Number(sig.published_revision_number) === 0) {
+          await client.query(
+            `UPDATE app.forum_signatures SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+            [fsRev.signature_id, targetState, nowIso],
+          );
+        }
+      }
     }
   }
 }

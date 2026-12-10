@@ -1,0 +1,2 @@
+export const FORUMS_SERVICE = Symbol("FORUMS_SERVICE");
+export const FORUM_ADMIN_SERVICE = Symbol("FORUM_ADMIN_SERVICE");

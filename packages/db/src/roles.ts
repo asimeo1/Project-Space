@@ -149,6 +149,28 @@ const API_MUTABLE_TABLES = [
   "bulletin_reads",
   "notifications",
   "notification_preferences",
+  "forum_category_groups",
+  "forums",
+  "forum_emoticons",
+  "forum_topics",
+  "forum_topic_revisions",
+  "forum_topic_media",
+  "forum_polls",
+  "forum_poll_options",
+  "forum_poll_votes",
+  "forum_replies",
+  "forum_reply_revisions",
+  "forum_reply_media",
+  "forum_quote_references",
+  "forum_drafts",
+  "forum_signatures",
+  "forum_signature_revisions",
+  "forum_signature_media",
+  "forum_topic_subscriptions",
+  "forum_board_subscriptions",
+  "forum_topic_favorites",
+  "forum_topic_reads",
+  "forum_board_reads",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -158,6 +180,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "role_assignment_history",
   "evidence_access_history",
   "moderation_decisions",
+  "forum_moderation_actions",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -178,6 +201,9 @@ const OPS_READONLY_METADATA_TABLES = [
   "blog_categories",
   "blog_quality_configs",
   "blog_ranking_configs",
+  "forum_category_groups",
+  "forums",
+  "forum_emoticons",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -757,6 +783,40 @@ export async function provisionDatabaseRoles(
     );
     await client.query(
       `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."bulletin_revisions" TO ${workerIdent}`,
+    );
+    // Phase 7 Classic Forums worker grants (strict least-privilege):
+    // - ZERO access to private user drafts (`forum_drafts`), credentials, sessions, MFA secrets, emails, or DOB!
+    // - Worker promotes approved forum topics, replies, signatures, polls; reconciles eligible forum activity counts;
+    //   and fans out eligible subscription notifications with live visibility & cross-age minor checks.
+    await client.query(
+      `GRANT SELECT ON "app"."forum_category_groups", "app"."forum_emoticons", "app"."forum_poll_options", "app"."forum_poll_votes", "app"."forum_quote_references", "app"."forum_topic_subscriptions", "app"."forum_board_subscriptions", "app"."forum_topic_favorites" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["topics_count", "replies_count", "last_topic_id", "last_reply_id", "last_activity_at", "last_activity_user_id", "updated_at"])}) ON "app"."forums" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "title", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "replies_count", "reactions_count", "last_reply_id", "last_activity_user_id", "last_activity_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_topics" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_topic_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, DELETE ON "app"."forum_topic_media", "app"."forum_reply_media", "app"."forum_signature_media" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_polls" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "reactions_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_replies" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_reply_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "media_id", "published_revision_id", "published_revision_number", "published_at", "updated_at"])}) ON "app"."forum_signatures" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_signature_revisions" TO ${workerIdent}`,
     );
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 
