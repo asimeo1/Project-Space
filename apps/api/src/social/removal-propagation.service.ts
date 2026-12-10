@@ -5,12 +5,24 @@ import {
   bulletins,
   contentComments,
   contentHashtags,
+  forumPolls,
+  forumReplies,
+  forumSignatures,
+  forumTopics,
+  forums,
   notifications,
   posts,
 } from "@retro-social/db";
-import { and, eq, sql, type DbHandle } from "@retro-social/db/client";
+import { and, desc, eq, sql, type DbHandle } from "@retro-social/db/client";
 
-export type RemovalTargetType = "post" | "blog_entry" | "bulletin" | "comment";
+export type RemovalTargetType =
+  | "post"
+  | "blog_entry"
+  | "bulletin"
+  | "comment"
+  | "forum_topic"
+  | "forum_reply"
+  | "forum_signature";
 export type RemovalTargetStatus =
   "removed" | "quarantined" | "deleted" | "hidden_by_author" | "rejected";
 
@@ -165,7 +177,175 @@ export class RemovalPropagationService {
         WHERE target_type = 'comment'
           AND target_id IN (SELECT id FROM app.content_comments WHERE parent_comment_id = ${params.targetId}::uuid)
       `);
+      return;
     }
+
+    if (params.targetType === "forum_topic") {
+      const [topic] = await tx
+        .select({ id: forumTopics.id, forumId: forumTopics.forumId })
+        .from(forumTopics)
+        .where(eq(forumTopics.id, params.targetId))
+        .limit(1);
+      if (!topic) return;
+
+      const mappedStatus = params.newStatus === "hidden_by_author" ? "deleted" : params.newStatus;
+      await tx
+        .update(forumTopics)
+        .set({
+          status: mappedStatus,
+          deletedAt: mappedStatus === "deleted" ? params.now : undefined,
+          updatedAt: params.now,
+        })
+        .where(eq(forumTopics.id, params.targetId));
+
+      await tx
+        .update(forumPolls)
+        .set({
+          status: mappedStatus === "quarantined" ? "quarantined" : "removed",
+          updatedAt: params.now,
+        })
+        .where(eq(forumPolls.topicId, params.targetId));
+
+      await this.purgeNotificationsForTargetInTx(tx, "forum_topic", params.targetId);
+      await tx.execute(sql`
+        DELETE FROM "app"."notifications"
+        WHERE "target_type" = 'forum_reply'
+          AND "target_id" IN (
+            SELECT "id" FROM "app"."forum_replies" WHERE "topic_id" = ${params.targetId}::uuid
+          )
+      `);
+      await this.recalculateForumStatsInTx(tx, topic.forumId, params.now);
+      return;
+    }
+
+    if (params.targetType === "forum_reply") {
+      const [reply] = await tx
+        .select({ id: forumReplies.id, topicId: forumReplies.topicId })
+        .from(forumReplies)
+        .where(eq(forumReplies.id, params.targetId))
+        .limit(1);
+      if (!reply) return;
+
+      const mappedStatus = params.newStatus === "hidden_by_author" ? "deleted" : params.newStatus;
+      await tx
+        .update(forumReplies)
+        .set({
+          status: mappedStatus,
+          deletedAt: mappedStatus === "deleted" ? params.now : undefined,
+          updatedAt: params.now,
+        })
+        .where(eq(forumReplies.id, params.targetId));
+
+      await this.purgeNotificationsForTargetInTx(tx, "forum_reply", params.targetId);
+
+      const [topic] = await tx
+        .select({
+          id: forumTopics.id,
+          forumId: forumTopics.forumId,
+          authorUserId: forumTopics.authorUserId,
+          publishedAt: forumTopics.publishedAt,
+          createdAt: forumTopics.createdAt,
+        })
+        .from(forumTopics)
+        .where(eq(forumTopics.id, reply.topicId))
+        .limit(1);
+
+      if (topic) {
+        const countRes = await tx.execute(sql`
+          SELECT count(*)::int AS n FROM "app"."forum_replies"
+          WHERE "topic_id" = ${topic.id}::uuid AND "status" = 'published'
+        `);
+        const repliesCount = Number(
+          ((countRes as { rows?: Array<{ n: number }> }).rows ?? [])[0]?.n ?? 0,
+        );
+        const [latestReply] = await tx
+          .select({
+            id: forumReplies.id,
+            authorUserId: forumReplies.authorUserId,
+            publishedAt: forumReplies.publishedAt,
+            createdAt: forumReplies.createdAt,
+          })
+          .from(forumReplies)
+          .where(and(eq(forumReplies.topicId, topic.id), eq(forumReplies.status, "published")))
+          .orderBy(desc(forumReplies.replyNumber))
+          .limit(1);
+
+        await tx
+          .update(forumTopics)
+          .set({
+            repliesCount,
+            lastReplyId: latestReply?.id ?? null,
+            lastActivityUserId: latestReply?.authorUserId ?? topic.authorUserId,
+            lastActivityAt:
+              latestReply?.publishedAt ??
+              latestReply?.createdAt ??
+              topic.publishedAt ??
+              topic.createdAt,
+            updatedAt: params.now,
+          })
+          .where(eq(forumTopics.id, topic.id));
+
+        await this.recalculateForumStatsInTx(tx, topic.forumId, params.now);
+      }
+      return;
+    }
+
+    if (params.targetType === "forum_signature") {
+      const mappedStatus = params.newStatus === "hidden_by_author" ? "deleted" : params.newStatus;
+      await tx
+        .update(forumSignatures)
+        .set({
+          status: mappedStatus,
+          updatedAt: params.now,
+        })
+        .where(eq(forumSignatures.userId, params.targetId));
+
+      await this.purgeNotificationsForTargetInTx(tx, "forum_signature", params.targetId);
+      return;
+    }
+  }
+
+  async recalculateForumStatsInTx(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    tx: any,
+    forumId: string,
+    now: Date,
+  ): Promise<void> {
+    const countsRes = await tx.execute(sql`
+      SELECT
+        count(*)::int AS topics_count,
+        coalesce(sum("replies_count"), 0)::int AS replies_count
+      FROM "app"."forum_topics"
+      WHERE "forum_id" = ${forumId}::uuid AND "status" = 'published'
+    `);
+    const countsRow = ((
+      countsRes as { rows?: Array<{ topics_count: number; replies_count: number }> }
+    ).rows ?? [])[0];
+
+    const [latestTopic] = await tx
+      .select({
+        id: forumTopics.id,
+        lastReplyId: forumTopics.lastReplyId,
+        lastActivityAt: forumTopics.lastActivityAt,
+        lastActivityUserId: forumTopics.lastActivityUserId,
+      })
+      .from(forumTopics)
+      .where(and(eq(forumTopics.forumId, forumId), eq(forumTopics.status, "published")))
+      .orderBy(desc(forumTopics.lastActivityAt))
+      .limit(1);
+
+    await tx
+      .update(forums)
+      .set({
+        topicsCount: Number(countsRow?.topics_count ?? 0),
+        repliesCount: Number(countsRow?.replies_count ?? 0),
+        lastTopicId: latestTopic?.id ?? null,
+        lastReplyId: latestTopic?.lastReplyId ?? null,
+        lastActivityAt: latestTopic?.lastActivityAt ?? null,
+        lastActivityUserId: latestTopic?.lastActivityUserId ?? null,
+        updatedAt: now,
+      })
+      .where(eq(forums.id, forumId));
   }
 
   async purgeChildCommentNotificationsInTx(

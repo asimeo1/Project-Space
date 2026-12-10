@@ -24,6 +24,7 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/content", label: "Social Content" },
   { href: "/admin/blogs", label: "Blogs Portal" },
   { href: "/admin/bulletins", label: "Bulletins" },
+  { href: "/admin/forums", label: "Classic Forums" },
   { href: "/admin/cases", label: "Moderation Cases" },
   { href: "/admin/enforcements", label: "Enforcement Actions" },
   { href: "/admin/appeals", label: "Appeals" },

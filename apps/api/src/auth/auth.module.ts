@@ -122,6 +122,11 @@ import { ContentVisibilityPolicyService } from "../social/content-visibility.ser
 import { RemovalPropagationService } from "../social/removal-propagation.service.js";
 import { SocialAdminController } from "../social/social-admin.controller.js";
 import { SocialAdminService } from "../social/social-admin.service.js";
+import { ForumsController } from "../forums/forums.controller.js";
+import { ForumsService } from "../forums/forums.service.js";
+import { ForumAdminController } from "../forums/forum-admin.controller.js";
+import { ForumAdminService } from "../forums/forum-admin.service.js";
+import { FORUMS_SERVICE, FORUM_ADMIN_SERVICE } from "../forums/forums.tokens.js";
 import { SocialFeedController } from "../social/social-feed.controller.js";
 import { SocialFeedService } from "../social/social-feed.service.js";
 import {
@@ -380,6 +385,19 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       profileVisibilityPolicyService,
       enforcementService,
     );
+    const forumsService = new ForumsService(
+      dbHandle,
+      contentVisibilityPolicyService,
+      removalPropagationService,
+      moderationGatewayService,
+      enforcementService,
+      socialGraphService,
+    );
+    const forumAdminService = new ForumAdminService(
+      dbHandle,
+      rbacService,
+      removalPropagationService,
+    );
     const discoveryService = new DiscoveryService(dbHandle, profileVisibilityPolicyService);
     const userReportService = new UserReportService(dbHandle, profileVisibilityPolicyService);
     const studioAssetsService = new StudioAssetsService(
@@ -433,6 +451,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         BlogsController,
         BulletinsNotificationsController,
         SocialAdminController,
+        ForumsController,
+        ForumAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -493,6 +513,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
           useFactory: () => bulletinsNotificationsService,
         },
         { provide: SOCIAL_ADMIN_SERVICE, useFactory: () => socialAdminService },
+        { provide: FORUMS_SERVICE, useFactory: () => forumsService },
+        { provide: FORUM_ADMIN_SERVICE, useFactory: () => forumAdminService },
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -547,6 +569,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         BLOGS_SERVICE,
         BULLETINS_NOTIFICATIONS_SERVICE,
         SOCIAL_ADMIN_SERVICE,
+        FORUMS_SERVICE,
+        FORUM_ADMIN_SERVICE,
       ],
     };
   }

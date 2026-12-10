@@ -117,6 +117,9 @@ function SearchDirectoryContent() {
               {label}
             </button>
           ))}
+          <Link href="/forum/search" className="retro-btn">
+            Forums
+          </Link>
         </div>
 
         <form onSubmit={handleSubmit} className="retro-actions" style={{ marginBottom: "12px" }}>

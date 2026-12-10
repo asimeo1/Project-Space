@@ -3,6 +3,13 @@ import {
   blogs,
   bulletinMedia,
   bulletins,
+  forumReplies,
+  forumReplyMedia,
+  forumSignatureMedia,
+  forumSignatures,
+  forumTopicMedia,
+  forumTopics,
+  forums,
   postMedia,
   posts,
   profiles,
@@ -44,6 +51,15 @@ export class ContentVisibilityPolicyService {
 
   async isBlockedBetween(userA: string, userB: string): Promise<boolean> {
     return this.profileVisibility.isBlockedBetween(userA, userB);
+  }
+
+  private async isAccountActive(userId: string): Promise<boolean> {
+    const [u] = await this.dbHandle.db
+      .select({ accountStatus: users.accountStatus })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return u?.accountStatus === "active";
   }
 
   async areFriends(userA: string, userB: string): Promise<boolean> {
@@ -358,6 +374,89 @@ export class ContentVisibilityPolicyService {
         return { allowed: false, reason: "parent_visibility_denied" };
       }
 
+      // 3b. Check Phase 7 forum topic, reply, and signature attachments
+      const forumTopicLinks = await this.dbHandle.db
+        .select({
+          authorUserId: forumTopics.authorUserId,
+          status: forumTopics.status,
+          forumVisibility: forums.visibility,
+        })
+        .from(forumTopicMedia)
+        .innerJoin(forumTopics, eq(forumTopics.id, forumTopicMedia.topicId))
+        .innerJoin(forums, eq(forums.id, forumTopics.forumId))
+        .where(eq(forumTopicMedia.mediaObjectId, params.mediaId));
+
+      const forumReplyLinks = await this.dbHandle.db
+        .select({
+          authorUserId: forumReplies.authorUserId,
+          status: forumReplies.status,
+          topicStatus: forumTopics.status,
+          forumVisibility: forums.visibility,
+        })
+        .from(forumReplyMedia)
+        .innerJoin(forumReplies, eq(forumReplies.id, forumReplyMedia.replyId))
+        .innerJoin(forumTopics, eq(forumTopics.id, forumReplies.topicId))
+        .innerJoin(forums, eq(forums.id, forumTopics.forumId))
+        .where(eq(forumReplyMedia.mediaObjectId, params.mediaId));
+
+      const forumSigLinks = await this.dbHandle.db
+        .select({
+          userId: forumSignatures.userId,
+          status: forumSignatures.status,
+        })
+        .from(forumSignatureMedia)
+        .innerJoin(forumSignatures, eq(forumSignatures.userId, forumSignatureMedia.userId))
+        .where(eq(forumSignatureMedia.mediaObjectId, params.mediaId));
+
+      if (forumTopicLinks.length > 0 || forumReplyLinks.length > 0 || forumSigLinks.length > 0) {
+        if (
+          forumTopicLinks.some((t) => t.status === "quarantined" || t.status === "removed") ||
+          forumReplyLinks.some(
+            (r) =>
+              r.status === "quarantined" ||
+              r.status === "removed" ||
+              r.topicStatus === "quarantined" ||
+              r.topicStatus === "removed",
+          ) ||
+          forumSigLinks.some((s) => s.status === "quarantined" || s.status === "removed")
+        ) {
+          return { allowed: false, reason: "parent_quarantined_or_removed" };
+        }
+        for (const t of forumTopicLinks) {
+          const dec = await this.canViewForumTopic({
+            forumVisibility: t.forumVisibility as "public" | "members_only" | "staff_only",
+            authorUserId: t.authorUserId,
+            viewerUserId: params.viewerUserId,
+            viewerIsStaff: false,
+            status: t.status,
+            now: params.now,
+          });
+          if (dec.allowed) return { allowed: true };
+        }
+        for (const r of forumReplyLinks) {
+          if (r.topicStatus !== "published") continue;
+          const dec = await this.canViewForumReply({
+            forumVisibility: r.forumVisibility as "public" | "members_only" | "staff_only",
+            authorUserId: r.authorUserId,
+            viewerUserId: params.viewerUserId,
+            viewerIsStaff: false,
+            status: r.status,
+            now: params.now,
+          });
+          if (dec.allowed) return { allowed: true };
+        }
+        for (const s of forumSigLinks) {
+          const dec = await this.canViewForumSignature({
+            authorUserId: s.userId,
+            viewerUserId: params.viewerUserId,
+            status: s.status,
+            now: params.now,
+          });
+          if (dec.allowed) return { allowed: true };
+        }
+        return { allowed: false, reason: "parent_visibility_denied" };
+      }
+
       // 4. Check if attached to profile avatar/banner
       const [attachedProfile] = await this.dbHandle.db
         .select({ userId: profiles.userId })
@@ -398,5 +497,92 @@ export class ContentVisibilityPolicyService {
 
       return profileEvaluator(params);
     };
+  }
+
+  canViewForum(params: {
+    forumVisibility: "public" | "members_only" | "staff_only";
+    viewerUserId: string | null;
+    viewerIsStaff?: boolean;
+  }): { allowed: boolean; reason?: string } {
+    if (params.forumVisibility === "public") return { allowed: true };
+    if (params.forumVisibility === "members_only") {
+      return params.viewerUserId
+        ? { allowed: true }
+        : { allowed: false, reason: "members_only_forum" };
+    }
+    return params.viewerIsStaff
+      ? { allowed: true }
+      : { allowed: false, reason: "staff_only_forum" };
+  }
+
+  async canViewForumTopic(params: {
+    forumVisibility: "public" | "members_only" | "staff_only";
+    authorUserId: string;
+    viewerUserId: string | null;
+    viewerIsStaff?: boolean;
+    status: string;
+    now?: Date;
+  }): Promise<{ allowed: boolean; reason?: string }> {
+    const forumDec = this.canViewForum({
+      forumVisibility: params.forumVisibility,
+      viewerUserId: params.viewerUserId,
+      viewerIsStaff: params.viewerIsStaff,
+    });
+    if (!forumDec.allowed) return forumDec;
+
+    const authorActive = await this.isAccountActive(params.authorUserId);
+    if (!authorActive) {
+      return { allowed: false, reason: "author_account_inactive" };
+    }
+
+    const isAuthor = params.viewerUserId !== null && params.viewerUserId === params.authorUserId;
+    if (params.status !== "published") {
+      if (isAuthor && (params.status === "pending_moderation" || params.status === "rejected")) {
+        return { allowed: true };
+      }
+      return { allowed: false, reason: "topic_not_published" };
+    }
+
+    if (params.viewerUserId && !isAuthor) {
+      const blocked = await this.isBlockedBetween(params.viewerUserId, params.authorUserId);
+      if (blocked) {
+        return { allowed: false, reason: "blocked" };
+      }
+    }
+
+    return { allowed: true };
+  }
+
+  async canViewForumReply(params: {
+    forumVisibility: "public" | "members_only" | "staff_only";
+    authorUserId: string;
+    viewerUserId: string | null;
+    viewerIsStaff?: boolean;
+    status: string;
+    now?: Date;
+  }): Promise<{ allowed: boolean; reason?: string }> {
+    return this.canViewForumTopic(params);
+  }
+
+  async canViewForumSignature(params: {
+    authorUserId: string;
+    viewerUserId: string | null;
+    status: string;
+    now?: Date;
+  }): Promise<{ allowed: boolean; reason?: string }> {
+    if (params.status !== "published") {
+      return { allowed: false, reason: "signature_not_published" };
+    }
+    const authorActive = await this.isAccountActive(params.authorUserId);
+    if (!authorActive) {
+      return { allowed: false, reason: "author_account_inactive" };
+    }
+    if (params.viewerUserId && params.viewerUserId !== params.authorUserId) {
+      const blocked = await this.isBlockedBetween(params.viewerUserId, params.authorUserId);
+      if (blocked) {
+        return { allowed: false, reason: "blocked" };
+      }
+    }
+    return { allowed: true };
   }
 }

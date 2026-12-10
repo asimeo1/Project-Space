@@ -14,6 +14,7 @@ import {
   ScheduledPublicationWorker,
 } from "./phase6-workers.js";
 import { RetentionPurgeWorker } from "./retention-purge.js";
+import { ForumActivityReconcileWorker, ForumNotificationWorker } from "./phase7-workers.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -214,6 +215,29 @@ async function main() {
         phase6Running = false;
       });
   }, 30_000);
+
+  const forumReconcileWorker = new ForumActivityReconcileWorker(dbHandle);
+  const forumNotificationWorker = new ForumNotificationWorker(dbHandle);
+  let phase7Running = false;
+  setInterval(() => {
+    if (!ready || phase7Running) return;
+    phase7Running = true;
+    void (async () => {
+      const notifRes = await forumNotificationWorker.runBatch();
+      const recRes = await forumReconcileWorker.runBatch();
+      if (notifRes.notified > 0 || recRes.reconciledBoards > 0) {
+        logger.info("worker_phase7_batch", { notifRes, recRes });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase7_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        phase7Running = false;
+      });
+  }, 60_000);
 
   setInterval(() => {
     if (!ready) return;

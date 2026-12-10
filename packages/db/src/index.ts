@@ -18,6 +18,8 @@ export * from "./schema/index.js";
 export * from "./starter-assets.js";
 export * from "./phase5-seed.js";
 export * from "./phase6-seed.js";
+export * from "./phase7-emoticons.js";
+export * from "./phase7-seed.js";
 export * from "./identity.js";
 export * from "./age.js";
 export * from "./crypto-format.js";

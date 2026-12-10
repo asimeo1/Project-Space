@@ -391,6 +391,26 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       opsPool.query(`SELECT * FROM app.moderation_decisions`),
       "ops SELECT moderation_decisions",
     );
+
+    // Phase 7 least-privilege checks:
+    // - retro_worker_runtime has ZERO grants on private forum_drafts
+    // - forum_moderation_actions is append-only for retro_api_runtime (no UPDATE/DELETE)
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.forum_drafts`),
+      "worker SELECT forum_drafts",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`DELETE FROM app.forum_drafts`),
+      "worker DELETE forum_drafts",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`UPDATE app.forum_moderation_actions SET reason = 'tampered'`),
+      "api UPDATE forum_moderation_actions",
+    );
+    await expectInsufficientPrivilege(
+      apiPool.query(`DELETE FROM app.forum_moderation_actions`),
+      "api DELETE forum_moderation_actions",
+    );
   });
 
   it("removes stale grants cleanly on re-provisioning and fails safely if a managed role has unexpected elevated privileges", async () => {

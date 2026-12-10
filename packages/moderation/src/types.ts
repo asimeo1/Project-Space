@@ -27,6 +27,8 @@ export const MODERATION_CONTENT_TYPES = [
   "bulletin_reply",
   "forum_topic",
   "forum_reply",
+  "forum_signature",
+  "forum_poll",
   "group_description",
   "image_upload",
   "caption",

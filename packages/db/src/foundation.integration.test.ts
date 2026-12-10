@@ -18,6 +18,12 @@ import { applyMigrations } from "./migrate.js";
 import { users, userEmails, reservedUsernames } from "./schema/users.js";
 import { PHASE4_STARTER_ASSETS, seedStarterStudioAssets } from "./starter-assets.js";
 import { PHASE6_BLOG_CATEGORIES, seedPhase6Catalogue } from "./phase6-seed.js";
+import { PHASE7_EMOTICONS } from "./phase7-emoticons.js";
+import {
+  PHASE7_FORUM_BOARDS,
+  PHASE7_FORUM_GROUPS,
+  seedPhase7ForumCatalogue,
+} from "./phase7-seed.js";
 import { credentials } from "./schema/credentials.js";
 import { sessions } from "./schema/sessions.js";
 import { accountTokens } from "./schema/tokens.js";
@@ -111,7 +117,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(103);
+    expect(tables.rows[0]?.n).toBe(126);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
@@ -1262,5 +1268,93 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
         [blogRow.rows[0]!.id, uA!.id],
       ),
     ).rejects.toThrow(/blog_kudos_no_self_chk/);
+  });
+
+  it("enforces Phase 7 Classic Forums schema invariants, 32-forum seed, and 48-emoticon catalogue (0017)", async () => {
+    const [uA] = await handle.db
+      .insert(users)
+      .values({
+        username: "phase7_forum_author",
+        usernameNormalized: "phase7_forum_author",
+        displayName: "Phase 7 Author",
+        accountStatus: "active",
+      })
+      .returning();
+
+    // 1. Idempotent seed of 6 groups, 32 verbatim forums (zero SpaceHey, #29 Announcements staff-only), and 48 original CC0 emoticons
+    expect(PHASE7_FORUM_GROUPS).toHaveLength(6);
+    expect(PHASE7_FORUM_BOARDS).toHaveLength(32);
+    expect(PHASE7_EMOTICONS).toHaveLength(48);
+    expect(
+      PHASE7_FORUM_BOARDS.some((b) => /spacehey/i.test(b.name) || /spacehey/i.test(b.slug)),
+    ).toBe(false);
+    for (const e of PHASE7_EMOTICONS) {
+      expect(e.license).toBe("CC0-1.0");
+      expect(e.svgMarkup.replace('xmlns="http://www.w3.org/2000/svg"', "")).not.toMatch(
+        /https?:\/\//i,
+      );
+    }
+
+    await seedPhase7ForumCatalogue(handle.pool);
+    await seedPhase7ForumCatalogue(handle.pool);
+
+    const forumStats = await handle.pool.query<{
+      total: number;
+      groups: number;
+      staff_only: number;
+    }>(
+      `SELECT
+         count(*)::int AS total,
+         count(DISTINCT group_id)::int AS groups,
+         count(*) FILTER (WHERE is_staff_only_topics)::int AS staff_only
+       FROM app.forums`,
+    );
+    expect(forumStats.rows[0]).toEqual({ total: 32, groups: 6, staff_only: 1 });
+
+    const emoStats = await handle.pool.query<{ total: number; cats: number }>(
+      `SELECT count(*)::int AS total, count(DISTINCT category)::int AS cats FROM app.forum_emoticons`,
+    );
+    expect(emoStats.rows[0]).toEqual({ total: 48, cats: 9 });
+
+    // 2. Monotonic reply_number uniqueness & signature char/line bounds
+    const board = await handle.pool.query<{ id: string }>(
+      `SELECT id FROM app.forums WHERE slug = 'general-discussion'`,
+    );
+    const topic = await handle.pool.query<{ id: string }>(
+      `INSERT INTO app.forum_topics (forum_id, author_user_id, title, status, sanitized_html, plain_text)
+       VALUES ($1, $2, 'Welcome to Classic Forums', 'published', '<p>Hello board!</p>', 'Hello board!')
+       RETURNING id`,
+      [board.rows[0]!.id, uA!.id],
+    );
+
+    await handle.pool.query(
+      `INSERT INTO app.forum_replies (topic_id, author_user_id, reply_number, status, sanitized_html, plain_text)
+       VALUES ($1, $2, 1, 'published', '<p>First reply</p>', 'First reply')`,
+      [topic.rows[0]!.id, uA!.id],
+    );
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.forum_replies (topic_id, author_user_id, reply_number, status, sanitized_html, plain_text)
+         VALUES ($1, $2, 1, 'published', '<p>Duplicate seq</p>', 'Duplicate seq')`,
+        [topic.rows[0]!.id, uA!.id],
+      ),
+    ).rejects.toThrow(/forum_replies_topic_num_uniq/);
+
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.forum_signature_revisions (user_id, revision_number, char_count, line_count)
+         VALUES ($1, 1, 350, 5)`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/forum_signature_revisions_limits_chk/);
+
+    // 3. GIN tsvector search indexes exist on forum_topics & forum_replies
+    const ginRes = await handle.pool.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes WHERE schemaname = 'app' AND indexname IN ('forum_topics_search_tsv_gin_idx', 'forum_replies_search_tsv_gin_idx') ORDER BY indexname`,
+    );
+    expect(ginRes.rows.map((r) => r.indexname)).toEqual([
+      "forum_replies_search_tsv_gin_idx",
+      "forum_topics_search_tsv_gin_idx",
+    ]);
   });
 });
