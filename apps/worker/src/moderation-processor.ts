@@ -821,13 +821,24 @@ export class ModerationJobProcessor {
         outcome.targetState,
         now,
       );
-      await this.applyPhase8MessagingAndCommunityOutcome(
-        commitClient,
-        item.id,
-        rev.original_text,
-        outcome.targetState,
-        now,
-      );
+      if (
+        item.content_type === "private_message" ||
+        item.content_type === "direct_message" ||
+        item.content_type === "group_message" ||
+        item.content_type === "message_subject" ||
+        item.content_type === "group_chat_title" ||
+        item.content_type === "community_profile" ||
+        item.content_type === "community_announcement" ||
+        item.content_type === "community_join_note"
+      ) {
+        await this.applyPhase8MessagingAndCommunityOutcome(
+          commitClient,
+          item.id,
+          rev.original_text,
+          outcome.targetState,
+          now,
+        );
+      }
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -2763,8 +2774,7 @@ export class ModerationJobProcessor {
                banner_media_id = COALESCE($8::uuid, banner_media_id),
                published_revision_number = $9,
                status = 'active',
-               moderation_item_id = $10::uuid,
-               updated_at = $11::timestamptz
+               updated_at = $10::timestamptz
            WHERE id = $1::uuid AND status IN ('pending_moderation', 'active')`,
           [
             cr.community_id,
@@ -2776,7 +2786,6 @@ export class ModerationJobProcessor {
             cr.avatar_media_id,
             cr.banner_media_id,
             cr.revision_number,
-            moderationItemId,
             nowIso,
           ],
         );
@@ -2824,9 +2833,9 @@ export class ModerationJobProcessor {
     if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
       await client.query(
         `UPDATE app.community_join_requests
-         SET status = 'declined', reviewed_at = $2::timestamptz
+         SET status = 'declined'
          WHERE moderation_item_id = $1::uuid AND status = 'pending'`,
-        [moderationItemId, nowIso],
+        [moderationItemId],
       );
     }
   }
