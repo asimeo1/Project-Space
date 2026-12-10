@@ -75,4 +75,42 @@ describe("Phase 5 Worker Processors (PopularityMetricsWorker & SecurityRevocatio
     );
     expect(check.rows[0]!.processed_at).not.toBeNull();
   });
+
+  it("P5-CLS-07: excludes self-favorites & suspended users and clamps popularity recency decay", async () => {
+    const creatorRes = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.users (username, username_normalized, display_name, account_status)
+       VALUES ('popcreator', 'popcreator', 'Pop Creator', 'active'),
+              ('popfan', 'popfan', 'Pop Fan', 'active'),
+              ('popsusp', 'popsusp', 'Pop Susp', 'suspended')
+       RETURNING id`,
+    );
+    const [creator, fan, susp] = creatorRes.rows;
+
+    const layoutRes = await adminDb.pool.query<{ id: string }>(
+      `INSERT INTO app.community_layouts
+         (slug, title, description, creator_user_id, layout_kind, category, aesthetic, status, published_at)
+       VALUES ('pop-test-layout', 'Pop Test', 'Testing anti-gaming popularity', $1::uuid, 'community', 'retro-nostalgia', 'retro', 'published', NOW() + INTERVAL '5 days')
+       RETURNING id`,
+      [creator!.id],
+    );
+    const layoutId = layoutRes.rows[0]!.id;
+
+    // Creator self-favorite + suspended user favorite + 1 active fan favorite
+    await adminDb.pool.query(
+      `INSERT INTO app.community_layout_favorites (user_id, layout_id)
+       VALUES ($1::uuid, $4::uuid), ($2::uuid, $4::uuid), ($3::uuid, $4::uuid)`,
+      [creator!.id, fan!.id, susp!.id, layoutId],
+    );
+
+    const popWorker = new PopularityMetricsWorker(workerDb);
+    await popWorker.processBatch(new Date());
+
+    const after = await adminDb.pool.query<{ favorites_count: number; popularity_score: number }>(
+      `SELECT favorites_count, popularity_score FROM app.community_layouts WHERE id = $1::uuid`,
+      [layoutId],
+    );
+    // Only the 1 active non-creator fan favorite counts; score stays <= 100 even with future published_at
+    expect(after.rows[0]!.favorites_count).toBe(1);
+    expect(after.rows[0]!.popularity_score).toBeLessThanOrEqual(100);
+  });
 });

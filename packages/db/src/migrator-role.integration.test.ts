@@ -139,7 +139,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const migs = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migs.rows[0]?.n).toBe(14);
+      expect(migs.rows[0]?.n).toBe(15);
 
       const owners = await verifyPool.query<{ tableowner: string }>(
         `SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'app'`,
@@ -331,7 +331,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(15);
+        expect(migCount.rows[0]?.n).toBe(16);
       } finally {
         await verifyPool.end();
       }
@@ -527,7 +527,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       );
       expect(finalTables.rows[0]?.n).toBe(69);
       expect(finalPubTables.rows[0]?.n).toBe(0);
-      expect(finalMigs.rows[0]?.n).toBe(14);
+      expect(finalMigs.rows[0]?.n).toBe(15);
     } finally {
       await checkPool.end();
     }

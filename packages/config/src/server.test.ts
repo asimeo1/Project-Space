@@ -306,4 +306,48 @@ describe("loadServerConfig", () => {
       }),
     ).toThrow(/MFA_ENCRYPTION_PROVIDER=local_key_ring/i);
   });
+
+  it("P4-REC-04: rejects sandbox signing secret reuse/placeholder and same-registrable-domain SANDBOX_ORIGIN in production", () => {
+    const sharedSecret = "x".repeat(48);
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        SESSION_SECRET: sharedSecret,
+        SANDBOX_RENDER_SIGNING_SECRET: sharedSecret,
+      }),
+    ).toThrow(/SANDBOX_RENDER_SIGNING_SECRET/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        SANDBOX_RENDER_SIGNING_KEYS: "v1:short",
+      }),
+    ).toThrow(/sandboxRenderSigningKeys|SANDBOX_RENDER_SIGNING_KEYS/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "production",
+        DATABASE_URL:
+          "postgres://retro_api_runtime:real-prod-db-pass-99@db.example-social.org:5432/retrosocial_prod?sslmode=verify-full",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        SANDBOX_RENDER_SIGNING_SECRET: "c".repeat(48),
+        PUBLIC_ORIGIN: "https://app.example-social.org",
+        SANDBOX_ORIGIN: "https://sandbox.example-social.org",
+        CORS_ALLOWED_ORIGINS: "https://app.example-social.org",
+        ANTIBOT_PROVIDER: "turnstile",
+        EMAIL_PROVIDER: "postmark",
+        AGE_ASSURANCE_PROVIDER: "dob_only_unverified",
+        MFA_ENCRYPTION_PROVIDER: "kms_unconfigured",
+        MFA_ENCRYPTION_KEYS: "v1:" + "11".repeat(32),
+        REDIS_URL: "rediss://:strong-prod-redis-pass@redis.internal:6380",
+        S3_ENDPOINT: "https://s3.internal.example",
+        S3_ACCESS_KEY: "prod-access-key-real",
+        S3_SECRET_KEY: "prod-secret-key-real",
+        S3_BUCKET_QUARANTINE: "prod-q",
+        S3_BUCKET_APPROVED: "prod-a",
+      }),
+    ).toThrow(/separate untrusted registrable domain/i);
+  });
 });

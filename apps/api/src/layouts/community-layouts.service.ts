@@ -33,13 +33,13 @@ import {
   validateProfileLayoutDocument,
 } from "@retro-social/moderation";
 import {
-  CURRENT_SECURITY_POLICY_VERSION,
   createDefaultProfileLayoutDocument,
   type ProfileLayoutDocumentV1,
 } from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { ModerationGatewayService } from "../moderation/moderation-gateway.service.js";
+import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
 import { ModerationCaseService } from "../safety/moderation-case.service.js";
 import { StudioAssetsService } from "../studio/studio-assets.service.js";
 import { applyStudioLayoutModerationOutcomeInTx } from "../studio/studio-promotion.js";
@@ -120,11 +120,23 @@ export class CommunityLayoutsService {
     private readonly assetsService: StudioAssetsService,
     private readonly moderationGateway: ModerationGatewayService,
     private readonly moderationCases: ModerationCaseService,
+    private readonly enforcementService?: AccountEnforcementService,
   ) {}
 
   private buildSandboxUrl(rawToken: string): string {
     const base = this.config.public.sandboxOrigin.replace(/\/+$/, "");
     return `${base}/render/${encodeURIComponent(rawToken)}`;
+  }
+
+  private resolveAbsoluteMediaUrls(urls: Record<string, string>): Record<string, string> {
+    const apiPort = process.env.API_PORT ?? "4000";
+    const apiOrigin =
+      process.env.API_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") || `http://127.0.0.1:${apiPort}`;
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(urls)) {
+      out[k] = v.startsWith("/") ? `${apiOrigin}${v}` : v;
+    }
+    return out;
   }
 
   async listLayouts(
@@ -451,6 +463,7 @@ export class CommunityLayoutsService {
       assetSpecsBySlug,
       resolvedMediaUrls: {},
       allowPlaceholders: false,
+      allowPersonalMediaUrls: false,
     });
     if (compiled.rejected) {
       throw new AuthApiError({
@@ -529,6 +542,15 @@ export class CommunityLayoutsService {
     requestId?: string,
     now: Date = new Date(),
   ) {
+    // P5-CLS-08: Enforce active profile_editing capability restrictions on apply
+    if (this.enforcementService) {
+      await this.enforcementService.assertCapabilityAllowed(
+        actorSession.userId,
+        "profile_editing",
+        now,
+      );
+    }
+
     const { layout, revision } = await this.loadVisiblePublishedLayoutBySlug(
       slug,
       actorSession.userId,
@@ -562,15 +584,19 @@ export class CommunityLayoutsService {
       ownerUserId: actorSession.userId,
       assetSlugs: mergedRefs.assetSlugs,
       mediaIds: mergedRefs.mediaIds,
-      strictPublish: false,
+      strictPublish: Boolean(options.publishNow),
     });
+
+    const resolvedMergedMediaUrls = this.resolveAbsoluteMediaUrls(
+      mergedEntitlements.resolvedMediaUrls,
+    );
 
     const compiled = compileLayoutForSandbox(mergedDoc, {
       assetSpecsBySlug: {
         ...entitlements.assetSpecsBySlug,
         ...mergedEntitlements.assetSpecsBySlug,
       },
-      resolvedMediaUrls: mergedEntitlements.resolvedMediaUrls,
+      resolvedMediaUrls: resolvedMergedMediaUrls,
       allowPlaceholders: false,
     });
     if (compiled.rejected) {
@@ -581,12 +607,64 @@ export class CommunityLayoutsService {
       });
     }
 
+    // P5-CLS-08: Compile sanitized backup snapshot of existing draft (never copy raw HTML/CSS into sanitized fields)
+    let compiledBackup: {
+      sanitizedHtml: string;
+      sanitizedCss: string;
+      assetRefs: string[];
+      securityPolicyVersion: string;
+    } | null = null;
+    if (existingDraft) {
+      const existingRefs = extractDocumentAssetRefs(currentUserDoc);
+      const existingEntitlements = await this.assetsService.resolveAndVerifyEntitlements({
+        ownerUserId: actorSession.userId,
+        assetSlugs: existingRefs.assetSlugs,
+        mediaIds: existingRefs.mediaIds,
+        strictPublish: false,
+      });
+      const existingCompiled = compileLayoutForSandbox(currentUserDoc, {
+        assetSpecsBySlug: existingEntitlements.assetSpecsBySlug,
+        resolvedMediaUrls: this.resolveAbsoluteMediaUrls(existingEntitlements.resolvedMediaUrls),
+        allowPlaceholders: false,
+      });
+      compiledBackup = {
+        sanitizedHtml: existingCompiled.sanitizedHtml,
+        sanitizedCss: existingCompiled.sanitizedCss,
+        assetRefs: [
+          ...new Set([
+            ...existingRefs.assetSlugs,
+            ...existingCompiled.referencedAssetSlugs,
+            ...existingRefs.mediaIds,
+          ]),
+        ],
+        securityPolicyVersion: existingCompiled.securityPolicyVersion,
+      };
+    }
+
     const isSelfApply = layout.creator_user_id === actorSession.userId;
 
     const txOutcome = await withTransaction(this.dbHandle.db, async (tx) => {
+      // Ensure parent profile_layouts row exists & acquire FOR UPDATE lock before revision numbering
+      await tx
+        .insert(profileLayouts)
+        .values({
+          userId: actorSession.userId,
+          hasCustomLayout: false,
+          publishedRevisionNumber: 0,
+          latestRevisionNumber: 0,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing();
+      await tx.execute(sql`
+        SELECT user_id FROM app.profile_layouts
+        WHERE user_id = ${actorSession.userId}::uuid
+        FOR UPDATE
+      `);
+
       // 1. Create automatic backup snapshot of user's pre-apply draft if they had an existing draft
       let backupRevisionId: string | null = null;
-      if (existingDraft) {
+      if (existingDraft && compiledBackup) {
         const maxRevRes = await tx.execute(sql`
           SELECT COALESCE(MAX(revision_number), 0)::int AS max_rev
           FROM app.profile_layout_revisions
@@ -604,10 +682,10 @@ export class CommunityLayoutsService {
             canonicalDocumentJson: existingDraft.canonicalDocumentJson,
             htmlSource: existingDraft.htmlSource,
             cssSource: existingDraft.cssSource,
-            sanitizedHtml: existingDraft.htmlSource,
-            sanitizedCss: existingDraft.cssSource,
-            assetRefsJson: [],
-            securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+            sanitizedHtml: compiledBackup.sanitizedHtml,
+            sanitizedCss: compiledBackup.sanitizedCss,
+            assetRefsJson: compiledBackup.assetRefs,
+            securityPolicyVersion: compiledBackup.securityPolicyVersion,
             status: "superseded",
             derivedFromLayoutId: existingDraft.derivedFromLayoutId,
             derivedFromLayoutRevisionId: existingDraft.derivedFromLayoutRevisionId,
@@ -720,6 +798,12 @@ export class CommunityLayoutsService {
           })
           .onConflictDoNothing();
 
+        await tx.execute(sql`
+          SELECT user_id FROM app.profile_layouts
+          WHERE user_id = ${actorSession.userId}::uuid
+          FOR UPDATE
+        `);
+
         const maxRevRes = await tx.execute(sql`
           SELECT COALESCE(MAX(revision_number), 0)::int AS max_rev
           FROM app.profile_layout_revisions
@@ -740,7 +824,13 @@ export class CommunityLayoutsService {
             cssSource: compiled.generatedCss,
             sanitizedHtml: compiled.sanitizedHtml,
             sanitizedCss: compiled.sanitizedCss,
-            assetRefsJson: [...new Set([...mergedRefs.assetSlugs, ...mergedRefs.mediaIds])],
+            assetRefsJson: [
+              ...new Set([
+                ...mergedRefs.assetSlugs,
+                ...compiled.referencedAssetSlugs,
+                ...mergedRefs.mediaIds,
+              ]),
+            ],
             securityPolicyVersion: compiled.securityPolicyVersion,
             status: "pending_moderation",
             moderationItemId: moderationRes.itemId,
@@ -764,6 +854,27 @@ export class CommunityLayoutsService {
             now,
           });
           promoted = outcome.promoted;
+          if (promoted) {
+            await tx
+              .update(communityLayoutApplications)
+              .set({ hasPublishedDerivedProfile: true })
+              .where(
+                and(
+                  eq(communityLayoutApplications.layoutId, layout.id),
+                  eq(communityLayoutApplications.userId, actorSession.userId),
+                ),
+              );
+          }
+        } else if (
+          moderationRes.lifecycleState === "rejected" ||
+          moderationRes.lifecycleState === "quarantined" ||
+          moderationRes.lifecycleState === "removed"
+        ) {
+          await applyStudioLayoutModerationOutcomeInTx(tx, {
+            moderationItemId: moderationRes.itemId,
+            targetState: moderationRes.lifecycleState,
+            now,
+          });
         }
 
         return {
@@ -772,6 +883,14 @@ export class CommunityLayoutsService {
           moderationState: moderationRes.lifecycleState,
         };
       });
+
+      if (publishResult.published && mergedRefs.mediaIds.length > 0) {
+        await this.assetsService.markApprovedMediaPublic(
+          mergedRefs.mediaIds,
+          actorSession.userId,
+          now,
+        );
+      }
     }
 
     return {
@@ -816,8 +935,10 @@ export class CommunityLayoutsService {
 
       const countRes = await tx.execute(sql`
         SELECT COUNT(*)::int AS cnt
-        FROM app.community_layout_favorites
-        WHERE layout_id = ${layout.id}::uuid
+        FROM app.community_layout_favorites f
+        INNER JOIN app.users u ON u.id = f.user_id AND u.account_status = 'active'
+        WHERE f.layout_id = ${layout.id}::uuid
+          AND (${layout.creator_user_id}::uuid IS NULL OR f.user_id <> ${layout.creator_user_id}::uuid)
       `);
       const cnt = Number((countRes.rows[0] as { cnt?: number } | undefined)?.cnt ?? 0);
       await tx
@@ -1080,6 +1201,7 @@ export class CommunityLayoutsService {
       assetSpecsBySlug,
       resolvedMediaUrls: {},
       allowPlaceholders: false,
+      allowPersonalMediaUrls: false,
     });
     if (compiled.rejected) {
       throw new AuthApiError({
@@ -1427,6 +1549,14 @@ export class CommunityLayoutsService {
         statusCode: HttpStatus.NOT_FOUND,
         code: "COMMUNITY_LAYOUT_NOT_FOUND",
         message: "Community layout not found.",
+      });
+    }
+    // P5-CLS-05: Creators cannot overwrite removed/quarantined moderation states via withdraw/retire
+    if (layout.status === "removed" || layout.status === "quarantined") {
+      throw new AuthApiError({
+        statusCode: HttpStatus.CONFLICT,
+        code: "COMMUNITY_LAYOUT_LOCKED",
+        message: "Removed or quarantined community layouts cannot be withdrawn or retired.",
       });
     }
 

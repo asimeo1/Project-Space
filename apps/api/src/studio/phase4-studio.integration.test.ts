@@ -192,7 +192,7 @@ describe("Phase 4 Profile Studio API integration", () => {
     expect(stateRes.status).toBe(200);
     expect(stateRes.body.draft.draftVersion).toBe(1);
     expect(stateRes.body.draft.document.theme.bodyFont).toBe("courier_new");
-    expect(stateRes.body.curatedFonts).toHaveLength(11);
+    expect(stateRes.body.curatedFonts).toHaveLength(20);
     expect(stateRes.body.decorativeZones).toHaveLength(12);
 
     // 3. Starter assets seeded (>= 80 CC0-1.0) & favorite toggle works

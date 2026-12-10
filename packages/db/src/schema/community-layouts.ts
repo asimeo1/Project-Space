@@ -223,6 +223,7 @@ export const communityLayoutApplications = appSchema.table(
       onDelete: "set null",
     }),
     isSelfApply: boolean("is_self_apply").notNull().default(false),
+    hasPublishedDerivedProfile: boolean("has_published_derived_profile").notNull().default(false),
     firstAppliedAt: timestamp("first_applied_at", { withTimezone: true }).notNull().defaultNow(),
     lastAppliedAt: timestamp("last_applied_at", { withTimezone: true }).notNull().defaultNow(),
   },

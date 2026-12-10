@@ -4,27 +4,37 @@ import type { ServerConfig } from "@retro-social/config";
 import {
   communityLayoutRevisions,
   communityLayouts,
+  moderationDecisions,
+  moderationItemRevisions,
+  moderationItems,
   profileLayoutAssets,
   sandboxRenderBundles,
+  users,
 } from "@retro-social/db";
 import {
   and,
   desc,
   eq,
+  inArray,
+  isNull,
   recordAuditLog,
-  sql,
   withTransaction,
   type DbHandle,
 } from "@retro-social/db/client";
 import {
   compileLayoutForSandbox,
   extractDocumentAssetRefs,
+  redactLayoutForCommunitySubmission,
   scanLayoutForImpersonation,
   validateProfileLayoutDocument,
 } from "@retro-social/moderation";
-import type { ProfileLayoutDocumentV1 } from "@retro-social/shared";
+import {
+  CURRENT_SECURITY_POLICY_VERSION,
+  type ProfileLayoutDocumentV1,
+} from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
+import type { LiveAuthorizationSnapshot } from "../rbac/rbac.service.js";
 import { StudioAssetsService } from "../studio/studio-assets.service.js";
 import { SecurityRevocationService } from "./security-revocation.service.js";
 
@@ -245,6 +255,15 @@ export class AdminCreativeService {
         statusCode: HttpStatus.NOT_FOUND,
         code: "ASSET_NOT_FOUND",
         message: "Creative asset not found.",
+      });
+    }
+
+    // P5-CLS-05: Never allow un-revoking a security-revoked asset via standard metadata PATCH
+    if (existing.availabilityStatus === "revoked" && input.availabilityStatus) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.CONFLICT,
+        code: "ASSET_REVOKED_IMMUTABLE",
+        message: "Security-revoked assets cannot be reactivated via metadata updates.",
       });
     }
 
@@ -556,7 +575,9 @@ export class AdminCreativeService {
       sanitizedHtml: rev.sanitizedHtml,
       sanitizedCss: rev.sanitizedCss,
       resolvedAssetUrlsJson: {},
-      assetRefsJson: [],
+      assetRefsJson: (Array.isArray(rev.requiredAssetSlugs) ? rev.requiredAssetSlugs : []).map(
+        (s) => `asset:${s}`,
+      ),
       securityPolicyVersion: rev.securityPolicyVersion,
       expiresAt,
       createdAt: now,
@@ -585,6 +606,7 @@ export class AdminCreativeService {
     },
     requestId?: string,
     now: Date = new Date(),
+    rbacSnapshot?: LiveAuthorizationSnapshot,
   ) {
     assertUuid(layoutId, "INVALID_LAYOUT_ID");
     if (input.revisionId) assertUuid(input.revisionId, "INVALID_REVISION_ID");
@@ -595,6 +617,27 @@ export class AdminCreativeService {
         code: "REVIEW_NOTES_REQUIRED",
         message: "Review notes (minimum 5 characters) are required for every moderation decision.",
       });
+    }
+
+    // P5-CLS-02: Quarantine delegates through SecurityRevocationService for atomic derived-profile fallback
+    if (input.decision === "quarantine") {
+      const outcome = await this.revocationService.revokeCommunityLayout(
+        actorSession,
+        layoutId,
+        notes,
+        requestId,
+        now,
+        "quarantined",
+      );
+      return {
+        layoutId,
+        slug: outcome.targetSlug ?? "",
+        status: "quarantined",
+        publishedRevisionId: null,
+        decision: "quarantine" as const,
+        affectedProfilesCount: outcome.affectedProfilesCount,
+        revokedBundlesCount: outcome.revokedBundlesCount,
+      };
     }
 
     return withTransaction(this.dbHandle.db, async (tx) => {
@@ -610,6 +653,41 @@ export class AdminCreativeService {
           code: "COMMUNITY_LAYOUT_NOT_FOUND",
           message: "Community layout not found.",
         });
+      }
+
+      // P5-CLS-05: Prevent state-machine bypasses on removed/quarantined layouts
+      if (input.decision === "approve" && layout.status === "removed") {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "LAYOUT_REMOVED_REQUIRES_RESTORE",
+          message:
+            "A security-removed layout cannot be published via approve; use restore with layouts.revoke and MFA step-up.",
+        });
+      }
+
+      if (
+        input.decision === "restore" &&
+        (layout.status === "removed" || layout.status === "quarantined")
+      ) {
+        if (!rbacSnapshot?.permissions.has("layouts.revoke")) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "PERMISSION_DENIED",
+            message:
+              "Restoring a removed or quarantined layout requires the layouts.revoke permission.",
+          });
+        }
+        const stepUpMs = this.config.auth.sessions.staffStepUpWindowSeconds * 1000;
+        const stepUpValid =
+          actorSession.lastStepUpAt &&
+          now.getTime() - actorSession.lastStepUpAt.getTime() <= stepUpMs;
+        if (!stepUpValid) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "MFA_STEP_UP_REQUIRED",
+            message: "A fresh MFA step-up verification is required to restore a revoked layout.",
+          });
+        }
       }
 
       const [rev] = input.revisionId
@@ -639,6 +717,51 @@ export class AdminCreativeService {
       }
 
       if (input.decision === "approve" || input.decision === "restore") {
+        // P5-CLS-05: Re-verify policy version, author standing, and asset validity before publishing
+        if (rev.securityPolicyVersion !== CURRENT_SECURITY_POLICY_VERSION) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.CONFLICT,
+            code: "LAYOUT_POLICY_OUTDATED",
+            message: "Layout revision was compiled under an outdated security policy version.",
+          });
+        }
+        if (layout.creatorUserId) {
+          const [author] = await tx
+            .select({ accountStatus: users.accountStatus })
+            .from(users)
+            .where(eq(users.id, layout.creatorUserId))
+            .limit(1);
+          if (!author || author.accountStatus !== "active") {
+            throw new AuthApiError({
+              statusCode: HttpStatus.CONFLICT,
+              code: "LAYOUT_AUTHOR_INACTIVE",
+              message: "Cannot publish a layout whose creator account is no longer active.",
+            });
+          }
+        }
+        const reqSlugs = Array.isArray(rev.requiredAssetSlugs) ? rev.requiredAssetSlugs : [];
+        if (reqSlugs.length > 0) {
+          const activeAssets = await tx
+            .select({ slug: profileLayoutAssets.slug })
+            .from(profileLayoutAssets)
+            .where(
+              and(
+                inArray(profileLayoutAssets.slug, reqSlugs),
+                eq(profileLayoutAssets.availabilityStatus, "active"),
+                eq(profileLayoutAssets.moderationStatus, "approved"),
+                isNull(profileLayoutAssets.revokedAt),
+              ),
+            );
+          if (activeAssets.length !== reqSlugs.length) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.CONFLICT,
+              code: "LAYOUT_ASSETS_UNAVAILABLE",
+              message:
+                "One or more creative assets required by this layout have been revoked or retired.",
+            });
+          }
+        }
+
         await tx
           .update(communityLayoutRevisions)
           .set({
@@ -663,6 +786,56 @@ export class AdminCreativeService {
             updatedAt: now,
           })
           .where(eq(communityLayouts.id, layoutId));
+
+        // P5-CLS-06: Synchronize linked moderation_item + record human moderation_decision atomically
+        if (rev.moderationItemId) {
+          const [mItem] = await tx
+            .select({
+              id: moderationItems.id,
+              currentRevisionNumber: moderationItems.currentRevisionNumber,
+              lifecycleState: moderationItems.lifecycleState,
+            })
+            .from(moderationItems)
+            .where(eq(moderationItems.id, rev.moderationItemId))
+            .limit(1);
+          if (mItem) {
+            await tx
+              .update(moderationItems)
+              .set({ lifecycleState: "approved", updatedAt: now })
+              .where(eq(moderationItems.id, mItem.id));
+            const [mRev] = await tx
+              .select({ id: moderationItemRevisions.id })
+              .from(moderationItemRevisions)
+              .where(eq(moderationItemRevisions.itemId, mItem.id))
+              .orderBy(desc(moderationItemRevisions.revisionNumber))
+              .limit(1);
+            if (mRev) {
+              await tx
+                .insert(moderationDecisions)
+                .values({
+                  itemId: mItem.id,
+                  revisionId: mRev.id,
+                  revisionNumber: mItem.currentRevisionNumber,
+                  dedupeKey: `human_layout_${input.decision}:${mItem.id}:${rev.id}:${now.getTime()}`,
+                  decisionSource: "human_reviewer",
+                  previousState: mItem.lifecycleState,
+                  resultingState: "approved",
+                  verdict: "allow",
+                  severity: "non_actionable",
+                  priority: "normal",
+                  reasonCodes: [
+                    input.decision === "restore" ? "layout_restored" : "layout_approved",
+                  ],
+                  dictionaryVersion: "human",
+                  policyVersion: CURRENT_SECURITY_POLICY_VERSION,
+                  reviewerUserId: actorSession.userId,
+                  decisionReason: notes,
+                  createdAt: now,
+                })
+                .onConflictDoNothing();
+            }
+          }
+        }
       } else if (input.decision === "reject") {
         await tx
           .update(communityLayoutRevisions)
@@ -680,6 +853,53 @@ export class AdminCreativeService {
             .update(communityLayouts)
             .set({ status: "rejected", updatedAt: now })
             .where(eq(communityLayouts.id, layoutId));
+        }
+
+        if (rev.moderationItemId) {
+          const [mItem] = await tx
+            .select({
+              id: moderationItems.id,
+              currentRevisionNumber: moderationItems.currentRevisionNumber,
+              lifecycleState: moderationItems.lifecycleState,
+            })
+            .from(moderationItems)
+            .where(eq(moderationItems.id, rev.moderationItemId))
+            .limit(1);
+          if (mItem) {
+            await tx
+              .update(moderationItems)
+              .set({ lifecycleState: "rejected", updatedAt: now })
+              .where(eq(moderationItems.id, mItem.id));
+            const [mRev] = await tx
+              .select({ id: moderationItemRevisions.id })
+              .from(moderationItemRevisions)
+              .where(eq(moderationItemRevisions.itemId, mItem.id))
+              .orderBy(desc(moderationItemRevisions.revisionNumber))
+              .limit(1);
+            if (mRev) {
+              await tx
+                .insert(moderationDecisions)
+                .values({
+                  itemId: mItem.id,
+                  revisionId: mRev.id,
+                  revisionNumber: mItem.currentRevisionNumber,
+                  dedupeKey: `human_layout_reject:${mItem.id}:${rev.id}:${now.getTime()}`,
+                  decisionSource: "human_reviewer",
+                  previousState: mItem.lifecycleState,
+                  resultingState: "rejected",
+                  verdict: "block",
+                  severity: "moderate",
+                  priority: "normal",
+                  reasonCodes: ["layout_rejected"],
+                  dictionaryVersion: "human",
+                  policyVersion: CURRENT_SECURITY_POLICY_VERSION,
+                  reviewerUserId: actorSession.userId,
+                  decisionReason: notes,
+                  createdAt: now,
+                })
+                .onConflictDoNothing();
+            }
+          }
         }
       } else if (input.decision === "request_changes") {
         await tx
@@ -699,34 +919,6 @@ export class AdminCreativeService {
             .set({ status: "draft", updatedAt: now })
             .where(eq(communityLayouts.id, layoutId));
         }
-      } else if (input.decision === "quarantine") {
-        await tx
-          .update(communityLayoutRevisions)
-          .set({
-            status: "quarantined",
-            reviewerUserId: actorSession.userId,
-            reviewedAt: now,
-            reviewerNotes: notes,
-            updatedAt: now,
-          })
-          .where(eq(communityLayoutRevisions.id, rev.id));
-
-        await tx
-          .update(communityLayouts)
-          .set({
-            status: "quarantined",
-            isFeatured: false,
-            featuredAt: null,
-            featuredByUserId: null,
-            updatedAt: now,
-          })
-          .where(eq(communityLayouts.id, layoutId));
-
-        await tx.execute(sql`
-          UPDATE app.sandbox_render_bundles
-          SET revoked_at = ${now.toISOString()}::timestamptz
-          WHERE community_layout_id = ${layoutId}::uuid AND revoked_at IS NULL
-        `);
       } else if (input.decision === "retire") {
         await tx
           .update(communityLayouts)
@@ -857,14 +1049,35 @@ export class AdminCreativeService {
     requestId?: string,
     now: Date = new Date(),
   ) {
-    const doc = validateProfileLayoutDocument(input.document);
-    const refs = extractDocumentAssetRefs(doc);
+    const rawDoc = validateProfileLayoutDocument(input.document);
+    // P5-CLS-01: Redact personal data & reject personal media references on official layouts too
+    const { redactedDocument, strippedPrivateMediaIds } = redactLayoutForCommunitySubmission(
+      rawDoc,
+      input.title,
+    );
+    const refs = extractDocumentAssetRefs(redactedDocument);
+    if (strippedPrivateMediaIds.length > 0 || refs.mediaIds.length > 0) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "OFFICIAL_LAYOUT_PERSONAL_MEDIA_FORBIDDEN",
+        message: "Official platform layouts may only reference approved creative library assets.",
+      });
+    }
     const assetSpecsBySlug = await this.assetsService.loadAssetSpecsBySlugs(refs.assetSlugs);
+    const invalidSlugs = refs.assetSlugs.filter((s) => !assetSpecsBySlug[s]);
+    if (invalidSlugs.length > 0) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "OFFICIAL_LAYOUT_UNAPPROVED_ASSETS",
+        message: `Official layout references unavailable or unapproved assets: ${invalidSlugs.join(", ")}`,
+      });
+    }
 
-    const compiled = compileLayoutForSandbox(doc, {
+    const compiled = compileLayoutForSandbox(redactedDocument, {
       assetSpecsBySlug,
       resolvedMediaUrls: {},
       allowPlaceholders: false,
+      allowPersonalMediaUrls: false,
     });
     if (compiled.rejected) {
       throw new AuthApiError({

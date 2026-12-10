@@ -163,23 +163,67 @@ export function redactLayoutForCommunitySubmission(
     };
   });
 
-  // Strip private media from decorative zones while keeping curated starter/library assets
+  // Strip private media from decorative zones & redact personal captions while keeping curated assets
   clone.decorations = clone.decorations.map((dec) => {
     if (dec.mediaId) {
       strippedPrivateMediaIds.add(dec.mediaId);
-      return {
-        ...dec,
-        mediaId: null,
-        enabled: Boolean(dec.assetSlug),
-      };
     }
-    return dec;
+    return {
+      ...dec,
+      mediaId: null,
+      enabled: Boolean(dec.assetSlug) && dec.enabled,
+      caption: dec.caption ? "Demo Accent" : undefined,
+    };
   });
 
-  // Strip any private media placeholders from advanced code islands
+  // Also strip personal altText from section & subsection blocks
+  for (const sec of clone.sections) {
+    for (const blk of sec.blocks) {
+      if (blk.altText) blk.altText = "Demo graphic";
+    }
+    for (const sub of sec.subsections) {
+      for (const blk of sub.blocks) {
+        if (blk.altText) blk.altText = "Demo graphic";
+      }
+    }
+  }
+
+  const stripPersonalMediaAndUrls = (source: string): string => {
+    let cleaned = source;
+    cleaned = cleaned.replace(
+      /ps-media:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi,
+      (_m, id: string) => {
+        strippedPrivateMediaIds.add(id.toLowerCase());
+        return "";
+      },
+    );
+    cleaned = cleaned.replace(
+      /(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/file)?(?:\?variant=(?:display|thumb|thumbnail))?/gi,
+      (_m, id: string) => {
+        strippedPrivateMediaIds.add(id.toLowerCase());
+        return "";
+      },
+    );
+    cleaned = cleaned.replace(
+      /data-ps-media\s*=\s*["']([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})["']/gi,
+      (_m, id: string) => {
+        strippedPrivateMediaIds.add(id.toLowerCase());
+        return "";
+      },
+    );
+    // Redact email addresses & @handles inside CSS/HTML islands
+    cleaned = cleaned.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "demo@example.invalid");
+    return cleaned;
+  };
+
+  // Strip private media URLs from customCss
+  clone.customCss = stripPersonalMediaAndUrls(clone.customCss);
+
+  // Strip private media references & personal text from advanced code islands
   clone.advancedCodeIslands = clone.advancedCodeIslands.map((island) => ({
     ...island,
-    source: island.source.replace(/ps-media:\/\/[0-9a-f-]+/gi, ""),
+    label: island.kind === "css" ? "Custom CSS Island" : "Custom Layout Island",
+    source: stripPersonalMediaAndUrls(island.source),
   }));
 
   return {

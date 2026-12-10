@@ -84,13 +84,19 @@ export class StudioAssetsPublicController {
   }
 
   @Get("assets/:slug/file")
+  @UseGuards(OptionalAuthSessionGuard)
   async streamAssetFile(
+    @Req() req: AuthRequest,
     @Param("slug") slug: string,
     @Res() res: Response,
     @Query("variant") variant?: "display" | "thumb",
   ) {
     const safeVariant = variant === "thumb" ? "thumb" : "display";
-    const file = await this.assetsService.getApprovedAssetFile(slug, safeVariant);
+    const file = await this.assetsService.getApprovedAssetFile(
+      slug,
+      safeVariant,
+      req.authSession ?? null,
+    );
     res.setHeader("Content-Type", file.mimeType);
     res.setHeader("Content-Length", String(file.sizeBytes));
     res.setHeader("X-Content-Type-Options", "nosniff");

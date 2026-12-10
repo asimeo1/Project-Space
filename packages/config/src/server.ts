@@ -274,6 +274,21 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
         "SANDBOX_RENDER_SIGNING_SECRET is missing, placeholder, or inadequately generated",
       );
     }
+    if (cfg.sandboxRenderSigningSecret === cfg.sessionSecret) {
+      nonLocalFailures.push("SANDBOX_RENDER_SIGNING_SECRET must not reuse SESSION_SECRET");
+    }
+    for (const [kId, kSecret] of Object.entries(cfg.sandboxRenderSigningKeys)) {
+      if (includesAny(kSecret, PLACEHOLDER_SECRETS) || kSecret.length < 32) {
+        nonLocalFailures.push(
+          `SANDBOX_RENDER_SIGNING_KEYS entry "${kId}" is missing, placeholder, or shorter than 32 chars`,
+        );
+      }
+      if (kSecret === cfg.sessionSecret) {
+        nonLocalFailures.push(
+          `SANDBOX_RENDER_SIGNING_KEYS entry "${kId}" must not reuse SESSION_SECRET`,
+        );
+      }
+    }
     if (cfg.rateLimitKeySecret === cfg.sessionSecret) {
       nonLocalFailures.push("RATE_LIMIT_KEY_SECRET must not reuse SESSION_SECRET");
     }
@@ -324,8 +339,35 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     try {
       const pub = new URL(cfg.public.publicOrigin);
       const sand = new URL(cfg.public.sandboxOrigin);
-      if (pub.hostname === sand.hostname) {
+      const pubHost = pub.hostname.toLowerCase();
+      const sandHost = sand.hostname.toLowerCase();
+      if (pubHost === sandHost) {
         failures.push("SANDBOX_ORIGIN must not share the authenticated app hostname");
+      } else {
+        // P4-REC-04: Enforce distinct registrable domain (different eTLD+1) so cookies cannot be scoped across subdomains
+        const registrableTail = (host: string): string => {
+          const parts = host.split(".").filter(Boolean);
+          if (parts.length <= 2) return host;
+          const lastTwo = parts.slice(-2).join(".");
+          const multiPartTlds = new Set([
+            "co.uk",
+            "org.uk",
+            "com.au",
+            "co.jp",
+            "co.nz",
+            "com.br",
+            "co.in",
+          ]);
+          if (multiPartTlds.has(lastTwo) && parts.length >= 3) {
+            return parts.slice(-3).join(".");
+          }
+          return lastTwo;
+        };
+        if (registrableTail(pubHost) === registrableTail(sandHost)) {
+          failures.push(
+            "SANDBOX_ORIGIN must use a separate untrusted registrable domain (distinct eTLD+1) from PUBLIC_ORIGIN in production",
+          );
+        }
       }
     } catch {
       failures.push("PUBLIC_ORIGIN or SANDBOX_ORIGIN is not a valid URL");

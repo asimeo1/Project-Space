@@ -349,6 +349,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       studioAssetsService,
       moderationGatewayService,
       moderationCaseService,
+      enforcementService,
     );
     const adminCreativeService = new AdminCreativeService(
       dbHandle,

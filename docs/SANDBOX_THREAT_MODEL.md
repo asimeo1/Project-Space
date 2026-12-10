@@ -51,8 +51,10 @@ User-authored Profile Studio HTML and CSS are treated as **permanently untrusted
 - **Vectors:** Forged render URLs, guessed bundle IDs, direct requests to `/v1/internal/sandbox/bundles/:tokenHash`, replay of captured HMAC headers, expired bundles, private draft preview enumeration.
 - **Mitigations:**
   - Capability tokens are 256-bit cryptographically random values (`randomBytes(32).toString("base64url")`); only their SHA-256 hash (`token_hash`) is stored in `app.sandbox_render_bundles`.
-  - `apps/sandbox-renderer` authenticates internal fetches to `/v1/internal/sandbox/bundles/:tokenHash` using HMAC-SHA256 over `${timestamp}:${tokenHash}` with `SANDBOX_RENDER_SIGNING_SECRET` (required ≥ 32 chars, distinct from `SESSION_SECRET`, non-placeholder in staging/prod).
-  - API verifies signatures using `crypto.timingSafeEqual`, enforces strict 64-hex `tokenHash` validation, enforces ±60s timestamp replay window, and rejects expired bundles with HTTP `410 GONE`.
+  - `apps/sandbox-renderer` authenticates internal fetches to `/v1/internal/sandbox/bundles/:tokenHash` using versioned HMAC-SHA256 over `v1:${keyId}:${timestamp}:GET:${tokenHash}` with `SANDBOX_RENDER_SIGNING_KEYS` / `SANDBOX_RENDER_SIGNING_SECRET` (required ≥ 32 chars, distinct from `SESSION_SECRET`, non-placeholder in staging/prod, distinct registrable domain between `PUBLIC_ORIGIN` and `SANDBOX_ORIGIN` in production).
+  - Host web responses on studio, profile, and layout routes emit `Content-Security-Policy: frame-src <SANDBOX_ORIGIN>; frame-ancestors 'none'; object-src 'none'; base-uri 'self'` locking iframe embeds exclusively to the configured sandbox origin.
+  - API verifies signatures using `crypto.timingSafeEqual`, enforces strict 64-hex `tokenHash` validation, enforces ±60s timestamp replay window, rejects stale `securityPolicyVersion` bundles and missing `ownerSessionId` draft previews (`410 GONE`), and re-verifies live mutual-block status on `community_layout_preview` and live active staff roles on `admin_layout_preview`.
+  - `apps/sandbox-renderer` independently enforces `data.securityPolicyVersion === SANDBOX_POLICY_VERSION` (failing closed with `502` on drift) and isolates `.ps-code-island` with `contain: layout style paint !important; overflow: hidden !important`.
   - Expired bundles are automatically purged by `apps/worker/src/retention-purge.ts`.
   - `retro_worker_runtime` has zero access to `app.profile_layout_drafts` and only column-scoped `(id, expires_at)` delete privileges on `app.sandbox_render_bundles`.
 

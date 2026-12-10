@@ -107,6 +107,8 @@ export class AdminLayoutsController {
       layoutId,
       body,
       req.requestId,
+      new Date(),
+      req.rbacSnapshot,
     );
   }
 

@@ -390,20 +390,39 @@ function generateAllAssets() {
     if (usedSlugs.has(entry.slug)) {
       throw new Error(`Duplicate slug generated: ${entry.slug}`);
     }
+    const kindMap = {
+      pattern: "pattern",
+      pixel_background: "raster_image",
+      background_image: "raster_image",
+      texture: "texture",
+      gradient: "gradient",
+      palette: "palette",
+      border: "border",
+      divider: "divider",
+      stamp: "stamp",
+      sticker: "sticker",
+      font: "font",
+    };
+    const enrichedPreviewSpec = {
+      kind: kindMap[entry.assetType] ?? entry.assetType,
+      hasRasterFile: Boolean(entry.storageKey),
+      ...entry.previewSpec,
+    };
+    const normalizedEntry = { ...entry, previewSpec: enrichedPreviewSpec };
     const hash = sha256Of({
-      slug: entry.slug,
-      assetType: entry.assetType,
-      previewSpec: entry.previewSpec,
-      width: entry.width,
-      height: entry.height,
+      slug: normalizedEntry.slug,
+      assetType: normalizedEntry.assetType,
+      previewSpec: normalizedEntry.previewSpec,
+      width: normalizedEntry.width,
+      height: normalizedEntry.height,
     });
     if (usedHashes.has(hash)) {
-      throw new Error(`Duplicate content hash generated for ${entry.slug}`);
+      throw new Error(`Duplicate content hash generated for ${normalizedEntry.slug}`);
     }
-    usedSlugs.add(entry.slug);
+    usedSlugs.add(normalizedEntry.slug);
     usedHashes.add(hash);
     assets.push({
-      ...entry,
+      ...normalizedEntry,
       sha256Hash: hash,
       assetVersion: 1,
       moderationStatus: "approved",
@@ -579,7 +598,21 @@ function generateAllAssets() {
     const base = mixHex(aes.bg, aes.accent, ((i * 9) % 25) / 100);
     const grain = mixHex(aes.dark, aes.primary, ((i * 17) % 60) / 100);
     const step = 4 + (i % 5) * 2;
-    const cssBackground = `repeating-linear-gradient(${(i % 4) * 45}deg, ${grain}16 0 1px, transparent 1px ${step}px), repeating-linear-gradient(${((i % 4) * 45 + 90) % 180}deg, ${grain}12 0 1px, transparent 1px ${step + 2}px)`;
+    const textureFormulas = {
+      paper_grain: `radial-gradient(${grain}26 1px, transparent 1px), linear-gradient(180deg, ${grain}0d 0%, transparent 100%)`,
+      linen_weave: `repeating-linear-gradient(0deg, ${grain}1c 0 1px, transparent 1px ${step}px), repeating-linear-gradient(90deg, ${grain}18 0 1px, transparent 1px ${step + 2}px)`,
+      crt_scanlines: `repeating-linear-gradient(0deg, ${grain}2e 0 2px, transparent 2px ${step + 2}px)`,
+      halftone_dots: `radial-gradient(${grain}30 ${Math.max(1, Math.floor(step / 3))}px, transparent ${Math.max(2, Math.floor(step / 2))}px)`,
+      denim_twill: `repeating-linear-gradient(135deg, ${grain}24 0 2px, transparent 2px ${step}px), repeating-linear-gradient(45deg, ${grain}12 0 1px, transparent 1px ${step * 2}px)`,
+      canvas_mesh: `repeating-linear-gradient(45deg, ${grain}1f 0 1px, transparent 1px ${step}px), repeating-linear-gradient(135deg, ${grain}1f 0 1px, transparent 1px ${step}px)`,
+      brushed_metal: `repeating-linear-gradient(90deg, ${grain}22 0 1px, transparent 1px 3px, ${grain}10 3px ${step + 3}px)`,
+      notebook_ruled: `repeating-linear-gradient(0deg, transparent 0 ${step + 4}px, ${grain}33 ${step + 4}px ${step + 5}px)`,
+      vhs_noise: `repeating-linear-gradient(0deg, ${grain}1e 0 1px, transparent 1px 3px), repeating-linear-gradient(90deg, ${grain}14 0 2px, transparent 2px ${step + 4}px)`,
+      corduroy_rib: `repeating-linear-gradient(90deg, ${grain}28 0 3px, transparent 3px ${step + 2}px)`,
+    };
+    const cssBackground =
+      textureFormulas[tex] ??
+      `repeating-linear-gradient(${(i % 4) * 45}deg, ${grain}16 0 1px, transparent 1px ${step}px)`;
     pushAsset({
       slug: `tex_${aes.slug}_${tex}_${num}`.slice(0, 72),
       name: `${aes.label} ${tex.replaceAll("_", " ").replace(/\b\w/g, (c) => c.toUpperCase())} Texture #${num}`,
@@ -1101,80 +1134,168 @@ function buildRasterSvg(asset) {
   const bg = spec.backgroundColor || asset.dominantColor || "#1a2233";
   const fg = spec.textColor || "#ffffff";
   const border = spec.borderColor || asset.dominantColor || "#8b9bb4";
+  const seed = Number.parseInt(asset.slug.slice(-3).replace(/\D/g, ""), 10) || 1;
 
   if (asset.assetType === "stamp") {
+    const styleIdx = seed % 5;
+    const accentBar =
+      styleIdx === 0
+        ? `<rect x="2" y="2" width="16" height="27" fill="${escapeXml(border)}" fill-opacity="0.35"/>`
+        : styleIdx === 1
+          ? `<rect x="2" y="2" width="84" height="6" fill="${escapeXml(border)}" fill-opacity="0.4"/>`
+          : styleIdx === 2
+            ? `<polygon points="0,0 14,0 0,14" fill="${escapeXml(border)}"/><polygon points="88,31 74,31 88,17" fill="${escapeXml(border)}"/>`
+            : styleIdx === 3
+              ? `<rect x="4" y="4" width="80" height="23" fill="none" stroke="${escapeXml(fg)}" stroke-width="1" stroke-dasharray="2 2"/>`
+              : `<circle cx="11" cy="15" r="5" fill="${escapeXml(border)}"/><circle cx="77" cy="15" r="5" fill="${escapeXml(border)}"/>`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="88" height="31" viewBox="0 0 88 31">
       <rect x="0" y="0" width="88" height="31" fill="${escapeXml(bg)}"/>
+      ${accentBar}
       <rect x="1" y="1" width="86" height="29" fill="none" stroke="${escapeXml(border)}" stroke-width="2"/>
       <text x="44" y="19" text-anchor="middle" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="${escapeXml(fg)}">${escapeXml(spec.label || asset.name.slice(0, 10))}</text>
     </svg>`;
   }
+
   if (asset.assetType === "sticker") {
+    const iconIdx = seed % 10;
+    const pixelIcons = [
+      // Star
+      `<polygon points="48,14 54,28 69,28 57,37 62,52 48,43 34,52 39,37 27,28 42,28" fill="${escapeXml(fg)}"/>`,
+      // Heart
+      `<path d="M48 52 C32 40 24 31 28 22 C32 14 43 16 48 24 C53 16 64 14 68 22 C72 31 64 40 48 52 Z" fill="${escapeXml(fg)}"/>`,
+      // CRT Monitor
+      `<rect x="26" y="16" width="44" height="30" rx="3" fill="none" stroke="${escapeXml(fg)}" stroke-width="3"/><rect x="31" y="21" width="34" height="19" fill="${escapeXml(border)}" fill-opacity="0.5"/><rect x="38" y="48" width="20" height="5" fill="${escapeXml(fg)}"/>`,
+      // Cassette Tape
+      `<rect x="22" y="20" width="52" height="32" rx="4" fill="none" stroke="${escapeXml(fg)}" stroke-width="3"/><circle cx="37" cy="36" r="6" fill="${escapeXml(fg)}"/><circle cx="59" cy="36" r="6" fill="${escapeXml(fg)}"/><rect x="34" y="46" width="28" height="6" fill="${escapeXml(border)}"/>`,
+      // Floppy Disk
+      `<rect x="26" y="16" width="44" height="38" fill="none" stroke="${escapeXml(fg)}" stroke-width="3"/><rect x="34" y="16" width="24" height="14" fill="${escapeXml(fg)}"/><rect x="32" y="36" width="32" height="18" fill="${escapeXml(border)}" fill-opacity="0.6"/>`,
+      // Crescent Moon
+      `<path d="M56 16 A18 18 0 1 0 56 50 A13 13 0 1 1 56 16 Z" fill="${escapeXml(fg)}"/>`,
+      // Lightning Bolt
+      `<polygon points="52,14 34,36 46,36 42,54 62,30 50,30" fill="${escapeXml(fg)}"/>`,
+      // Music Note
+      `<rect x="42" y="18" width="4" height="28" fill="${escapeXml(fg)}"/><rect x="58" y="14" width="4" height="28" fill="${escapeXml(fg)}"/><polygon points="42,18 62,14 62,21 42,25" fill="${escapeXml(fg)}"/><circle cx="38" cy="46" r="6" fill="${escapeXml(fg)}"/><circle cx="54" cy="42" r="6" fill="${escapeXml(fg)}"/>`,
+      // Crown
+      `<polygon points="24,48 28,22 39,34 48,18 57,34 68,22 72,48" fill="${escapeXml(fg)}"/>`,
+      // Pixel Diamond
+      `<polygon points="48,14 68,34 48,54 28,34" fill="none" stroke="${escapeXml(fg)}" stroke-width="3"/><polygon points="48,22 60,34 48,46 36,34" fill="${escapeXml(fg)}"/>`,
+    ];
+    const shapeFrame =
+      seed % 3 === 0
+        ? `<circle cx="48" cy="48" r="43" fill="${escapeXml(bg)}" stroke="${escapeXml(border)}" stroke-width="4"/>`
+        : seed % 3 === 1
+          ? `<rect x="4" y="4" width="88" height="88" rx="14" fill="${escapeXml(bg)}" stroke="${escapeXml(border)}" stroke-width="4"/>`
+          : `<polygon points="48,3 91,26 91,70 48,93 5,70 5,26" fill="${escapeXml(bg)}" stroke="${escapeXml(border)}" stroke-width="4"/>`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96">
-      <rect x="4" y="4" width="88" height="88" rx="10" fill="${escapeXml(bg)}" stroke="${escapeXml(border)}" stroke-width="4"/>
-      <text x="48" y="46" text-anchor="middle" font-family="Courier New, monospace" font-size="22" font-weight="bold" fill="${escapeXml(fg)}">${escapeXml(spec.glyph || "[*]")}</text>
-      <text x="48" y="72" text-anchor="middle" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="${escapeXml(fg)}">${escapeXml((spec.label || "").slice(0, 12))}</text>
+      ${shapeFrame}
+      ${pixelIcons[iconIdx]}
+      <text x="48" y="76" text-anchor="middle" font-family="Courier New, monospace" font-size="9" font-weight="bold" fill="${escapeXml(fg)}">${escapeXml((spec.label || "").slice(0, 12))}</text>
     </svg>`;
   }
+
   if (asset.assetType === "background_image") {
     const colors = Array.isArray(spec.colors) ? spec.colors : [bg, asset.dominantColor, "#111827"];
+    const kind = String(spec.sceneKind || "");
+    const c0 = escapeXml(colors[0]);
+    const c1 = escapeXml(colors[1]);
+    const c2 = escapeXml(colors[2]);
+    let motifSvg = "";
+    if (kind.includes("cyber") || kind.includes("neon") || kind.includes("grid")) {
+      const lines = [];
+      for (let k = 1; k <= 8; k++) {
+        const y = Math.round(h * 0.52 + (k * k * h) / 140);
+        lines.push(
+          `<line x1="0" y1="${y}" x2="${w}" y2="${y}" stroke="${c1}" stroke-opacity="0.55" stroke-width="2"/>`,
+        );
+      }
+      for (let x = -w; x <= w * 2; x += 64) {
+        lines.push(
+          `<line x1="${Math.round(w / 2)}" y1="${Math.round(h * 0.52)}" x2="${x}" y2="${h}" stroke="${c1}" stroke-opacity="0.45" stroke-width="1.5"/>`,
+        );
+      }
+      motifSvg = `<circle cx="${Math.round(w / 2)}" cy="${Math.round(h * 0.42)}" r="${Math.round(h * 0.22)}" fill="${c2}" fill-opacity="0.6"/>${lines.join("")}`;
+    } else if (kind.includes("parchment") || kind.includes("vintage") || kind.includes("diary")) {
+      motifSvg = `<rect x="24" y="24" width="${w - 48}" height="${h - 48}" fill="none" stroke="${c0}" stroke-width="3" stroke-dasharray="10 6" stroke-opacity="0.45"/><rect x="38" y="38" width="${w - 76}" height="${h - 76}" fill="none" stroke="${c2}" stroke-width="1.5" stroke-opacity="0.4"/>`;
+    } else if (kind.includes("botanical") || kind.includes("floral") || kind.includes("meadow")) {
+      motifSvg = `<ellipse cx="${Math.round(w * 0.22)}" cy="${Math.round(h * 0.78)}" rx="150" ry="70" fill="${c0}" fill-opacity="0.5"/><ellipse cx="${Math.round(w * 0.78)}" cy="${Math.round(h * 0.82)}" rx="180" ry="80" fill="${c2}" fill-opacity="0.45"/><circle cx="${Math.round(w * 0.18)}" cy="${Math.round(h * 0.25)}" r="36" fill="${c1}" fill-opacity="0.35"/><circle cx="${Math.round(w * 0.82)}" cy="${Math.round(h * 0.28)}" r="26" fill="${c2}" fill-opacity="0.3"/>`;
+    } else if (
+      kind.includes("space") ||
+      kind.includes("nebula") ||
+      kind.includes("cosmic") ||
+      kind.includes("star")
+    ) {
+      const stars = [];
+      for (let s = 0; s < 24; s++) {
+        const sx = (s * 73 + seed * 19) % w;
+        const sy = (s * 41 + seed * 29) % h;
+        const r = 1 + (s % 3);
+        stars.push(`<circle cx="${sx}" cy="${sy}" r="${r}" fill="#ffffff" fill-opacity="0.75"/>`);
+      }
+      motifSvg = `<ellipse cx="${Math.round(w * 0.55)}" cy="${Math.round(h * 0.45)}" rx="210" ry="95" fill="${c1}" fill-opacity="0.35"/>${stars.join("")}<circle cx="${Math.round(w * 0.28)}" cy="${Math.round(h * 0.34)}" r="46" fill="${c2}" fill-opacity="0.65"/><ellipse cx="${Math.round(w * 0.28)}" cy="${Math.round(h * 0.34)}" rx="84" ry="18" fill="none" stroke="${c1}" stroke-width="4" stroke-opacity="0.7"/>`;
+    } else if (kind.includes("city") || kind.includes("skyline") || kind.includes("arcade")) {
+      const bldgs = [];
+      for (let b = 0; b < 12; b++) {
+        const bw = Math.round(w / 12);
+        const bh = 70 + ((b * 37 + seed * 17) % 140);
+        bldgs.push(
+          `<rect x="${b * bw}" y="${h - bh}" width="${bw - 3}" height="${bh}" fill="${c0}" fill-opacity="0.72"/>`,
+        );
+      }
+      motifSvg = `<circle cx="${Math.round(w * 0.78)}" cy="${Math.round(h * 0.25)}" r="44" fill="${c2}" fill-opacity="0.55"/>${bldgs.join("")}`;
+    } else {
+      // Sunset / vapor horizon wave bands
+      motifSvg = `<circle cx="${Math.round(w * 0.72)}" cy="${Math.round(h * 0.3)}" r="${Math.round(h * 0.18)}" fill="${c1}" fill-opacity="0.45"/><path d="M0 ${Math.round(h * 0.68)} Q${Math.round(w * 0.25)} ${Math.round(h * 0.52)} ${Math.round(w * 0.5)} ${Math.round(h * 0.65)} T${w} ${Math.round(h * 0.58)} L${w} ${h} L0 ${h} Z" fill="${c0}" fill-opacity="0.58"/><path d="M0 ${Math.round(h * 0.8)} Q${Math.round(w * 0.3)} ${Math.round(h * 0.7)} ${Math.round(w * 0.65)} ${Math.round(h * 0.78)} T${w} ${Math.round(h * 0.72)} L${w} ${h} L0 ${h} Z" fill="${c2}" fill-opacity="0.45"/>`;
+    }
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
       <defs>
         <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="${escapeXml(colors[0])}"/>
-          <stop offset="50%" stop-color="${escapeXml(colors[1])}"/>
-          <stop offset="100%" stop-color="${escapeXml(colors[2])}"/>
+          <stop offset="0%" stop-color="${c0}"/>
+          <stop offset="50%" stop-color="${c1}"/>
+          <stop offset="100%" stop-color="${c2}"/>
         </linearGradient>
       </defs>
       <rect width="${w}" height="${h}" fill="url(#g)"/>
-      <circle cx="${Math.round(w * 0.72)}" cy="${Math.round(h * 0.32)}" r="${Math.round(h * 0.18)}" fill="${escapeXml(colors[1])}" fill-opacity="0.38"/>
-      <path d="M0 ${Math.round(h * 0.72)} L${Math.round(w * 0.35)} ${Math.round(h * 0.56)} L${Math.round(w * 0.7)} ${Math.round(h * 0.68)} L${w} ${Math.round(h * 0.54)} L${w} ${h} L0 ${h} Z" fill="${escapeXml(colors[0])}" fill-opacity="0.55"/>
+      ${motifSvg}
     </svg>`;
   }
-  // pixel_background
-  const accent = spec.accentColor || asset.dominantColor || "#33cc66";
-  const sparkle = spec.sparkleColor || "#ffffff";
+
+  // pixel_background: 8 distinct tileable pixel-art motifs based on pixelTheme / seed
+  const accent = escapeXml(spec.accentColor || asset.dominantColor || "#33cc66");
+  const sparkle = escapeXml(spec.sparkleColor || "#ffffff");
+  const pTheme = String(spec.pixelTheme || "");
+  let tileSvg = "";
+  if (pTheme.includes("brick") || pTheme.includes("dungeon") || pTheme.includes("stone")) {
+    tileSvg = `<rect x="0" y="0" width="60" height="28" fill="none" stroke="${accent}" stroke-width="2"/><rect x="64" y="0" width="64" height="28" fill="none" stroke="${accent}" stroke-width="2"/><rect x="32" y="32" width="60" height="28" fill="none" stroke="${accent}" stroke-width="2"/><rect x="0" y="64" width="60" height="28" fill="none" stroke="${accent}" stroke-width="2"/><rect x="64" y="64" width="64" height="28" fill="none" stroke="${accent}" stroke-width="2"/><rect x="32" y="96" width="60" height="28" fill="none" stroke="${accent}" stroke-width="2"/>`;
+  } else if (pTheme.includes("circuit") || pTheme.includes("matrix") || pTheme.includes("cyber")) {
+    tileSvg = `<path d="M16 0 V48 H64 V96 H112 V128 M0 80 H40 V128" fill="none" stroke="${accent}" stroke-width="3"/><rect x="12" y="44" width="8" height="8" fill="${sparkle}"/><rect x="60" y="92" width="8" height="8" fill="${sparkle}"/><rect x="36" y="76" width="8" height="8" fill="${accent}"/>`;
+  } else if (pTheme.includes("sakura") || pTheme.includes("flower") || pTheme.includes("heart")) {
+    tileSvg = `<rect x="20" y="20" width="8" height="8" fill="${accent}"/><rect x="28" y="16" width="8" height="8" fill="${sparkle}"/><rect x="28" y="24" width="8" height="8" fill="${accent}"/><rect x="84" y="76" width="8" height="8" fill="${accent}"/><rect x="92" y="72" width="8" height="8" fill="${sparkle}"/><rect x="92" y="80" width="8" height="8" fill="${accent}"/>`;
+  } else if (pTheme.includes("wave") || pTheme.includes("ocean") || pTheme.includes("cloud")) {
+    tileSvg = `<path d="M0 32 Q32 16 64 32 T128 32 M0 96 Q32 80 64 96 T128 96" fill="none" stroke="${accent}" stroke-width="4"/><circle cx="32" cy="56" r="4" fill="${sparkle}"/><circle cx="96" cy="112" r="4" fill="${sparkle}"/>`;
+  } else if (seed % 2 === 0) {
+    // Pixel diamond lattice
+    tileSvg = `<polygon points="64,8 120,64 64,120 8,64" fill="none" stroke="${accent}" stroke-width="2" stroke-opacity="0.6"/><rect x="60" y="60" width="8" height="8" fill="${sparkle}"/><rect x="12" y="12" width="6" height="6" fill="${accent}"/><rect x="110" y="110" width="6" height="6" fill="${accent}"/>`;
+  } else {
+    // Twinkling pixel starfield
+    const dots = [];
+    for (let d = 0; d < 12; d++) {
+      const dx = ((d * 29 + seed * 13) % 28) * 4 + 4;
+      const dy = ((d * 19 + seed * 17) % 28) * 4 + 4;
+      dots.push(
+        `<rect x="${dx}" y="${dy}" width="4" height="4" fill="${d % 2 === 0 ? sparkle : accent}"/>`,
+      );
+    }
+    tileSvg = dots.join("");
+  }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
     <rect width="${w}" height="${h}" fill="${escapeXml(bg)}"/>
-    <rect x="8" y="8" width="4" height="4" fill="${escapeXml(sparkle)}"/>
-    <rect x="44" y="24" width="4" height="4" fill="${escapeXml(accent)}"/>
-    <rect x="92" y="16" width="4" height="4" fill="${escapeXml(sparkle)}"/>
-    <rect x="28" y="76" width="4" height="4" fill="${escapeXml(accent)}"/>
-    <rect x="84" y="96" width="4" height="4" fill="${escapeXml(sparkle)}"/>
-    <rect x="0" y="${h - 4}" width="${w}" height="4" fill="${escapeXml(accent)}" fill-opacity="0.35"/>
-    <rect x="${w - 4}" y="0" width="4" height="${h}" fill="${escapeXml(accent)}" fill-opacity="0.35"/>
+    ${tileSvg}
   </svg>`;
 }
 
 async function main() {
   const doRaster = process.argv.includes("--raster");
   const assets = generateAllAssets();
-
-  // Count breakdown for verification
-  const counts = {};
-  for (const a of assets) {
-    counts[a.assetType] = (counts[a.assetType] ?? 0) + 1;
-  }
-
-  writeFileSync(
-    MANIFEST_PATH,
-    JSON.stringify(
-      {
-        schemaVersion: "phase5-v1",
-        totalAssets: assets.length,
-        countsByType: counts,
-        assets,
-      },
-      null,
-      2,
-    ) + "\n",
-    "utf8",
-  );
-
-  console.log(
-    `[phase5-assets] Generated ${assets.length} verified unique assets -> ${path.relative(ROOT, MANIFEST_PATH)}`,
-  );
-  console.log("[phase5-assets] Breakdown:", counts);
 
   if (doRaster) {
     const { createRequire } = await import("node:module");
@@ -1187,7 +1308,10 @@ async function main() {
       const svgBuf = Buffer.from(buildRasterSvg(a), "utf8");
       const assetDir = path.join(RASTER_DIR, a.slug, "v1");
       mkdirSync(assetDir, { recursive: true });
-      await sharp(svgBuf).webp({ quality: 86 }).toFile(path.join(assetDir, "display.webp"));
+      const displayBuf = await sharp(svgBuf).webp({ quality: 86 }).toBuffer();
+      writeFileSync(path.join(assetDir, "display.webp"), displayBuf);
+      // P5-CLS-09: Hash actual rendered WebP display bytes so sha256Hash attests to binary integrity
+      a.sha256Hash = createHash("sha256").update(displayBuf).digest("hex");
       const tw =
         a.assetType === "stamp"
           ? 88
@@ -1211,9 +1335,35 @@ async function main() {
       rendered += 1;
     }
     console.log(
-      `[phase5-assets] Rasterized ${rendered} WebP display+thumbnail pairs -> ${path.relative(ROOT, RASTER_DIR)}`,
+      `[phase5-assets] Rasterized ${rendered} WebP display+thumbnail pairs with WebP-byte SHA-256 hashes -> ${path.relative(ROOT, RASTER_DIR)}`,
     );
   }
+
+  // Count breakdown for verification
+  const counts = {};
+  for (const a of assets) {
+    counts[a.assetType] = (counts[a.assetType] ?? 0) + 1;
+  }
+
+  writeFileSync(
+    MANIFEST_PATH,
+    JSON.stringify(
+      {
+        schemaVersion: "phase5-v2",
+        totalAssets: assets.length,
+        countsByType: counts,
+        assets,
+      },
+      null,
+      2,
+    ) + "\n",
+    "utf8",
+  );
+
+  console.log(
+    `[phase5-assets] Generated ${assets.length} verified unique assets -> ${path.relative(ROOT, MANIFEST_PATH)}`,
+  );
+  console.log("[phase5-assets] Breakdown:", counts);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

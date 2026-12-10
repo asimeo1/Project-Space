@@ -92,7 +92,42 @@ export class SecurityRevocationService {
         .set({ revokedAt: now, revocationReason: cleanReason })
         .where(eq(assetVersions.assetId, assetId));
 
-      // 2. Revoke all active sandbox render bundles referencing this asset slug
+      // 2a. Quarantine community layout revisions & community layouts referencing this revoked asset (P5-CLS-03)
+      await tx.execute(sql`
+        UPDATE app.community_layout_revisions
+        SET status = 'quarantined',
+            reviewer_user_id = ${actorSession.userId}::uuid,
+            reviewer_notes = ${`Asset revoked (${asset.slug}): ${cleanReason}`},
+            reviewed_at = ${now.toISOString()}::timestamptz,
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE required_asset_slugs @> ${JSON.stringify([asset.slug])}::jsonb
+          AND status <> 'removed'
+      `);
+      await tx.execute(sql`
+        UPDATE app.community_layouts
+        SET status = 'quarantined',
+            is_featured = false,
+            featured_at = NULL,
+            featured_by_user_id = NULL,
+            revocation_reason = ${`Dependent asset revoked (${asset.slug}): ${cleanReason}`},
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE id IN (
+          SELECT layout_id FROM app.community_layout_revisions
+          WHERE required_asset_slugs @> ${JSON.stringify([asset.slug])}::jsonb
+        )
+          AND status <> 'removed'
+      `);
+
+      // 2b. Quarantine derived profile layout revisions referencing this asset (blocks restoreRevision bypass)
+      await tx.execute(sql`
+        UPDATE app.profile_layout_revisions
+        SET status = 'quarantined',
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE asset_refs_json @> ${JSON.stringify([asset.slug])}::jsonb
+          AND status NOT IN ('rejected', 'quarantined')
+      `);
+
+      // 2c. Revoke all active sandbox render bundles referencing this asset or affected community layouts
       const assetRefTag = `asset:${asset.slug}`;
       const revokedBundlesRes = await tx.execute(sql`
         UPDATE app.sandbox_render_bundles
@@ -101,9 +136,32 @@ export class SecurityRevocationService {
           AND (
             asset_refs_json @> ${JSON.stringify([assetRefTag])}::jsonb
             OR asset_refs_json @> ${JSON.stringify([asset.slug])}::jsonb
+            OR community_layout_id IN (
+              SELECT layout_id FROM app.community_layout_revisions
+              WHERE required_asset_slugs @> ${JSON.stringify([asset.slug])}::jsonb
+            )
+            OR revision_id IN (
+              SELECT id FROM app.profile_layout_revisions
+              WHERE asset_refs_json @> ${JSON.stringify([asset.slug])}::jsonb
+            )
+            OR (
+              source_kind = 'draft_preview'
+              AND target_user_id IN (
+                SELECT user_id FROM app.profile_layout_drafts
+                WHERE canonical_document_json::text LIKE ${`%${asset.slug}%`}
+              )
+            )
           )
       `);
       const revokedBundlesCount = Number(revokedBundlesRes.rowCount ?? 0);
+
+      // 2d. Scrub revoked asset slug references from active drafts so they cannot be previewed or republished
+      await tx.execute(sql`
+        UPDATE app.profile_layout_drafts
+        SET canonical_document_json = replace(canonical_document_json::text, ${JSON.stringify(asset.slug)}, 'null')::jsonb,
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE canonical_document_json::text LIKE ${`%${JSON.stringify(asset.slug)}%`}
+      `);
 
       // 3. Enforce graceful Standard Profile fallback for all live published profile layouts referencing this asset
       const fallbackRes = await tx.execute(sql`
@@ -167,6 +225,7 @@ export class SecurityRevocationService {
     reason: string,
     requestId?: string,
     now: Date = new Date(),
+    targetStatus: "removed" | "quarantined" = "removed",
   ): Promise<RevocationOutcome> {
     assertUuid(layoutId, "INVALID_LAYOUT_ID");
     const cleanReason = reason.trim();
@@ -193,11 +252,11 @@ export class SecurityRevocationService {
         });
       }
 
-      // 1. Mark layout & its revisions removed immediately
+      // 1. Mark layout & its revisions removed/quarantined immediately
       await tx
         .update(communityLayouts)
         .set({
-          status: "removed",
+          status: targetStatus,
           isFeatured: false,
           featuredAt: null,
           featuredByUserId: null,
@@ -210,7 +269,7 @@ export class SecurityRevocationService {
       await tx
         .update(communityLayoutRevisions)
         .set({
-          status: "removed",
+          status: targetStatus,
           reviewerUserId: actorSession.userId,
           reviewerNotes: cleanReason,
           reviewedAt: now,
@@ -218,7 +277,7 @@ export class SecurityRevocationService {
         })
         .where(eq(communityLayoutRevisions.layoutId, layoutId));
 
-      // 2. Immediately revoke all sandbox preview bundles for this layout AND derived user profile bundles
+      // 2. Immediately revoke all sandbox preview bundles for this layout, derived profile revisions, AND derived drafts (P5-CLS-02)
       const revokedBundlesRes = await tx.execute(sql`
         UPDATE app.sandbox_render_bundles b
         SET revoked_at = ${now.toISOString()}::timestamptz
@@ -229,9 +288,36 @@ export class SecurityRevocationService {
               SELECT id FROM app.profile_layout_revisions
               WHERE derived_from_layout_id = ${layoutId}::uuid
             )
+            OR (
+              b.source_kind = 'draft_preview'
+              AND b.target_user_id IN (
+                SELECT user_id FROM app.profile_layout_drafts
+                WHERE derived_from_layout_id = ${layoutId}::uuid
+              )
+            )
           )
       `);
       const revokedBundlesCount = Number(revokedBundlesRes.rowCount ?? 0);
+
+      // 2b. Quarantine derived profile layout revisions so users cannot bypass revocation via restoreRevision()
+      await tx.execute(sql`
+        UPDATE app.profile_layout_revisions
+        SET status = 'quarantined',
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE derived_from_layout_id = ${layoutId}::uuid
+          AND status NOT IN ('rejected', 'quarantined')
+      `);
+
+      // 2c. Reset derived drafts back to clean provenance-free state so revoked template code cannot be re-published
+      await tx.execute(sql`
+        UPDATE app.profile_layout_drafts
+        SET derived_from_layout_id = NULL,
+            derived_from_layout_revision_id = NULL,
+            html_source = '',
+            css_source = '',
+            updated_at = ${now.toISOString()}::timestamptz
+        WHERE derived_from_layout_id = ${layoutId}::uuid
+      `);
 
       // 3. Enforce graceful Standard Profile fallback on every live profile currently running a derived revision
       const fallbackRes = await tx.execute(sql`

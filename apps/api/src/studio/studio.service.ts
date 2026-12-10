@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
+  communityLayoutApplications,
   communityLayoutRevisions,
   communityLayouts,
   normalizeUsername,
@@ -9,8 +10,11 @@ import {
   profileLayoutImports,
   profileLayoutRevisions,
   profileLayouts,
+  roles,
   sandboxRenderBundles,
   sessions,
+  userBlocks,
+  userRoles,
   users,
   type StudioEditorMode,
 } from "@retro-social/db";
@@ -18,6 +22,8 @@ import {
   and,
   desc,
   eq,
+  isNull,
+  or,
   recordAuditLog,
   sql,
   withTransaction,
@@ -653,6 +659,10 @@ export class StudioService {
       const nextRevNumber =
         Number((maxRevRes.rows[0] as { max_rev?: number } | undefined)?.max_rev ?? 0) + 1;
 
+      const mergedAssetRefs = [
+        ...new Set([...assetSlugs, ...compiled.referencedAssetSlugs, ...mediaIds]),
+      ];
+
       const [revision] = await tx
         .insert(profileLayoutRevisions)
         .values({
@@ -665,7 +675,9 @@ export class StudioService {
           cssSource: compiled.generatedCss,
           sanitizedHtml: compiled.sanitizedHtml,
           sanitizedCss: compiled.sanitizedCss,
-          assetRefsJson: [...new Set([...assetSlugs, ...mediaIds])],
+          assetRefsJson: mergedAssetRefs,
+          derivedFromLayoutId: draft.derivedFromLayoutId ?? null,
+          derivedFromLayoutRevisionId: draft.derivedFromLayoutRevisionId ?? null,
           securityPolicyVersion: compiled.securityPolicyVersion,
           status: "pending_moderation",
           moderationItemId: moderationRes.itemId,
@@ -687,6 +699,17 @@ export class StudioService {
           now,
         });
         promoted = outcome.promoted;
+        if (promoted && draft.derivedFromLayoutId) {
+          await tx
+            .update(communityLayoutApplications)
+            .set({ hasPublishedDerivedProfile: true })
+            .where(
+              and(
+                eq(communityLayoutApplications.layoutId, draft.derivedFromLayoutId),
+                eq(communityLayoutApplications.userId, actorSession.userId),
+              ),
+            );
+        }
       } else if (
         moderationRes.lifecycleState === "rejected" ||
         moderationRes.lifecycleState === "quarantined" ||
@@ -1060,7 +1083,17 @@ export class StudioService {
     let policyVersion = rev.securityPolicyVersion;
     let resolvedAssetUrls: Record<string, string> = {};
 
-    const revDoc = validateProfileLayoutDocument(rev.canonicalDocumentJson);
+    let revDoc: ProfileLayoutDocumentV1;
+    try {
+      revDoc = validateProfileLayoutDocument(rev.canonicalDocumentJson);
+    } catch {
+      return {
+        hasCustomLayout: false,
+        sandboxRenderUrl: null,
+        revisionNumber: null,
+        securityPolicyVersion: CURRENT_SECURITY_POLICY_VERSION,
+      };
+    }
     const revRefs = extractAssetSlugsAndMediaIds(revDoc);
 
     if (policyVersion !== CURRENT_SECURITY_POLICY_VERSION) {
@@ -1183,6 +1216,15 @@ export class StudioService {
       });
     }
 
+    // P4-REC-02: Fail closed if bundle was compiled under a stale security policy version
+    if (bundle.securityPolicyVersion !== CURRENT_SECURITY_POLICY_VERSION) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.GONE,
+        code: "BUNDLE_POLICY_OUTDATED",
+        message: "Render bundle security policy version is outdated.",
+      });
+    }
+
     // P5: Support community_layout_preview and admin_layout_preview bundles with live authorization re-checks
     if (bundle.sourceKind === "community_layout_preview") {
       if (!bundle.communityLayoutId) {
@@ -1223,6 +1265,31 @@ export class StudioService {
             message: "Community layout author is no longer active.",
           });
         }
+        if (bundle.viewerUserId && bundle.viewerUserId !== cl.creatorUserId) {
+          const [blockRow] = await this.dbHandle.db
+            .select({ blockerUserId: userBlocks.blockerUserId })
+            .from(userBlocks)
+            .where(
+              or(
+                and(
+                  eq(userBlocks.blockerUserId, bundle.viewerUserId),
+                  eq(userBlocks.blockedUserId, cl.creatorUserId),
+                ),
+                and(
+                  eq(userBlocks.blockerUserId, cl.creatorUserId),
+                  eq(userBlocks.blockedUserId, bundle.viewerUserId),
+                ),
+              ),
+            )
+            .limit(1);
+          if (blockRow) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.GONE,
+              code: "BUNDLE_REVOKED",
+              message: "Community layout preview is unavailable due to a block.",
+            });
+          }
+        }
       }
       if (bundle.communityLayoutRevisionId) {
         const [clRev] = await this.dbHandle.db
@@ -1249,6 +1316,7 @@ export class StudioService {
       const [sess] = await this.dbHandle.db
         .select({
           id: sessions.id,
+          userId: sessions.userId,
           revokedAt: sessions.revokedAt,
           idleExpiresAt: sessions.idleExpiresAt,
           absoluteExpiresAt: sessions.absoluteExpiresAt,
@@ -1268,6 +1336,31 @@ export class StudioService {
           statusCode: HttpStatus.GONE,
           code: "BUNDLE_REVOKED",
           message: "Admin preview session has expired or been revoked.",
+        });
+      }
+      const [staffUser] = await this.dbHandle.db
+        .select({ accountStatus: users.accountStatus })
+        .from(users)
+        .where(eq(users.id, sess.userId))
+        .limit(1);
+      if (!staffUser || staffUser.accountStatus !== "active") {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Admin preview staff account is no longer active.",
+        });
+      }
+      const [activeRole] = await this.dbHandle.db
+        .select({ roleId: userRoles.roleId })
+        .from(userRoles)
+        .innerJoin(roles, eq(roles.id, userRoles.roleId))
+        .where(and(eq(userRoles.userId, sess.userId), isNull(userRoles.revokedAt)))
+        .limit(1);
+      if (!activeRole) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Admin preview staff role has been revoked.",
         });
       }
     } else {
@@ -1294,8 +1387,15 @@ export class StudioService {
       }
     }
 
-    // P4-REV-03: Re-verify draft preview owner session is still active & unrevoked
-    if (bundle.sourceKind === "draft_preview" && bundle.ownerSessionId) {
+    // P4-REC-01: Re-verify draft preview owner session unconditionally (fail closed if ownerSessionId is missing)
+    if (bundle.sourceKind === "draft_preview") {
+      if (!bundle.ownerSessionId) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.GONE,
+          code: "BUNDLE_REVOKED",
+          message: "Preview session binding is missing.",
+        });
+      }
       const [sess] = await this.dbHandle.db
         .select({
           id: sessions.id,

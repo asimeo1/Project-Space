@@ -534,7 +534,7 @@ describe("Phase 5 Asset Library, Community Layouts & Revocation API integration"
     expect(adopterLayout!.hasCustomLayout).toBe(false);
     expect(adopterLayout!.fallbackEnforcedReason).toBe("security_revocation");
 
-    // 7. Staff revokes a raster asset -> GET /v1/studio/assets/:slug/file immediately returns 404!
+    // 7. Staff revokes a raster asset -> fails closed 404 when S3 missing, 200 when S3 populated, 404 after revoke, and 403 on unentitled tier!
     const bgList = await request(app.getHttpServer())
       .get("/v1/studio/assets?assetType=pixel_background&limit=30")
       .expect(200);
@@ -542,9 +542,44 @@ describe("Phase 5 Asset Library, Community Layouts & Revocation API integration"
       (x: { displayUrl: string | null }) => x.displayUrl !== null,
     );
     expect(targetAsset).toBeTruthy();
-    await request(app.getHttpServer())
+
+    // Seed a real WebP object in local S3Mock for targetAsset so both local & clean CI runs test real bytes (no 1x1 synthetic fallback)
+    const [assetDbRow] = await adminDb.pool
+      .query<{ storage_key: string | null; thumbnail_storage_key: string | null }>(
+        `SELECT storage_key, thumbnail_storage_key FROM app.profile_layout_assets WHERE id = $1::uuid`,
+        [targetAsset.id],
+      )
+      .then((r) => r.rows);
+    const thumbKey = assetDbRow?.thumbnail_storage_key ?? assetDbRow?.storage_key;
+    expect(thumbKey).toBeTruthy();
+    const realWebpBytes = Buffer.from(
+      "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA",
+      "base64",
+    );
+    await fetch(`${S3_ENDPOINT}/approved/${thumbKey}`, {
+      method: "PUT",
+      headers: { "Content-Type": "image/webp" },
+      body: realWebpBytes,
+    });
+
+    const assetFileOk = await request(app.getHttpServer())
       .get(`/v1/studio/assets/${encodeURIComponent(targetAsset.slug)}/file?variant=thumb`)
       .expect(200);
+    expect(assetFileOk.body.length).toBe(realWebpBytes.length);
+
+    // P5-CLS-04: Non-entitled tier fails closed 403 on raw file endpoint
+    await adminDb.pool.query(
+      `UPDATE app.profile_layout_assets SET entitlement_tier = 'pro_supporter' WHERE id = $1::uuid`,
+      [targetAsset.id],
+    );
+    await request(app.getHttpServer())
+      .get(`/v1/studio/assets/${encodeURIComponent(targetAsset.slug)}/file?variant=thumb`)
+      .expect(403);
+    await adminDb.pool.query(
+      `UPDATE app.profile_layout_assets SET entitlement_tier = 'free' WHERE id = $1::uuid`,
+      [targetAsset.id],
+    );
+
     await request(app.getHttpServer())
       .post(`/v1/admin/assets/${targetAsset.id}/revoke`)
       .set("Origin", ORIGIN)
@@ -556,5 +591,38 @@ describe("Phase 5 Asset Library, Community Layouts & Revocation API integration"
     await request(app.getHttpServer())
       .get(`/v1/studio/assets/${encodeURIComponent(targetAsset.slug)}/file?variant=thumb`)
       .expect(404);
+
+    // P5-CLS-05: Security-revoked asset cannot be un-revoked via metadata PATCH
+    await request(app.getHttpServer())
+      .patch(`/v1/admin/assets/${targetAsset.id}`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", admin.cookie)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ availabilityStatus: "active" })
+      .expect(409);
+
+    // P5-CLS-05: Security-removed layout cannot be re-approved via normal approve decision
+    await request(app.getHttpServer())
+      .post(`/v1/admin/layouts/${layoutId}/decision`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", admin.cookie)
+      .set("X-CSRF-Token", admin.csrfToken)
+      .send({ decision: "approve", notes: "Attempting bypass approve on removed layout" })
+      .expect(409);
+
+    // P5-CLS-05: Creator cannot overwrite removed layout via withdraw/retire
+    await request(app.getHttpServer())
+      .post(`/v1/layouts/submissions/${layoutId}/retire`)
+      .set("Origin", ORIGIN)
+      .set("Cookie", creator.cookie)
+      .set("X-CSRF-Token", creator.csrfToken)
+      .expect(409);
+
+    // P5-CLS-02: Adopter's derived revision is now quarantined so restoreRevision cannot bypass revocation
+    const derivedRevRes = await adminDb.pool.query<{ status: string }>(
+      `SELECT status FROM app.profile_layout_revisions WHERE derived_from_layout_id = $1::uuid`,
+      [layoutId],
+    );
+    expect(derivedRevRes.rows.every((r) => r.status === "quarantined")).toBe(true);
   });
 });

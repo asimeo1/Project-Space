@@ -452,6 +452,7 @@ export class StudioAssetsService {
   async getApprovedAssetFile(
     slug: string,
     variant: "display" | "thumb" = "display",
+    _session: ValidatedSessionContext | null = null,
   ): Promise<{ buffer: Buffer; mimeType: string; sizeBytes: number; sha256Hash: string | null }> {
     await this.ensureStarterAssetsSeeded();
     const [row] = await this.dbHandle.db
@@ -473,6 +474,15 @@ export class StudioAssetsService {
       });
     }
 
+    // P5-CLS-04: Fail closed on unentitled asset tiers (never bypass entitlement via raw file URL)
+    if (!isAssetTierEntitledForUser(row.entitlementTier)) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "ASSET_ENTITLEMENT_REQUIRED",
+        message: "This creative asset requires an active entitlement tier.",
+      });
+    }
+
     const objectKey =
       variant === "thumb" ? (row.thumbnailStorageKey ?? row.storageKey) : row.storageKey;
     if (!objectKey) {
@@ -483,35 +493,33 @@ export class StudioAssetsService {
       });
     }
 
-    if (this.storage) {
-      try {
-        const buffer = await this.storage.getObjectBuffer({
-          bucket: "approved",
-          objectKey,
-          maxBytes: 2_097_152,
-        });
-        return {
-          buffer,
-          mimeType: row.mimeType || "image/webp",
-          sizeBytes: buffer.byteLength,
-          sha256Hash: row.sha256Hash,
-        };
-      } catch {
-        // Fallback to minimal deterministic 1x1 WebP if local S3Mock wasn't pre-synced in an isolated CI unit test
-      }
+    if (!this.storage) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.SERVICE_UNAVAILABLE,
+        code: "ASSET_STORAGE_UNAVAILABLE",
+        message: "Asset object storage is currently unavailable.",
+      });
     }
 
-    // Minimal valid 1x1 opaque WebP binary fallback when local S3Mock bucket has not been pre-populated
-    const minimalWebp = Buffer.from(
-      "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=",
-      "base64",
-    );
-    return {
-      buffer: minimalWebp,
-      mimeType: "image/webp",
-      sizeBytes: minimalWebp.byteLength,
-      sha256Hash: row.sha256Hash,
-    };
+    try {
+      const buffer = await this.storage.getObjectBuffer({
+        bucket: "approved",
+        objectKey,
+        maxBytes: 2_097_152,
+      });
+      return {
+        buffer,
+        mimeType: row.mimeType || "image/webp",
+        sizeBytes: buffer.byteLength,
+        sha256Hash: row.sha256Hash,
+      };
+    } catch {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "ASSET_FILE_UNAVAILABLE",
+        message: "Creative asset raster object is currently unavailable.",
+      });
+    }
   }
 
   async setAssetFavorite(

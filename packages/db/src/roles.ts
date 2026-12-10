@@ -652,10 +652,10 @@ export async function provisionDatabaseRoles(
       `GRANT SELECT (${columnList(["id", "slug", "availability_status", "moderation_status"])}) ON "app"."profile_layout_assets" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
+      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "status", "capability_restrictions", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "community_layout_id", "security_policy_version", "asset_refs_json", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
+      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "community_layout_id", "community_layout_revision_id", "source_kind", "security_policy_version", "asset_refs_json", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
     );
     await client.query(
       `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,

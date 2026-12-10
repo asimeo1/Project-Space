@@ -117,10 +117,11 @@ function renderSandboxedBundleHtml(bundle: SandboxBundlePayload): string {
     width: 100% !important;
     max-width: 100% !important;
   }
-  /* P4-REV-05: Unoverridable physical containment per section, subsection & decorative zone */
+  /* P4-REV-05 / P4-REC-05: Unoverridable physical containment per section, subsection, decorative zone & code island */
   .ps-canvas .ps-section,
   .ps-canvas .ps-subsection,
-  .ps-canvas .ps-zone {
+  .ps-canvas .ps-zone,
+  .ps-canvas .ps-code-island {
     position: relative !important;
     isolation: isolate !important;
     contain: layout style paint !important;
@@ -307,13 +308,14 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
         typeof data.sanitizedHtml !== "string" ||
         typeof data.sanitizedCss !== "string" ||
         typeof data.securityPolicyVersion !== "string" ||
-        typeof data.contentHash !== "string"
+        typeof data.contentHash !== "string" ||
+        data.securityPolicyVersion !== SANDBOX_POLICY_VERSION
       ) {
         res.writeHead(502, headers);
         res.end(
           renderFallbackHtml(
             "Invalid Layout Bundle",
-            "Custom layout payload failed integrity checks. Use View Standard Profile.",
+            "Custom layout payload failed security policy or integrity checks. Use View Standard Profile.",
           ),
         );
         return;

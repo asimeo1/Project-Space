@@ -99,6 +99,13 @@
       "when": 1797800000000,
       "tag": "0013_phase5_assets_and_community_layouts",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797900000000,
+      "tag": "0014_phase5_closure_hardening",
+      "breakpoints": true
     }
   ]
 }

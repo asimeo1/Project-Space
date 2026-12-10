@@ -24,7 +24,7 @@ Core architectural pillars:
      - **Tier 4:** Disallowed/hostile constructs (`<script>`, event handlers, `<form>`, external URLs, `@import`, fixed/sticky breakout overlays, negative margin hijacking) stripped or rejected with structured, line-referenced diagnostics.
 3. **Hardened AST Sanitization (`packages/moderation/src/studio/html-css-sanitizer.ts`)**:
    - Built on `parse5` (HTML5 tree parser) and `css-tree` (CSS AST parser) — never regex-only sanitization.
-   - Policy version constant: `CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v1"`.
+   - Policy version constant: `CURRENT_SECURITY_POLICY_VERSION = "2026-12-p4-v2"` (reconciled in Phase 5 closure).
    - Measured local AST benchmark (`scripts/benchmark-phase4-studio.mjs`, 100 iterations):
      - `sanitizeStudioHtml (adversarial)`: p50 = 1.11ms, p95 = 8.60ms (budget < 150ms)
      - `sanitizeStudioCss (adversarial)`: p50 = 1.30ms, p95 = 4.24ms (budget < 150ms)

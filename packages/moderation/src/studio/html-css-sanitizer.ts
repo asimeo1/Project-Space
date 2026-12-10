@@ -22,6 +22,8 @@ export interface HtmlSanitizeOptions {
   resolvedMediaUrls?: Record<string, string>;
   /** Allow internal `ps-media://` or `ps-asset://` placeholders before backend URL resolution */
   allowPlaceholders?: boolean;
+  /** Allow personal `/v1/media/<uuid>` / `ps-media://` references (must be false for community/official layouts) */
+  allowPersonalMediaUrls?: boolean;
   /** Maximum permitted HTML bytes (defaults to STUDIO_BUDGETS.maxHtmlBytes = 64 KiB) */
   maxBytes?: number;
 }
@@ -41,6 +43,8 @@ export interface CssSanitizeOptions {
   resolvedMediaUrls?: Record<string, string>;
   /** Allow internal `ps-media://` or `ps-asset://` placeholders before backend URL resolution */
   allowPlaceholders?: boolean;
+  /** Allow personal `/v1/media/<uuid>` / `ps-media://` references (must be false for community/official layouts) */
+  allowPersonalMediaUrls?: boolean;
   /** Maximum permitted CSS bytes (defaults to STUDIO_BUDGETS.maxCssBytes = 48 KiB) */
   maxBytes?: number;
   /** Maximum permitted selectors (defaults to STUDIO_BUDGETS.maxCssSelectors = 300) */
@@ -58,8 +62,10 @@ export interface CssSanitizeResult {
 
 const SAFE_CLASS_TOKEN_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 const SAFE_DATA_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
-const INTERNAL_MEDIA_URL_RE =
-  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/(?:media\/[0-9a-f-]{36}(?:\/file)?(?:\?variant=(?:display|thumb|thumbnail))?|studio\/assets\/[a-z0-9][a-z0-9_-]{2,80}\/file(?:\?variant=(?:display|thumb))?)$/i;
+const INTERNAL_PERSONAL_MEDIA_RE =
+  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/media\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/file)?(?:\?variant=(?:display|thumb|thumbnail))?$/i;
+const INTERNAL_STUDIO_ASSET_RE =
+  /^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d{2,5})?)?\/v1\/studio\/assets\/([a-z0-9][a-z0-9_-]{2,80})\/file(?:\?variant=(?:display|thumb))?$/i;
 const PS_MEDIA_PLACEHOLDER_RE =
   /^ps-media:\/\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 const PS_ASSET_PLACEHOLDER_RE = /^ps-asset:\/\/([a-z0-9][a-z0-9_-]{2,80})$/;
@@ -251,7 +257,18 @@ export function sanitizeStudioHtml(
       if (ALLOWED_GLOBAL_HTML_ATTRS.has(name)) {
         if (name === "dir" && value !== "ltr" && value !== "rtl") continue;
         if (name.startsWith("data-ps-") && !SAFE_DATA_ID_RE.test(value)) continue;
-        if (name === "data-ps-media") referencedMediaIds.add(value);
+        if (name === "data-ps-media") {
+          if (options.allowPersonalMediaUrls === false) {
+            diagnostics.push({
+              severity: "warning",
+              code: "HTML_PERSONAL_MEDIA_BLOCKED",
+              message: "Stripped private personal media reference from reusable layout HTML.",
+              source: "html",
+            });
+            continue;
+          }
+          referencedMediaIds.add(value);
+        }
         if (name === "data-ps-asset") referencedAssetSlugs.add(value);
         sanitizedAttrs.push(`${name}="${escapeHtmlAttr(value.slice(0, 200))}"`);
         continue;
@@ -284,16 +301,25 @@ export function sanitizeStudioHtml(
           const mediaMatch = PS_MEDIA_PLACEHOLDER_RE.exec(trimmed);
           const assetMatch = PS_ASSET_PLACEHOLDER_RE.exec(trimmed);
           if (mediaMatch) {
-            const mediaId = mediaMatch[1]!;
-            referencedMediaIds.add(mediaId);
-            const resolved =
-              options.resolvedMediaUrls?.[trimmed] ?? options.resolvedMediaUrls?.[mediaId];
-            if (resolved) {
-              sanitizedAttrs.push(`src="${escapeHtmlAttr(resolved)}"`);
-              imgSrcValid = true;
-            } else if (allowPlaceholders) {
-              sanitizedAttrs.push(`src="${escapeHtmlAttr(trimmed)}"`);
-              imgSrcValid = true;
+            if (options.allowPersonalMediaUrls === false) {
+              diagnostics.push({
+                severity: "warning",
+                code: "HTML_PERSONAL_MEDIA_BLOCKED",
+                message: "Blocked private personal media image inside reusable layout.",
+                source: "html",
+              });
+            } else {
+              const mediaId = mediaMatch[1]!;
+              referencedMediaIds.add(mediaId);
+              const resolved =
+                options.resolvedMediaUrls?.[trimmed] ?? options.resolvedMediaUrls?.[mediaId];
+              if (resolved) {
+                sanitizedAttrs.push(`src="${escapeHtmlAttr(resolved)}"`);
+                imgSrcValid = true;
+              } else if (allowPlaceholders) {
+                sanitizedAttrs.push(`src="${escapeHtmlAttr(trimmed)}"`);
+                imgSrcValid = true;
+              }
             }
           } else if (assetMatch) {
             const slug = assetMatch[1]!;
@@ -307,9 +333,25 @@ export function sanitizeStudioHtml(
               sanitizedAttrs.push(`src="${escapeHtmlAttr(trimmed)}"`);
               imgSrcValid = true;
             }
-          } else if (INTERNAL_MEDIA_URL_RE.test(trimmed)) {
+          } else if (INTERNAL_STUDIO_ASSET_RE.test(trimmed)) {
+            const m = INTERNAL_STUDIO_ASSET_RE.exec(trimmed);
+            if (m?.[1]) referencedAssetSlugs.add(m[1]);
             sanitizedAttrs.push(`src="${escapeHtmlAttr(trimmed)}"`);
             imgSrcValid = true;
+          } else if (INTERNAL_PERSONAL_MEDIA_RE.test(trimmed)) {
+            if (options.allowPersonalMediaUrls === false) {
+              diagnostics.push({
+                severity: "warning",
+                code: "HTML_PERSONAL_MEDIA_BLOCKED",
+                message: "Blocked private personal media URL inside reusable layout.",
+                source: "html",
+              });
+            } else {
+              const m = INTERNAL_PERSONAL_MEDIA_RE.exec(trimmed);
+              if (m?.[1]) referencedMediaIds.add(m[1].toLowerCase());
+              sanitizedAttrs.push(`src="${escapeHtmlAttr(trimmed)}"`);
+              imgSrcValid = true;
+            }
           } else {
             diagnostics.push({
               severity: "warning",
@@ -810,7 +852,29 @@ function validateDeclarationValue(
           return;
         }
 
-        if (INTERNAL_MEDIA_URL_RE.test(rawUrl)) {
+        const studioAssetUrlMatch = INTERNAL_STUDIO_ASSET_RE.exec(rawUrl);
+        if (studioAssetUrlMatch) {
+          if (studioAssetUrlMatch[1]) referencedAssetSlugs.add(studioAssetUrlMatch[1]);
+          return;
+        }
+
+        const personalMediaUrlMatch = INTERNAL_PERSONAL_MEDIA_RE.exec(rawUrl);
+        if (personalMediaUrlMatch) {
+          if (options.allowPersonalMediaUrls === false) {
+            diagnostics.push({
+              severity: "warning",
+              code: "CSS_PERSONAL_MEDIA_BLOCKED",
+              message: `Blocked private personal media url() on "${prop}" inside reusable layout.`,
+              source: "css",
+              line: node.loc?.start.line,
+              column: node.loc?.start.column,
+            });
+            astRejected = true;
+            return;
+          }
+          if (personalMediaUrlMatch[1]) {
+            referencedMediaIds.add(personalMediaUrlMatch[1].toLowerCase());
+          }
           return;
         }
 

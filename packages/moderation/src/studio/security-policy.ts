@@ -404,6 +404,23 @@ export const ALLOWED_FONT_FAMILY_NAMES = new Set<string>([
   "comic sans ms",
   "chalkboard se",
   "cursive",
+  "impact",
+  "arial black",
+  "palatino linotype",
+  "book antiqua",
+  "palatino",
+  "century gothic",
+  "futura",
+  "consolas",
+  "gill sans",
+  "rockwell",
+  "courier bold",
+  "copperplate",
+  "optima",
+  "candara",
+  "ui-monospace",
+  "sfmono-regular",
+  "menlo",
 ]);
 
 export function resolveFontStack(fontId: CuratedStudioFontId): string {
