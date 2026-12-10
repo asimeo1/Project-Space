@@ -27,6 +27,15 @@ import { canonicalPair, ProfileVisibilityPolicyService } from "./profile-visibil
 export const MAX_TOP_FRIENDS = 8;
 
 export class SocialGraphService {
+  private userBlockedHook:
+    ((event: { blockerUserId: string; blockedUserId: string }) => Promise<void> | void) | null =
+    null;
+
+  setUserBlockedHook(
+    hook: (event: { blockerUserId: string; blockedUserId: string }) => Promise<void> | void,
+  ): void {
+    this.userBlockedHook = hook;
+  }
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly visibilityPolicy: ProfileVisibilityPolicyService,
@@ -876,6 +885,26 @@ export class SocialGraphService {
           )
       `);
 
+      // Phase 8: Cancel pending group chat & community invitations symmetrically between blocked peers
+      await tx.execute(sql`
+        UPDATE app.group_chat_invitations
+        SET status = 'revoked', responded_at = ${now}
+        WHERE status = 'pending'
+          AND (
+            (inviter_user_id = ${actorSession.userId}::uuid AND invitee_user_id = ${blockedUserId}::uuid)
+            OR (inviter_user_id = ${blockedUserId}::uuid AND invitee_user_id = ${actorSession.userId}::uuid)
+          )
+      `);
+      await tx.execute(sql`
+        UPDATE app.community_invitations
+        SET status = 'revoked', responded_at = ${now}
+        WHERE status = 'pending'
+          AND (
+            (inviter_user_id = ${actorSession.userId}::uuid AND invitee_user_id = ${blockedUserId}::uuid)
+            OR (inviter_user_id = ${blockedUserId}::uuid AND invitee_user_id = ${actorSession.userId}::uuid)
+          )
+      `);
+
       await recordAuditLog(tx, {
         category: "social.user_blocked",
         actorUserId: actorSession.userId,
@@ -885,6 +914,12 @@ export class SocialGraphService {
         meta: { severedSocialEdges: true },
       });
     });
+
+    if (this.userBlockedHook) {
+      await Promise.resolve(
+        this.userBlockedHook({ blockerUserId: actorSession.userId, blockedUserId }),
+      ).catch(() => {});
+    }
 
     return { blocked: true, blockedUserId };
   }

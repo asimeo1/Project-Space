@@ -126,6 +126,19 @@ Pro Supporter is an **entitlement**, not a staff role.
 - `bulletins.moderate` — inspect and remove, quarantine, expire, or restore bulletins (`/admin/bulletins`)
 - `blogs.overview.read`, `blogs.review`, `blogs.quality.inspect`, `blogs.categories.manage`, `blogs.ranking.config` (Step-Up MFA), `blogs.ai_quality.config` (Step-Up MFA), `blogs.fraud.investigate` (Step-Up MFA), `blogs.featured.manage`, `blogs.official.publish` — full 13-view `/admin/blogs` governance department (`packages/db/src/rbac-catalogue.ts`).
 
+### Phase 8 Messaging & Communities Permissions
+- **Messaging Administration (`/admin/messaging`, 12 views):**
+  - `messaging.overview.read` — read live SQL messaging/IM/group metrics, abuse signals, and user messaging lookup
+  - `messaging.moderate` — moderate reported messages/conversations, lock/quarantine/remove/restore threads with mandatory audit reason
+  - `messaging.config.manage` — publish versioned `app.messaging_config` policy updates (Step-Up MFA)
+  - `messaging.legal_hold.manage` — place or lift preservation legal holds on messages or conversations (Step-Up MFA)
+  - `investigations.conversation` — **strict separation of duties**: granted ONLY to `trust_safety_lead` (denied to `moderator` and `admin`), requires fresh Step-Up MFA + an active target-bound `investigation_access_grants` (`scope = 'private_messages'`) row + bounded anchor window, and writes an immutable `evidence_access_history` (`action = 'view'`) entry on every read.
+- **Communities Administration (`/admin/communities`, 13 views):**
+  - `communities.overview.read` — inspect live community metrics, directory, pending queue, revisions, reports, invitations, analytics, and member inspector
+  - `communities.moderate` — activate, restrict, quarantine, or remove communities, review revisions, and override community member roles with mandatory audit reason
+  - `communities.categories.manage` — create, edit, or toggle official community categories
+  - `communities.config.manage` — publish versioned `app.community_config` creation eligibility & limit policies (Step-Up MFA)
+
 Solo-owner mode: dual approval skipped with audit note `sole_owner_auto_approve`.
 
 ## Emergency administrator recovery

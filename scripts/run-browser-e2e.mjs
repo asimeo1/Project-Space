@@ -29,6 +29,9 @@ const OWNER_PASSWORD = "Owner_Phase1G_Secure_Passphrase_2026!";
 const FORUM_MOD_USERNAME = "e2e_forum_mod";
 const FORUM_MOD_EMAIL = "e2e_forum_mod@example.test";
 const FORUM_MOD_PASSWORD = "ForumMod_Phase7_Secure_Pass_2026!";
+const P8_ADMIN_USERNAME = "e2e_p8_admin";
+const P8_ADMIN_EMAIL = "e2e_p8_admin@example.test";
+const P8_ADMIN_PASSWORD = "Phase8Admin_Secure_Pass_2026!";
 
 const SHARED_ENV = {
   ...process.env,
@@ -45,6 +48,13 @@ const SHARED_ENV = {
   MFA_ENCRYPTION_PROVIDER: "local_key_ring",
   MFA_ACTIVE_KEY_VERSION: "mfa-e2e-v1",
   MFA_ENCRYPTION_KEYS: `mfa-e2e-v1:${"bb".repeat(32)}`,
+  MSG_KMS_PROVIDER: "local_key_ring",
+  MSG_ACTIVE_KEY_VERSION: "msg-e2e-v1",
+  MSG_ENCRYPTION_KEYS: `msg-e2e-v1:${"cc".repeat(32)}`,
+  MSG_SEARCH_HMAC_SECRET: "e2e_local_only_msg_search_hmac_secret_0123456789abcdef",
+  COMMUNITY_CREATION_ELIGIBILITY_MODE: "local_trust_only",
+  REALTIME_OUTBOX_WORKER_INTERVAL_MS: "500",
+  MODERATION_WORKER_INTERVAL_MS: "500",
   PUBLIC_ORIGIN: "http://127.0.0.1:3100",
   SANDBOX_ORIGIN: "http://127.0.0.1:3005",
   NEXT_PUBLIC_SANDBOX_ORIGIN: "http://127.0.0.1:3005",
@@ -84,6 +94,8 @@ const SHARED_ENV = {
   E2E_OWNER_PASSWORD: OWNER_PASSWORD,
   E2E_FORUM_MOD_USERNAME: FORUM_MOD_USERNAME,
   E2E_FORUM_MOD_PASSWORD: FORUM_MOD_PASSWORD,
+  E2E_P8_ADMIN_USERNAME: P8_ADMIN_USERNAME,
+  E2E_P8_ADMIN_PASSWORD: P8_ADMIN_PASSWORD,
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
@@ -167,6 +179,7 @@ async function main() {
       import { seedPhase5Catalogue } from "./src/phase5-seed.ts";
       import { seedPhase6Catalogue } from "./src/phase6-seed.ts";
       import { seedPhase7ForumCatalogue } from "./src/phase7-seed.ts";
+      import { seedPhase8CommunitiesAndMessaging } from "./src/phase8-seed.ts";
       (async () => {
         const db = await createMigratedTestDb(process.env.TEST_DATABASE_URL);
         await truncateAllAppTables(db);
@@ -174,6 +187,7 @@ async function main() {
         await seedPhase5Catalogue(db.pool);
         await seedPhase6Catalogue(db.pool);
         await seedPhase7ForumCatalogue(db.pool);
+        await seedPhase8CommunitiesAndMessaging(db.db, { localEligibilityMode: true });
         await db.db.insert(legalPolicies).values([
           { policyType: "terms_of_service", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },
           { policyType: "privacy_policy", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },
@@ -296,6 +310,74 @@ async function main() {
         });
         await db.db.insert(mfaFactors).values({
           userId: u.id,
+          method: "totp",
+          secretEncrypted: null,
+          keyVersion: null,
+          verifiedAt: null,
+          required: true,
+          createdAt: now,
+          updatedAt: now,
+        });
+        // Seed dedicated Phase 8 E2E Admin (independent of Phase 1 owner & Phase 7 mod MFA state)
+        const p8PasswordHash = await pwService.hashPassword(process.env.E2E_P8_ADMIN_PASSWORD);
+        const [adminRole] = await db.db.select().from(roles).where(eq(roles.key, "admin")).limit(1);
+        const [p8u] = await db.db.insert(users).values({
+          username: process.env.E2E_P8_ADMIN_USERNAME,
+          usernameNormalized: process.env.E2E_P8_ADMIN_USERNAME.toLowerCase(),
+          displayName: "E2E Phase 8 Admin",
+          accountStatus: "active",
+          emailVerifiedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        }).returning({ id: users.id });
+        await db.db.insert(userEmails).values({
+          userId: p8u.id,
+          email: "${P8_ADMIN_EMAIL}",
+          emailNormalized: "${P8_ADMIN_EMAIL}",
+          isPrimary: true,
+          verifiedAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(userAgeState).values({
+          userId: p8u.id,
+          dateOfBirth: "1990-05-15",
+          ageEligibility: ageEval.ageEligibility,
+          ageBand: ageEval.ageBand,
+          ageAssuranceStatus: "self_declared",
+          ageAssuranceConfidence: null,
+          verifiedAssuranceRecordId: null,
+          ageRestrictions: ageEval.ageRestrictions,
+          manualAgeLock: false,
+          reconciledAt: now,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(credentials).values({
+          userId: p8u.id,
+          passwordHash: p8PasswordHash,
+          passwordAlgo: "argon2id",
+          passwordChangedAt: now,
+          failedLoginCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await db.db.insert(userRoles).values({
+          userId: p8u.id,
+          roleId: adminRole.id,
+          assignedAt: now,
+          assignedByUserId: null,
+        });
+        await db.db.insert(roleAssignmentHistory).values({
+          actorUserId: null,
+          subjectUserId: p8u.id,
+          roleId: adminRole.id,
+          action: "grant",
+          reason: "e2e_phase8_admin_seed",
+          createdAt: now,
+        });
+        await db.db.insert(mfaFactors).values({
+          userId: p8u.id,
           method: "totp",
           secretEncrypted: null,
           keyVersion: null,

@@ -974,6 +974,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       SESSION_SECRET: "a".repeat(48),
       RATE_LIMIT_KEY_SECRET: "b".repeat(48),
       SANDBOX_RENDER_SIGNING_SECRET: "c".repeat(48),
+      MSG_SEARCH_HMAC_SECRET: "d".repeat(48),
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",

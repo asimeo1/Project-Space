@@ -21,3 +21,5 @@ export * from "./social.js";
 export * from "./blogs.js";
 export * from "./bulletins-notifications.js";
 export * from "./forums.js";
+export * from "./communities.js";
+export * from "./messaging.js";

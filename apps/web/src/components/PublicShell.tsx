@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { brandingConfig, getDisplayTitle } from "@retro-social/branding";
 import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
+import { phase8Api } from "../lib/phase8-api";
 import { RetroIcon } from "./RetroIcon";
 
 export type PublicNavKey =
@@ -78,8 +79,25 @@ export function PublicShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState("");
   const [signingOut, setSigningOut] = useState(false);
+  const [unreadMessages, setUnreadMessages] = useState<number>(0);
 
   const session = sessionOverride !== undefined ? sessionOverride : internalSession;
+
+  useEffect(() => {
+    if (!session?.authenticated) {
+      setUnreadMessages(0);
+      return;
+    }
+    let active = true;
+    void phase8Api.getUnreadCounts().then((res) => {
+      if (active && res.ok) {
+        setUnreadMessages(res.data.totalUnread ?? 0);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.authenticated]);
 
   useEffect(() => {
     if (sessionOverride !== undefined) return;
@@ -228,7 +246,9 @@ export function PublicShell({
                 aria-current={activeNav === item.id ? "page" : undefined}
                 onClick={() => setMenuOpen(false)}
               >
-                {item.label}
+                {item.id === "messages" && unreadMessages > 0
+                  ? `${item.label} (${unreadMessages})`
+                  : item.label}
               </Link>
             </li>
           ))}

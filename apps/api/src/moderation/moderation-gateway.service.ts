@@ -51,6 +51,7 @@ import { ModerationPolicyService } from "./moderation-policy.service.js";
 import { applyProfileModerationOutcomeInTx } from "../profiles/profile-promotion.js";
 import { applyStudioLayoutModerationOutcomeInTx } from "../studio/studio-promotion.js";
 import { applyPhase6SocialModerationOutcomeInTx } from "../social/social-promotion.js";
+import { applyPhase8ModerationOutcomeInTx } from "../messaging/phase8-promotion.js";
 
 export function createModerationProviderSuite(config: ServerConfig): ModerationProviderSuite {
   if (
@@ -212,13 +213,18 @@ export class ModerationGatewayService {
 
     // Check active account restrictions before accepting any UGC write
     const capability =
-      input.contentType === "private_message" || input.contentType === "group_message"
+      input.contentType === "private_message" ||
+      input.contentType === "group_message" ||
+      input.contentType === "private_mail_subject" ||
+      input.contentType === "group_chat_name"
         ? "messaging"
-        : input.contentType.startsWith("profile_")
-          ? "profile_editing"
-          : input.contentType === "blog" || input.contentType.startsWith("forum_")
-            ? "blogs_and_forums"
-            : "posts_and_comments";
+        : input.contentType.startsWith("community_") || input.contentType === "group_description"
+          ? "groups"
+          : input.contentType.startsWith("profile_")
+            ? "profile_editing"
+            : input.contentType === "blog" || input.contentType.startsWith("forum_")
+              ? "blogs_and_forums"
+              : "posts_and_comments";
 
     await this.enforcementService.assertCapabilityAllowed(actorSession.userId, capability, now);
 
@@ -767,6 +773,14 @@ export class ModerationGatewayService {
         now,
         blogQualityProviderMode: this.config.moderation.blogQualityProviderMode,
         appEnv: this.config.public.appEnv,
+      });
+
+      // Phase 8: Atomically promote or suppress any linked Message, Conversation Subject, Community Revision, or Announcement
+      await applyPhase8ModerationOutcomeInTx(tx, {
+        moderationItemId: locked.id,
+        targetState,
+        searchHmacSecret: this.config.messaging.searchHmacSecret,
+        now,
       });
 
       // If reassessment requested, enqueue a fresh worker job

@@ -127,6 +127,20 @@
       "when": 1798200000000,
       "tag": "0017_phase7_classic_forums",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798300000000,
+      "tag": "0018_phase8_messaging_and_communities",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798400000000,
+      "tag": "0019_phase8_review_hardening",
+      "breakpoints": true
     }
   ]
 }

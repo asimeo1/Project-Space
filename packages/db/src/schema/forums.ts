@@ -42,6 +42,8 @@ export const forums = appSchema.table(
     isReadOnly: boolean("is_read_only").notNull().default(false),
     isStaffOnlyTopics: boolean("is_staff_only_topics").notNull().default(false),
     isArchived: boolean("is_archived").notNull().default(false),
+    scopeType: text("scope_type").notNull().default("platform"),
+    communityId: uuid("community_id"),
     subjectNeutralModeration: boolean("subject_neutral_moderation").notNull().default(false),
     safetyNotice: text("safety_notice"),
     topicsCount: integer("topics_count").notNull().default(0),

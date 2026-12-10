@@ -40,3 +40,4 @@ export type LegalPolicyType = "terms_of_service" | "privacy_policy" | "community
 
 export * from "./studio.js";
 export * from "./forums.js";
+export * from "./realtime.js";

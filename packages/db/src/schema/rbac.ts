@@ -142,6 +142,7 @@ export const investigationAccessGrants = appSchema.table(
     targetUserId: uuid("target_user_id").references(() => users.id, {
       onDelete: "restrict",
     }),
+    targetConversationId: uuid("target_conversation_id"),
     resourceScope: text("resource_scope").notNull(),
     purpose: text("purpose").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

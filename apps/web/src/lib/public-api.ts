@@ -159,6 +159,11 @@ export interface PublicProfileResponse {
     friendStatus: "none" | "outgoing_pending" | "incoming_pending" | "friends";
     pendingRequestId: string | null;
     isFavorite: boolean;
+    canSendPrivateMail?: boolean;
+    canStartInstantMessage?: boolean;
+    canInviteToGroup?: boolean;
+    canInviteToCommunity?: boolean;
+    restrictionReasonCode?: string | null;
   };
   ownerModerationStatus: {
     latestRevisionStatus: string | null;
@@ -182,6 +187,13 @@ export interface PrivacySettingsDto {
   showcaseEligible: boolean;
   searchEngineIndexingAllowed: boolean;
   socialHandlesPublic: boolean;
+  privateMailPolicy?: "everyone" | "friends_only" | "none";
+  instantMessagePolicy?: "everyone" | "friends_only" | "none";
+  messageRequestPolicy?: "everyone" | "friends_of_friends" | "none";
+  groupChatInvitePolicy?: "everyone" | "friends_only" | "none";
+  communityInvitePolicy?: "everyone" | "friends_only" | "none";
+  readReceiptsEnabled?: boolean;
+  typingIndicatorsEnabled?: boolean;
   agePolicyBounds: {
     isMinorOrUnverified: boolean;
     allowPublicShowcase: boolean;

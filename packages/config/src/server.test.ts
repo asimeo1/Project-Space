@@ -9,6 +9,7 @@ const localEnv = {
   SESSION_SECRET: "local_dev_only_but_long_enough_secret_value_32",
   RATE_LIMIT_KEY_SECRET: "local_dev_only_distinct_rate_limit_hmac_key_32",
   SANDBOX_RENDER_SIGNING_SECRET: "e".repeat(48),
+  MSG_SEARCH_HMAC_SECRET: "f".repeat(48),
   PUBLIC_ORIGIN: "http://app.project-space.local:3000",
   SANDBOX_ORIGIN: "http://sandbox.project-space.local:3005",
   S3_ENDPOINT: "http://127.0.0.1:9090",
@@ -349,5 +350,40 @@ describe("loadServerConfig", () => {
         S3_BUCKET_APPROVED: "prod-a",
       }),
     ).toThrow(/separate untrusted registrable domain/i);
+  });
+
+  it("Phase 8: forbids local messaging KMS and local_trust_only community eligibility in staging/production", () => {
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        MSG_KMS_PROVIDER: "local_key_ring",
+      }),
+    ).toThrow(/MSG_KMS_PROVIDER=local_key_ring/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        COMMUNITY_CREATION_ELIGIBILITY_MODE: "local_trust_only",
+      }),
+    ).toThrow(/COMMUNITY_CREATION_ELIGIBILITY_MODE=local_trust_only/i);
+
+    expect(() =>
+      loadServerConfig({
+        ...localEnv,
+        APP_ENV: "staging",
+        SESSION_SECRET: "a".repeat(48),
+        RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+        MSG_BODY_PURGE_ENABLED: "true",
+      }),
+    ).toThrow(/MSG_BODY_PURGE_ENABLED=true/i);
+
+    const localCfg = loadServerConfig(localEnv);
+    expect(localCfg.messaging.messagePurgeEnabled).toBe(false);
   });
 });

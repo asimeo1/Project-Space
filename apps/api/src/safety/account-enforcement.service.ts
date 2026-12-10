@@ -153,6 +153,14 @@ function mapRowToView(row: typeof accountEnforcements.$inferSelect): Enforcement
  * - Safe encrypted email notifications queued via `outbox_events` (local Mailpit only; zero reporter/evidence leakage).
  */
 export class AccountEnforcementService {
+  private userEnforcedHook:
+    ((event: { userId: string; reason: string }) => Promise<void> | void) | null = null;
+
+  setUserEnforcedHook(
+    hook: (event: { userId: string; reason: string }) => Promise<void> | void,
+  ): void {
+    this.userEnforcedHook = hook;
+  }
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly config: ServerConfig,
@@ -594,6 +602,21 @@ export class AccountEnforcementService {
         sessionsRevoked,
         idempotentReplay: false,
       };
+    }).then(async (result) => {
+      if (
+        this.userEnforcedHook &&
+        (result.sessionsRevoked > 0 ||
+          result.effectiveRestrictions.blockedCapabilities.includes("realtime_connections") ||
+          result.effectiveRestrictions.blockedCapabilities.includes("messaging"))
+      ) {
+        await Promise.resolve(
+          this.userEnforcedHook({
+            userId: input.targetUserId,
+            reason: input.enforcementType,
+          }),
+        ).catch(() => {});
+      }
+      return result;
     });
   }
 

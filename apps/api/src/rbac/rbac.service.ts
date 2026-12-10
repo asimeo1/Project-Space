@@ -1,9 +1,14 @@
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
+  conversationParticipants,
+  conversations,
   investigationAccessGrants,
+  messages,
   mfaChallenges,
   mfaFactors,
+  moderationCases,
+  moderationReports,
   roleAssignmentHistory,
   rolePermissions,
   roles,
@@ -764,6 +769,7 @@ export class RbacService {
       caseRef: string;
       granteeUserId: string;
       targetUserId: string;
+      targetConversationId?: string;
       resourceScope: InvestigationResourceScope;
       purpose: string;
       ttlMinutes: number;
@@ -771,7 +777,7 @@ export class RbacService {
     ctx: RbacRequestContext,
     now: Date = new Date(),
   ): Promise<{ id: string; expiresAt: string }> {
-    await this.assertAuthorized(
+    const actorAuth = await this.assertAuthorized(
       actorSession,
       { permission: "incidents.manage", requireStepUp: true },
       ctx,
@@ -792,6 +798,20 @@ export class RbacService {
       });
     }
 
+    if (input.granteeUserId === input.targetUserId) {
+      await this.recordDeniedAudit(actorSession.userId, ctx, "self_target_investigation_grant", {
+        permission: "incidents.manage",
+        investigationScope: input.resourceScope,
+        targetUserId: input.targetUserId,
+      });
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "SELF_TARGET_INVESTIGATION_FORBIDDEN",
+        message: "An investigator cannot be granted investigation access targeting themselves.",
+      });
+    }
+
+    const cleanCaseRef = input.caseRef.trim();
     const boundedMinutes = Math.max(5, Math.min(1_440, Math.floor(input.ttlMinutes)));
     const expiresAt = new Date(now.getTime() + boundedMinutes * 60_000);
 
@@ -819,13 +839,141 @@ export class RbacService {
         });
       }
 
+      // Staff hierarchy protection: investigating another staff account requires super_admin issuer
+      const targetAuth = await this.getLiveAuthorizationSnapshot(tx, input.targetUserId);
+      if (targetAuth.isStaff && !actorAuth.roleKeys.includes("super_admin")) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "STAFF_HIERARCHY_VIOLATION",
+          message:
+            "Only a super_admin may issue an investigation access grant targeting a staff account.",
+        });
+      }
+
+      const boundConversationId: string | null = input.targetConversationId ?? null;
+      if (input.resourceScope === "private_messages") {
+        if (!boundConversationId) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.BAD_REQUEST,
+            code: "INVESTIGATION_CONVERSATION_REQUIRED",
+            message:
+              "private_messages investigation grants must explicitly bind a targetConversationId.",
+          });
+        }
+
+        // Verify an active moderation case exists for caseRef
+        const [activeCase] = await tx
+          .select({
+            id: moderationCases.id,
+            status: moderationCases.status,
+            subjectUserId: moderationCases.subjectUserId,
+          })
+          .from(moderationCases)
+          .where(eq(moderationCases.caseRef, cleanCaseRef))
+          .limit(1);
+
+        const activeStatuses = new Set(["open", "triaging", "under_review", "escalated"]);
+        if (!activeCase || !activeStatuses.has(activeCase.status)) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "INVESTIGATION_CASE_REQUIRED",
+            message:
+              "private_messages investigation grants require an active, open moderation case reference.",
+          });
+        }
+
+        // Verify conversation exists and targetUserId is a participant
+        const [conv] = await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, boundConversationId))
+          .limit(1);
+        if (!conv) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.NOT_FOUND,
+            code: "CONVERSATION_NOT_FOUND",
+            message: "Target conversation for investigation grant was not found.",
+          });
+        }
+
+        const [targetParticipant] = await tx
+          .select({ userId: conversationParticipants.userId })
+          .from(conversationParticipants)
+          .where(
+            and(
+              eq(conversationParticipants.conversationId, boundConversationId),
+              eq(conversationParticipants.userId, input.targetUserId),
+            ),
+          )
+          .limit(1);
+        if (!targetParticipant) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "GRANT_TARGET_MISMATCH",
+            message: "Target user is not a participant of the bound conversation.",
+          });
+        }
+
+        // Verify case is actually related to this conversation or target user
+        const caseReports = await tx
+          .select({
+            resourceType: moderationReports.targetResourceType,
+            resourceId: moderationReports.targetResourceId,
+            targetUserId: moderationReports.targetUserId,
+          })
+          .from(moderationReports)
+          .where(eq(moderationReports.caseId, activeCase.id))
+          .limit(50);
+
+        let caseBoundToConversation = false;
+        for (const rep of caseReports) {
+          if (
+            (rep.resourceType === "conversation" || rep.resourceType === "group_chat") &&
+            rep.resourceId === boundConversationId
+          ) {
+            caseBoundToConversation = true;
+            break;
+          }
+          if (rep.resourceType === "message" && rep.resourceId) {
+            const [msgMatch] = await tx
+              .select({ id: messages.id })
+              .from(messages)
+              .where(
+                and(
+                  eq(messages.id, rep.resourceId),
+                  eq(messages.conversationId, boundConversationId),
+                ),
+              )
+              .limit(1);
+            if (msgMatch) {
+              caseBoundToConversation = true;
+              break;
+            }
+          }
+        }
+
+        const caseBoundToSubject =
+          activeCase.subjectUserId === input.targetUserId ||
+          caseReports.some((r) => r.targetUserId === input.targetUserId);
+
+        if (!caseBoundToConversation && !caseBoundToSubject) {
+          throw new AuthApiError({
+            statusCode: HttpStatus.FORBIDDEN,
+            code: "INVESTIGATION_CASE_UNRELATED",
+            message:
+              "Active moderation case is not associated with the target user or conversation.",
+          });
+        }
+      }
+
       const [created] = await tx
         .insert(investigationAccessGrants)
         .values({
-          caseRef: input.caseRef.trim(),
+          caseRef: cleanCaseRef,
           granteeUserId: input.granteeUserId,
           grantedByUserId: actorSession.userId,
           targetUserId: input.targetUserId,
+          targetConversationId: boundConversationId,
           resourceScope: input.resourceScope,
           purpose: input.purpose.trim(),
           createdAt: now,
@@ -845,9 +993,10 @@ export class RbacService {
         sourceContext: "api:rbac-investigation-grant",
         meta: {
           grantId: created!.id,
-          caseRef: input.caseRef.trim(),
+          caseRef: cleanCaseRef,
           resourceScope: input.resourceScope,
           subjectUserId: input.targetUserId,
+          targetConversationId: boundConversationId,
           ttlMinutes: boundedMinutes,
         },
       });

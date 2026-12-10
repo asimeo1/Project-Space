@@ -3,15 +3,21 @@ import {
   blogRankingSnapshots,
   blogs,
   bulletins,
+  communities,
+  communityAnnouncements,
   contentComments,
   contentHashtags,
+  conversations,
   forumPolls,
   forumReplies,
   forumSignatures,
   forumTopics,
   forums,
+  messageSearchTokens,
+  messages,
   notifications,
   posts,
+  realtimeOutboxEvents,
 } from "@retro-social/db";
 import { and, desc, eq, sql, type DbHandle } from "@retro-social/db/client";
 
@@ -22,7 +28,11 @@ export type RemovalTargetType =
   | "comment"
   | "forum_topic"
   | "forum_reply"
-  | "forum_signature";
+  | "forum_signature"
+  | "message"
+  | "conversation"
+  | "community"
+  | "community_announcement";
 export type RemovalTargetStatus =
   "removed" | "quarantined" | "deleted" | "hidden_by_author" | "rejected";
 
@@ -301,6 +311,77 @@ export class RemovalPropagationService {
         .where(eq(forumSignatures.userId, params.targetId));
 
       await this.purgeNotificationsForTargetInTx(tx, "forum_signature", params.targetId);
+      return;
+    }
+
+    if (params.targetType === "message") {
+      const mappedStatus =
+        params.newStatus === "quarantined"
+          ? "quarantined"
+          : params.newStatus === "rejected"
+            ? "rejected"
+            : "removed";
+      const [msg] = await tx
+        .update(messages)
+        .set({
+          status: mappedStatus,
+          removedAt: mappedStatus === "removed" ? params.now : undefined,
+          updatedAt: params.now,
+        })
+        .where(eq(messages.id, params.targetId))
+        .returning({ id: messages.id, conversationId: messages.conversationId, seq: messages.seq });
+
+      await tx
+        .delete(messageSearchTokens)
+        .where(eq(messageSearchTokens.messageId, params.targetId));
+      await this.purgeNotificationsForTargetInTx(tx, "message", params.targetId);
+
+      if (msg) {
+        await tx.insert(realtimeOutboxEvents).values({
+          eventType: "message.removed",
+          targetRoom: `conv:${msg.conversationId}`,
+          payloadJson: {
+            conversationId: msg.conversationId,
+            messageId: msg.id,
+            seq: msg.seq,
+            status: mappedStatus,
+          },
+          createdAt: params.now,
+        });
+      }
+      return;
+    }
+
+    if (params.targetType === "conversation") {
+      const mappedStatus = params.newStatus === "quarantined" ? "quarantined" : "removed";
+      await tx
+        .update(conversations)
+        .set({ status: mappedStatus, updatedAt: params.now })
+        .where(eq(conversations.id, params.targetId));
+      await tx
+        .delete(messageSearchTokens)
+        .where(eq(messageSearchTokens.conversationId, params.targetId));
+      await this.purgeNotificationsForTargetInTx(tx, "conversation", params.targetId);
+      return;
+    }
+
+    if (params.targetType === "community") {
+      const mappedStatus = params.newStatus === "quarantined" ? "quarantined" : "removed";
+      await tx
+        .update(communities)
+        .set({ status: mappedStatus, updatedAt: params.now })
+        .where(eq(communities.id, params.targetId));
+      await this.purgeNotificationsForTargetInTx(tx, "community", params.targetId);
+      return;
+    }
+
+    if (params.targetType === "community_announcement") {
+      const mappedStatus = params.newStatus === "quarantined" ? "quarantined" : "removed";
+      await tx
+        .update(communityAnnouncements)
+        .set({ status: mappedStatus, updatedAt: params.now })
+        .where(eq(communityAnnouncements.id, params.targetId));
+      await this.purgeNotificationsForTargetInTx(tx, "community_announcement", params.targetId);
       return;
     }
   }

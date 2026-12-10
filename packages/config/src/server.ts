@@ -190,6 +190,25 @@ export const serverConfigSchema = z
       jobTimeoutMs: z.number().int().min(1_000).max(120_000),
       mediaRetentionDays: z.number().int().min(1).max(90),
     }),
+    messaging: z.object({
+      encryption: z.object({
+        provider: z.enum(["local_key_ring", "kms_unconfigured"]),
+        activeKeyVersion: z.string().min(1).max(64),
+        localKeyRing: z.record(z.string(), z.string()),
+      }),
+      searchHmacSecret: z.string().min(32),
+      realtimeTicketTtlSeconds: z.number().int().min(10).max(120),
+      maxConnectionsPerUser: z.number().int().min(1).max(20),
+      outboxWorkerIntervalMs: z.number().int().min(250).max(30_000),
+      messagePurgeEnabled: z.boolean(),
+    }),
+    communities: z.object({
+      creationEligibilityMode: z.enum([
+        "local_trust_only",
+        "phase9_progression_required",
+        "staff_only",
+      ]),
+    }),
   })
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
@@ -198,6 +217,10 @@ export const serverConfigSchema = z
   .refine((c) => c.sandboxRenderSigningSecret !== c.sessionSecret, {
     message: "SANDBOX_RENDER_SIGNING_SECRET must be distinct from SESSION_SECRET",
     path: ["sandboxRenderSigningSecret"],
+  })
+  .refine((c) => c.messaging.searchHmacSecret !== c.sessionSecret, {
+    message: "MSG_SEARCH_HMAC_SECRET must be distinct from SESSION_SECRET",
+    path: ["messaging", "searchHmacSecret"],
   });
 
 export type ServerConfig = z.infer<typeof serverConfigSchema>;
@@ -237,9 +260,32 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
         "OUTBOX_ENCRYPTION_PROVIDER=local_key_ring is forbidden in staging/production (production KMS pending owner approval)",
       );
     }
+    if (cfg.messaging.encryption.provider === "local_key_ring") {
+      nonLocalFailures.push(
+        "MSG_KMS_PROVIDER=local_key_ring is forbidden in staging/production (production messaging KMS pending owner approval)",
+      );
+    }
+    if (cfg.communities.creationEligibilityMode === "local_trust_only") {
+      nonLocalFailures.push(
+        "COMMUNITY_CREATION_ELIGIBILITY_MODE=local_trust_only is forbidden in staging/production until Phase 9 progression & COMMUNITY-LEVEL approval",
+      );
+    }
+    if (
+      includesAny(cfg.messaging.searchHmacSecret, PLACEHOLDER_SECRETS) ||
+      cfg.messaging.searchHmacSecret.length < 32
+    ) {
+      nonLocalFailures.push(
+        "MSG_SEARCH_HMAC_SECRET is missing, placeholder, or inadequately generated",
+      );
+    }
     if (cfg.retention.purgeEnabled) {
       nonLocalFailures.push(
         "RETENTION_PURGE_ENABLED=true is forbidden in staging/production until legal retention schedules are approved (Decision Register RETENTION)",
+      );
+    }
+    if (cfg.messaging.messagePurgeEnabled) {
+      nonLocalFailures.push(
+        "MSG_BODY_PURGE_ENABLED=true is forbidden in staging/production until message retention schedules are approved (Decision Register MSG-LIMITS-AND-RETENTION)",
       );
     }
     if (cfg.moderation.providerMode === "synthetic_local_adapter") {
@@ -612,6 +658,34 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       workerIntervalMs: Number(env.MODERATION_WORKER_INTERVAL_MS ?? "2000"),
       jobTimeoutMs: Number(env.MODERATION_JOB_TIMEOUT_MS ?? "15000"),
       mediaRetentionDays: Number(env.MEDIA_RETENTION_DAYS ?? "30"),
+    },
+    messaging: {
+      encryption: (() => {
+        const activeKeyVersion = env.MSG_ACTIVE_KEY_VERSION?.trim() || "msg-local-v1";
+        const parsedRing = parseLocalMfaKeyRing(env.MSG_ENCRYPTION_KEYS);
+        if (isLocal && Object.keys(parsedRing).length === 0) {
+          parsedRing[activeKeyVersion] =
+            "5f4dcc3b5aa765d61d8327deb882cf99a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        }
+        return {
+          provider: (env.MSG_KMS_PROVIDER ?? (isLocal ? "local_key_ring" : "kms_unconfigured")) as
+            "local_key_ring" | "kms_unconfigured",
+          activeKeyVersion,
+          localKeyRing: parsedRing,
+        };
+      })(),
+      searchHmacSecret:
+        env.MSG_SEARCH_HMAC_SECRET ??
+        (isLocal ? "local_dev_only_msg_search_hmac_secret_v1_change_in_prod_01234567" : ""),
+      realtimeTicketTtlSeconds: Number(env.REALTIME_TICKET_TTL_SECONDS ?? "30"),
+      maxConnectionsPerUser: Number(env.REALTIME_MAX_CONNECTIONS_PER_USER ?? "5"),
+      outboxWorkerIntervalMs: Number(env.REALTIME_OUTBOX_WORKER_INTERVAL_MS ?? "1000"),
+      messagePurgeEnabled: (env.MSG_BODY_PURGE_ENABLED ?? "false") === "true",
+    },
+    communities: {
+      creationEligibilityMode: (env.COMMUNITY_CREATION_ELIGIBILITY_MODE ??
+        (isLocal ? "local_trust_only" : "phase9_progression_required")) as
+        "local_trust_only" | "phase9_progression_required" | "staff_only",
     },
   });
 

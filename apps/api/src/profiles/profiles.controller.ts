@@ -100,6 +100,13 @@ const updatePrivacySchema = z
     showcaseEligible: z.boolean().optional(),
     searchEngineIndexingAllowed: z.boolean().optional(),
     socialHandlesPublic: z.boolean().optional(),
+    privateMailPolicy: z.enum(["everyone", "friends_only", "none"]).optional(),
+    instantMessagePolicy: z.enum(["everyone", "friends_only", "none"]).optional(),
+    messageRequestPolicy: z.enum(["everyone", "friends_of_friends", "none"]).optional(),
+    groupChatInvitePolicy: z.enum(["everyone", "friends_only", "none"]).optional(),
+    communityInvitePolicy: z.enum(["everyone", "friends_only", "none"]).optional(),
+    typingIndicatorsEnabled: z.boolean().optional(),
+    readReceiptsEnabled: z.boolean().optional(),
   })
   .strict();
 

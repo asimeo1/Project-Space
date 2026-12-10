@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ServerConfig } from "@retro-social/config";
+import { computeMessageSearchTokens } from "@retro-social/db";
 import type { DbHandle } from "@retro-social/db/client";
 import {
   CURRENT_SECURITY_POLICY_VERSION,
@@ -820,6 +821,24 @@ export class ModerationJobProcessor {
         outcome.targetState,
         now,
       );
+      if (
+        item.content_type === "private_message" ||
+        item.content_type === "direct_message" ||
+        item.content_type === "group_message" ||
+        item.content_type === "message_subject" ||
+        item.content_type === "group_chat_title" ||
+        item.content_type === "community_profile" ||
+        item.content_type === "community_announcement" ||
+        item.content_type === "community_join_note"
+      ) {
+        await this.applyPhase8MessagingAndCommunityOutcome(
+          commitClient,
+          item.id,
+          rev.original_text,
+          outcome.targetState,
+          now,
+        );
+      }
 
       await commitClient.query(
         `UPDATE app.moderation_jobs
@@ -2515,6 +2534,309 @@ export class ModerationJobProcessor {
           );
         }
       }
+    }
+  }
+
+  /**
+   * Phase 8: Atomically promotes or suppresses linked Messages, Conversation Subjects,
+   * Community Revisions, Community Announcements, and Join Notes inside the commit TX.
+   *
+   * Least-privilege note: runs under `retro_worker_runtime` which has ZERO privileges on
+   * `app.message_bodies` or `app.message_drafts`; blind-index search tokens are computed
+   * from the moderated `originalText` snapshot on `app.moderation_item_revisions`.
+   */
+  private async applyPhase8MessagingAndCommunityOutcome(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    client: any,
+    moderationItemId: string,
+    originalText: string | null,
+    targetState: string,
+    now: Date,
+  ): Promise<void> {
+    const nowIso = now.toISOString();
+    const mapMsgStatus = (s: string) =>
+      s === "approved" || s === "rejected" || s === "quarantined" || s === "removed"
+        ? s
+        : "pending_moderation";
+
+    // 1. Linked message
+    const msgRes = await client.query(
+      `SELECT id, conversation_id, seq, sender_user_id, status
+       FROM app.messages
+       WHERE moderation_item_id = $1::uuid
+       FOR UPDATE`,
+      [moderationItemId],
+    );
+    if (msgRes.rows.length > 0) {
+      const msg = msgRes.rows[0] as {
+        id: string;
+        conversation_id: string;
+        seq: number;
+        sender_user_id: string;
+        status: string;
+      };
+      const nextStatus = mapMsgStatus(targetState);
+      const wasApproved = msg.status === "approved";
+
+      if (nextStatus === "approved") {
+        // Verify no attachment is rejected/quarantined/removed
+        const attRes = await client.query(
+          `SELECT mi.lifecycle_state
+           FROM app.message_attachments ma
+           INNER JOIN app.media_objects mo ON mo.id = ma.media_object_id
+           LEFT JOIN app.moderation_items mi ON mi.id = mo.moderation_item_id
+           WHERE ma.message_id = $1::uuid`,
+          [msg.id],
+        );
+        const hasBadAtt = (attRes.rows as Array<{ lifecycle_state: string | null }>).some(
+          (r) =>
+            r.lifecycle_state === "rejected" ||
+            r.lifecycle_state === "quarantined" ||
+            r.lifecycle_state === "removed",
+        );
+
+        if (hasBadAtt) {
+          await client.query(
+            `UPDATE app.messages SET status = 'rejected', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+            [msg.id, nowIso],
+          );
+          await client.query(`DELETE FROM app.message_search_tokens WHERE message_id = $1::uuid`, [
+            msg.id,
+          ]);
+          await client.query(
+            `INSERT INTO app.realtime_outbox_events (id, event_type, target_room, payload_json, created_at)
+             VALUES ($1::uuid, 'message.moderation_status', $2, $3::jsonb, $4::timestamptz)`,
+            [
+              randomUUID(),
+              `user:${msg.sender_user_id}`,
+              JSON.stringify({
+                conversationId: msg.conversation_id,
+                messageId: msg.id,
+                seq: msg.seq,
+                status: "rejected",
+              }),
+              nowIso,
+            ],
+          );
+          return;
+        }
+
+        await client.query(
+          `UPDATE app.messages
+           SET status = 'approved',
+               approved_at = COALESCE(approved_at, $2::timestamptz),
+               updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [msg.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.conversations
+           SET last_approved_message_at = $2::timestamptz, updated_at = $2::timestamptz
+           WHERE id = $1::uuid`,
+          [msg.conversation_id, nowIso],
+        );
+
+        await client.query(`DELETE FROM app.message_search_tokens WHERE message_id = $1::uuid`, [
+          msg.id,
+        ]);
+        const hmacSecret = this.config.messaging.searchHmacSecret;
+        if (originalText && hmacSecret.length >= 32) {
+          const tokens = computeMessageSearchTokens(msg.conversation_id, originalText, hmacSecret);
+          for (const tokenHmac of tokens) {
+            await client.query(
+              `INSERT INTO app.message_search_tokens (conversation_id, message_id, token_hmac)
+               VALUES ($1::uuid, $2::uuid, $3) ON CONFLICT DO NOTHING`,
+              [msg.conversation_id, msg.id, tokenHmac],
+            );
+          }
+        }
+
+        await client.query(
+          `INSERT INTO app.realtime_outbox_events (id, event_type, target_room, payload_json, created_at)
+           VALUES
+             ($1::uuid, 'message.approved', $2, $3::jsonb, $4::timestamptz),
+             ($5::uuid, 'message.moderation_status', $6, $7::jsonb, $4::timestamptz)`,
+          [
+            randomUUID(),
+            `conv:${msg.conversation_id}`,
+            JSON.stringify({
+              conversationId: msg.conversation_id,
+              messageId: msg.id,
+              seq: msg.seq,
+              senderUserId: msg.sender_user_id,
+              approvedAt: nowIso,
+            }),
+            nowIso,
+            randomUUID(),
+            `user:${msg.sender_user_id}`,
+            JSON.stringify({
+              conversationId: msg.conversation_id,
+              messageId: msg.id,
+              seq: msg.seq,
+              status: "approved",
+            }),
+          ],
+        );
+      } else {
+        await client.query(
+          `UPDATE app.messages
+           SET status = $2,
+               removed_at = CASE WHEN $2 = 'removed' THEN $3::timestamptz ELSE removed_at END,
+               updated_at = $3::timestamptz
+           WHERE id = $1::uuid`,
+          [msg.id, nextStatus, nowIso],
+        );
+        await client.query(`DELETE FROM app.message_search_tokens WHERE message_id = $1::uuid`, [
+          msg.id,
+        ]);
+        await client.query(
+          `INSERT INTO app.realtime_outbox_events (id, event_type, target_room, payload_json, created_at)
+           VALUES ($1::uuid, 'message.moderation_status', $2, $3::jsonb, $4::timestamptz)`,
+          [
+            randomUUID(),
+            `user:${msg.sender_user_id}`,
+            JSON.stringify({
+              conversationId: msg.conversation_id,
+              messageId: msg.id,
+              seq: msg.seq,
+              status: nextStatus,
+            }),
+            nowIso,
+          ],
+        );
+        if (
+          wasApproved &&
+          (nextStatus === "rejected" || nextStatus === "quarantined" || nextStatus === "removed")
+        ) {
+          await client.query(
+            `INSERT INTO app.realtime_outbox_events (id, event_type, target_room, payload_json, created_at)
+             VALUES ($1::uuid, 'message.removed', $2, $3::jsonb, $4::timestamptz)`,
+            [
+              randomUUID(),
+              `conv:${msg.conversation_id}`,
+              JSON.stringify({
+                conversationId: msg.conversation_id,
+                messageId: msg.id,
+                seq: msg.seq,
+                status: nextStatus,
+              }),
+              nowIso,
+            ],
+          );
+        }
+      }
+      return;
+    }
+
+    // 2. Conversation subject / group chat name
+    await client.query(
+      `UPDATE app.conversations
+       SET subject_status = $2, updated_at = $3::timestamptz
+       WHERE subject_moderation_item_id = $1::uuid`,
+      [moderationItemId, mapMsgStatus(targetState), nowIso],
+    );
+
+    // 3. Community revision
+    const commRevRes = await client.query(
+      `SELECT id, community_id, revision_number, name, description, rules_text, welcome_text,
+              theme_config_json, avatar_media_id, banner_media_id
+       FROM app.community_revisions
+       WHERE moderation_item_id = $1::uuid
+       FOR UPDATE`,
+      [moderationItemId],
+    );
+    if (commRevRes.rows.length > 0) {
+      const cr = commRevRes.rows[0] as {
+        id: string;
+        community_id: string;
+        revision_number: number;
+        name: string;
+        description: string;
+        rules_text: string;
+        welcome_text: string;
+        theme_config_json: Record<string, unknown>;
+        avatar_media_id: string | null;
+        banner_media_id: string | null;
+      };
+      if (targetState === "approved") {
+        await client.query(
+          `UPDATE app.community_revisions SET status = 'approved', updated_at = $2::timestamptz WHERE id = $1::uuid`,
+          [cr.id, nowIso],
+        );
+        await client.query(
+          `UPDATE app.communities
+           SET name = $2,
+               description = $3,
+               rules_text = $4,
+               welcome_text = $5,
+               theme_config_json = $6::jsonb,
+               avatar_media_id = COALESCE($7::uuid, avatar_media_id),
+               banner_media_id = COALESCE($8::uuid, banner_media_id),
+               published_revision_number = $9,
+               status = 'active',
+               updated_at = $10::timestamptz
+           WHERE id = $1::uuid AND status IN ('pending_moderation', 'active')`,
+          [
+            cr.community_id,
+            cr.name,
+            cr.description,
+            cr.rules_text,
+            cr.welcome_text,
+            JSON.stringify(cr.theme_config_json ?? {}),
+            cr.avatar_media_id,
+            cr.banner_media_id,
+            cr.revision_number,
+            nowIso,
+          ],
+        );
+      } else if (
+        targetState === "rejected" ||
+        targetState === "quarantined" ||
+        targetState === "removed"
+      ) {
+        await client.query(
+          `UPDATE app.community_revisions SET status = $2, updated_at = $3::timestamptz WHERE id = $1::uuid`,
+          [cr.id, targetState === "rejected" ? "rejected" : "quarantined", nowIso],
+        );
+        await client.query(
+          `UPDATE app.communities
+           SET status = $2, updated_at = $3::timestamptz
+           WHERE id = $1::uuid AND published_revision_number = 0`,
+          [cr.community_id, targetState === "removed" ? "removed" : "quarantined", nowIso],
+        );
+      }
+      return;
+    }
+
+    // 4. Community announcement
+    if (targetState === "approved") {
+      await client.query(
+        `UPDATE app.community_announcements
+         SET status = 'published', published_at = COALESCE(published_at, $2::timestamptz), updated_at = $2::timestamptz
+         WHERE moderation_item_id = $1::uuid`,
+        [moderationItemId, nowIso],
+      );
+    } else if (
+      targetState === "rejected" ||
+      targetState === "quarantined" ||
+      targetState === "removed"
+    ) {
+      await client.query(
+        `UPDATE app.community_announcements
+         SET status = $2, updated_at = $3::timestamptz
+         WHERE moderation_item_id = $1::uuid`,
+        [moderationItemId, targetState, nowIso],
+      );
+    }
+
+    // 5. Community join note
+    if (targetState === "rejected" || targetState === "quarantined" || targetState === "removed") {
+      await client.query(
+        `UPDATE app.community_join_requests
+         SET status = 'declined'
+         WHERE moderation_item_id = $1::uuid AND status = 'pending'`,
+        [moderationItemId],
+      );
     }
   }
 }

@@ -15,6 +15,11 @@ import {
 } from "./phase6-workers.js";
 import { RetentionPurgeWorker } from "./retention-purge.js";
 import { ForumActivityReconcileWorker, ForumNotificationWorker } from "./phase7-workers.js";
+import {
+  MessagingNotificationWorker,
+  purgePhase8ExpiredRecords,
+  RealtimeOutboxWorker,
+} from "./phase8-workers.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -238,6 +243,53 @@ async function main() {
         phase7Running = false;
       });
   }, 60_000);
+
+  const realtimeOutboxWorker = new RealtimeOutboxWorker(dbHandle, redis);
+  const messagingNotificationWorker = new MessagingNotificationWorker(dbHandle);
+  let outboxRunning = false;
+  setInterval(() => {
+    if (!ready || outboxRunning) return;
+    outboxRunning = true;
+    void realtimeOutboxWorker
+      .runBatch()
+      .then((res) => {
+        if (res.claimed > 0) {
+          logger.info("worker_realtime_outbox_batch", { ...res });
+        }
+      })
+      .catch((err: unknown) => {
+        logger.error("worker_realtime_outbox_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        outboxRunning = false;
+      });
+  }, config.messaging.outboxWorkerIntervalMs);
+
+  let phase8Running = false;
+  setInterval(() => {
+    if (!ready || phase8Running) return;
+    phase8Running = true;
+    void (async () => {
+      const notifRes = await messagingNotificationWorker.runBatch();
+      const purgeRes = await purgePhase8ExpiredRecords(dbHandle, new Date(), {
+        allowMessageBodyPurge:
+          config.retention.purgeEnabled && config.messaging.messagePurgeEnabled,
+      });
+      if (notifRes.notified > 0 || purgeRes.purgedMessages > 0 || purgeRes.purgedOutboxEvents > 0) {
+        logger.info("worker_phase8_batch", { notifRes, purgeRes });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase8_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        phase8Running = false;
+      });
+  }, 15_000);
 
   setInterval(() => {
     if (!ready) return;

@@ -5,6 +5,8 @@ import { users } from "./users.js";
 
 export type ProfileVisibilityLevel = "public" | "members_only" | "friends_only" | "private";
 export type FriendRequestPolicyLevel = "everyone" | "friends_of_friends" | "none";
+export type MessagingPolicyLevel = "everyone" | "friends_only" | "none";
+export type MessageRequestPolicyLevel = "everyone" | "friends_of_friends" | "none";
 
 /**
  * Privacy & discovery settings — expanded in Phase 3 (`0010_phase3_profiles_and_social.sql`).
@@ -38,6 +40,28 @@ export const privacySettings = appSchema.table(
     showOnlineStatus: boolean("show_online_status").notNull().default(false),
     showLastOnline: boolean("show_last_online").notNull().default(false),
     showViewCounter: boolean("show_view_counter").notNull().default(false),
+    privateMailPolicy: text("private_mail_policy")
+      .$type<MessagingPolicyLevel>()
+      .notNull()
+      .default("friends_only"),
+    instantMessagePolicy: text("instant_message_policy")
+      .$type<MessagingPolicyLevel>()
+      .notNull()
+      .default("friends_only"),
+    messageRequestPolicy: text("message_request_policy")
+      .$type<MessageRequestPolicyLevel>()
+      .notNull()
+      .default("none"),
+    groupChatInvitePolicy: text("group_chat_invite_policy")
+      .$type<MessagingPolicyLevel>()
+      .notNull()
+      .default("friends_only"),
+    communityInvitePolicy: text("community_invite_policy")
+      .$type<MessagingPolicyLevel>()
+      .notNull()
+      .default("friends_only"),
+    typingIndicatorsEnabled: boolean("typing_indicators_enabled").notNull().default(true),
+    readReceiptsEnabled: boolean("read_receipts_enabled").notNull().default(false),
     flags: jsonb("flags").notNull().default({}),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
