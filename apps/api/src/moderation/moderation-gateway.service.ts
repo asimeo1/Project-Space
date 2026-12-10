@@ -50,6 +50,7 @@ import { MediaQuarantineService } from "./media-quarantine.service.js";
 import { ModerationPolicyService } from "./moderation-policy.service.js";
 import { applyProfileModerationOutcomeInTx } from "../profiles/profile-promotion.js";
 import { applyStudioLayoutModerationOutcomeInTx } from "../studio/studio-promotion.js";
+import { applyPhase6SocialModerationOutcomeInTx } from "../social/social-promotion.js";
 
 export function createModerationProviderSuite(config: ServerConfig): ModerationProviderSuite {
   if (
@@ -757,6 +758,15 @@ export class ModerationGatewayService {
         moderationItemId: locked.id,
         targetState,
         now,
+      });
+
+      // Phase 6: Atomically promote or suppress any linked Post, Comment, Blog, or Bulletin revision
+      await applyPhase6SocialModerationOutcomeInTx(tx, {
+        moderationItemId: locked.id,
+        targetState,
+        now,
+        blogQualityProviderMode: this.config.moderation.blogQualityProviderMode,
+        appEnv: this.config.public.appEnv,
       });
 
       // If reassessment requested, enqueue a fresh worker job

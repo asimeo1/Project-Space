@@ -79,6 +79,7 @@ export class MediaQuarantineService {
       declaredMime: string;
       declaredSizeBytes: number;
       visibilityScope?: MediaVisibilityScope;
+      assetPurpose?: string;
     },
     now: Date = new Date(),
   ) {
@@ -179,6 +180,7 @@ export class MediaQuarantineService {
           ownerUserId: actorSession.userId,
           moderationItemId: item!.id,
           visibilityScope,
+          assetPurpose: input.assetPurpose ?? "general",
           uploadState: "initiated",
           quarantineBucket: this.storage.bucketQuarantine,
           quarantineObjectKey,
@@ -685,6 +687,7 @@ export class MediaQuarantineService {
       visibilityScope: media.visibilityScope as MediaVisibilityScope,
       ownerUserId: media.ownerUserId,
       viewerUserId: viewerSession?.userId ?? null,
+      viewerIsFriend: this.accessPolicyEvaluator ? true : undefined,
       ownerAccountSuspendedOrTerminated: ownerSuspendedOrTerminated,
     });
 
@@ -799,6 +802,7 @@ export class MediaQuarantineService {
       visibilityScope: media.visibilityScope as MediaVisibilityScope,
       ownerUserId: media.ownerUserId,
       viewerUserId: viewerSession?.userId ?? null,
+      viewerIsFriend: this.accessPolicyEvaluator ? true : undefined,
       ownerAccountSuspendedOrTerminated: ownerSuspendedOrTerminated,
     });
 

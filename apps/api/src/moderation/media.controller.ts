@@ -23,6 +23,7 @@ import {
   AuthSessionGuard,
   CsrfMode,
   OptionalAuthSessionGuard,
+  RateLimitAction,
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { MediaQuarantineService } from "./media-quarantine.service.js";
@@ -30,11 +31,23 @@ import { MEDIA_QUARANTINE_SERVICE } from "./moderation.tokens.js";
 
 const uuidParamSchema = z.string().uuid();
 
+const ALLOWED_ASSET_PURPOSES = [
+  "general",
+  "profile_avatar",
+  "profile_banner",
+  "studio_asset",
+  "post_image",
+  "blog_cover",
+  "blog_inline",
+  "bulletin_image",
+] as const;
+
 const initiateUploadSchema = z
   .object({
     declaredMime: z.enum(ALLOWED_UPLOAD_MIME_TYPES),
     declaredSizeBytes: z.number().int().positive().max(10_485_760),
     visibilityScope: z.enum(MEDIA_VISIBILITY_SCOPES).optional(),
+    assetPurpose: z.enum(ALLOWED_ASSET_PURPOSES).optional(),
   })
   .strict();
 
@@ -57,6 +70,7 @@ export class MediaController {
   @HttpCode(HttpStatus.CREATED)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async initiateUpload(@Req() req: AuthRequest, @Body() body: unknown) {
     const parsed = initiateUploadSchema.parse(body);
     return this.mediaService.initiateUpload(req.authSession!, parsed);
@@ -66,6 +80,7 @@ export class MediaController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
   @CsrfMode("authenticated")
+  @RateLimitAction("social_write")
   async completeUpload(
     @Req() req: AuthRequest,
     @Param("mediaId") mediaId: string,
@@ -79,6 +94,7 @@ export class MediaController {
 
   @Get(":mediaId/access")
   @UseGuards(OptionalAuthSessionGuard)
+  @RateLimitAction("media_stream")
   async accessApprovedMedia(
     @Req() req: AuthRequest,
     @Param("mediaId") mediaId: string,
@@ -95,6 +111,7 @@ export class MediaController {
    */
   @Get(":mediaId/file")
   @UseGuards(OptionalAuthSessionGuard)
+  @RateLimitAction("media_stream")
   async streamApprovedMediaFile(
     @Req() req: AuthRequest,
     @Param("mediaId") mediaId: string,

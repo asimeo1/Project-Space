@@ -17,6 +17,7 @@ import { withTransaction } from "./tx.js";
 import { applyMigrations } from "./migrate.js";
 import { users, userEmails, reservedUsernames } from "./schema/users.js";
 import { PHASE4_STARTER_ASSETS, seedStarterStudioAssets } from "./starter-assets.js";
+import { PHASE6_BLOG_CATEGORIES, seedPhase6Catalogue } from "./phase6-seed.js";
 import { credentials } from "./schema/credentials.js";
 import { sessions } from "./schema/sessions.js";
 import { accountTokens } from "./schema/tokens.js";
@@ -110,7 +111,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(69);
+    expect(tables.rows[0]?.n).toBe(103);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {
@@ -1185,5 +1186,81 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
       `SELECT count(*)::int AS n FROM app.profile_layout_assets`,
     );
     expect(assetCount.rows[0]?.n).toBe(PHASE4_STARTER_ASSETS.length);
+  });
+
+  it("enforces Phase 6 Social Feed, Blogs, Bulletins & Notifications schema invariants and 41-category seed (0015)", async () => {
+    const [uA] = await handle.db
+      .insert(users)
+      .values({
+        username: "phase6_author",
+        usernameNormalized: "phase6_author",
+        displayName: "Phase 6 Author",
+        accountStatus: "active",
+      })
+      .returning();
+
+    // 1. Idempotent seed of all 41 canonical blog categories across 6 groups (zero SpaceHey category, #41 staff-only)
+    expect(PHASE6_BLOG_CATEGORIES).toHaveLength(41);
+    expect(
+      PHASE6_BLOG_CATEGORIES.some((c) => /spacehey/i.test(c.name) || /spacehey/i.test(c.slug)),
+    ).toBe(false);
+    await seedPhase6Catalogue(handle.pool);
+    await seedPhase6Catalogue(handle.pool);
+
+    const catStats = await handle.pool.query<{ total: number; groups: number; staff_only: number }>(
+      `SELECT count(*)::int AS total, count(DISTINCT group_key)::int AS groups, count(*) FILTER (WHERE is_staff_only)::int AS staff_only FROM app.blog_categories`,
+    );
+    expect(catStats.rows[0]).toEqual({ total: 41, groups: 6, staff_only: 1 });
+
+    // 2. Quality & ranking configs enforce exact 100-point weight sums
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.blog_quality_configs
+           (version, weight_substance, weight_coherence, weight_originality, weight_category_relevance, weight_title_consistency, weight_reader_value, weight_spam_free)
+         VALUES (2, 10, 10, 10, 10, 10, 10, 10)`,
+      ),
+    ).rejects.toThrow(/blog_quality_configs_sum_100_chk/);
+
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.blog_ranking_configs
+           (version, weight_quality, weight_engagement, weight_reading, weight_recency, weight_author_reliability, weight_new_author_discovery)
+         VALUES (2, 10, 10, 10, 10, 10, 10)`,
+      ),
+    ).rejects.toThrow(/blog_ranking_configs_sum_100_chk/);
+
+    // 3. Bounded 2-level comments enforce depth 0 or 1 and parent/depth consistency
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.content_comments (target_type, target_id, author_user_id, depth, body_text)
+         VALUES ('post', gen_random_uuid(), $1, 2, 'too deep')`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/content_comments_depth_chk/);
+
+    // 4. Self-subscription and self-kudos are blocked at DB level
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.blog_subscriptions (subscriber_user_id, author_user_id) VALUES ($1, $1)`,
+        [uA!.id],
+      ),
+    ).rejects.toThrow(/blog_subscriptions_no_self_chk/);
+
+    const catRow = await handle.pool.query<{ id: string }>(
+      `SELECT id FROM app.blog_categories WHERE slug = 'writing-and-poetry'`,
+    );
+    const blogRow = await handle.pool.query<{ id: string }>(
+      `INSERT INTO app.blogs (author_user_id, slug, title, category_id, sanitized_html, plain_text, excerpt, content_sha256, simhash64)
+       VALUES ($1, 'haiku-test', 'Autumn Haiku', $2, '<p>Leaves fall silently.</p>', 'Leaves fall silently.', 'Leaves fall silently.', repeat('a', 64), '0')
+       RETURNING id`,
+      [uA!.id, catRow.rows[0]!.id],
+    );
+
+    await expect(
+      handle.pool.query(
+        `INSERT INTO app.blog_kudos (blog_id, user_id, author_user_id) VALUES ($1, $2, $2)`,
+        [blogRow.rows[0]!.id, uA!.id],
+      ),
+    ).rejects.toThrow(/blog_kudos_no_self_chk/);
   });
 });

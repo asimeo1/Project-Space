@@ -269,3 +269,30 @@ All authenticated Studio writes enforce `AuthSessionGuard`, `AuthCsrfGuard("auth
 - Strictly gated by `AuthSessionGuard`, `RbacPermissionGuard`, live staff MFA, `AuthCsrfGuard` on writes, and Step-Up MFA (`requireStepUp: true`) on `assets.revoke` and `layouts.revoke`.
 - `GET /v1/admin/assets/overview`, `GET /v1/admin/assets`, `PATCH /v1/admin/assets/:assetId` (`assets.manage`), `POST /v1/admin/assets/:assetId/revoke` (`assets.revoke`, Step-Up MFA).
 - `GET /v1/admin/layouts/overview`, `GET /v1/admin/layouts`, `GET /v1/admin/layouts/:layoutId`, `POST /v1/admin/layouts/:layoutId/preview` (isolated `admin_layout_preview` token), `POST /v1/admin/layouts/:layoutId/decision` (`layouts.review`), `POST /v1/admin/layouts/:layoutId/feature` (`layouts.feature`), `POST /v1/admin/layouts/:layoutId/revoke` (`layouts.revoke`, Step-Up MFA), `POST /v1/admin/layouts/official` (`layouts.official.publish`).
+
+## Phase 6 — Social Feed, Blogs, Bulletins, Notifications & 13-View Blogs Admin (Local/CI Only)
+
+All authenticated writes enforce `AuthSessionGuard`, `AuthCsrfGuard("authenticated")`, `AccountEnforcementService`, Zod validation, `ContentVisibilityPolicyService`, and universal Phase 2 moderation. Unauthorized direct URLs return uniform `404`.
+
+### Social Feed, Posts, Comments, Reactions, Hashtags & Search (`/v1/feed`, `/v1/posts/*`, `/v1/comments/*`, `/v1/hashtags/*`, `/v1/search/*`)
+- `GET /v1/feed?tab=friends|explore|saved&cursor=&limit=`, `GET|PUT /v1/posts/draft`, `POST /v1/posts`, `GET|PATCH|DELETE /v1/posts/:id`
+- `POST|DELETE /v1/posts/:id/reaction`, `POST|DELETE /v1/posts/:id/save`, `POST /v1/posts/:id/report`
+- `GET|POST /v1/comments` (bounded 2-level `depth IN (0, 1)`), `PATCH|DELETE /v1/comments/:id`, `POST|DELETE /v1/comments/:id/reaction`, `POST /v1/comments/:id/report`
+- `GET /v1/hashtags/:tag`, `GET /v1/search/posts`, `GET /v1/search/blogs`, `GET /v1/search/hashtags`
+
+### Classic Blogs Ecosystem (`/v1/blogs/*`, `/v1/authors/*`, `/v1/me/blog-*`)
+- `GET /v1/blogs?tab=top|recent|for_you|rising|subscriptions|friends|mine|saved|official&timeframe=today|week|month|all&category=&q=&page=`
+- `GET /v1/blogs/categories` (all 41 canonical categories across 6 groups)
+- `GET|PUT /v1/blogs/drafts`, `POST /v1/blogs`, `GET /v1/blogs/:slug`, `PATCH|DELETE /v1/blogs/:id`
+- `GET /v1/blogs/:id/revisions`, `POST /v1/blogs/:id/revisions/:revisionId/restore`, `DELETE /v1/blogs/:id/schedule`
+- `POST|DELETE /v1/blogs/:id/kudos`, `POST|DELETE /v1/blogs/:id/save`, `POST /v1/blogs/:id/reading-signal` (coarse buckets only), `POST /v1/blogs/:id/report`
+- `POST|DELETE /v1/authors/:userId/subscribe`, `GET /v1/me/blog-subscriptions`, `GET|PATCH /v1/me/blog-preferences`
+
+### Bulletins & Notifications (`/v1/bulletins/*`, `/v1/notifications/*`, `/v1/me/notification-preferences`)
+- `GET /v1/bulletins?scope=friends|public|mine`, `POST /v1/bulletins`, `GET|DELETE /v1/bulletins/:id`, `POST /v1/bulletins/:id/read`, `POST /v1/bulletins/:id/report`
+- `GET /v1/notifications` (live visibility & block revalidation; zero body leakage), `POST /v1/notifications/read`, `GET|PATCH /v1/me/notification-preferences`
+
+### Social Content, Bulletins & 13-View Blogs Admin (`/v1/admin/content/*`, `/v1/admin/bulletins/*`, `/v1/admin/blogs/*`)
+- `GET /v1/admin/content/overview`, `POST /v1/admin/content/posts/:id/moderate`, `POST /v1/admin/content/comments/:id/moderate`, `PATCH /v1/admin/content/hashtags/:id`
+- `GET /v1/admin/bulletins`, `POST /v1/admin/bulletins/:id/moderate`
+- 13-View Blogs Admin: `GET /v1/admin/blogs/overview`, `GET /v1/admin/blogs/list`, `POST /v1/admin/blogs/:id/review`, `GET /v1/admin/blogs/quality-assessments`, `GET|POST /v1/admin/blogs/quality-configs` (Step-Up MFA), `GET|POST /v1/admin/blogs/ranking-configs` (Step-Up MFA), `GET /v1/admin/blogs/fraud-signals`, `POST /v1/admin/blogs/fraud-signals/:id/resolve` (Step-Up MFA), `GET|POST|DELETE /v1/admin/blogs/featured`, `GET|PATCH /v1/admin/blogs/categories`, `GET /v1/admin/blogs/analytics`.

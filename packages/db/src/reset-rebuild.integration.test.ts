@@ -46,18 +46,18 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       const tablesRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
-      expect(tablesRes.rows[0]?.n).toBe(69);
+      expect(tablesRes.rows[0]?.n).toBe(103);
 
       const publicTablesRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
       );
       expect(publicTablesRes.rows[0]?.n).toBe(0);
 
-      // Drizzle migration metadata is consistent (0000, 0001, 0002, 0003, and 0004 applied)
+      // Drizzle migration metadata is consistent (0000..0015 applied)
       const migRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(migRes.rows[0]?.n).toBe(15);
+      expect(migRes.rows[0]?.n).toBe(17);
 
       // Key constraints and indexes remain present (including Revision 2 REV1-01/REV1-05 and 0004 session checks)
       const chkRes = await afterHandle.pool.query<{ n: number }>(

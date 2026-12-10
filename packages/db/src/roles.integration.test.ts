@@ -298,6 +298,15 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       workerPool.query(`CREATE TABLE app.worker_ddl_forbidden (id int)`),
       "worker CREATE TABLE",
     );
+    // Phase 6 least-privilege: worker MUST have ZERO access to private user drafts
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.post_drafts`),
+      "worker SELECT post_drafts",
+    );
+    await expectInsufficientPrivilege(
+      workerPool.query(`SELECT * FROM app.blog_drafts`),
+      "worker SELECT blog_drafts",
+    );
   });
 
   it("restricts retro_ops_readonly to non-PII operational metadata and blocks audit/security/user/payload reads and all writes", async () => {

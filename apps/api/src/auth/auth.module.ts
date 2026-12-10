@@ -114,6 +114,24 @@ import {
   SECURITY_REVOCATION_SERVICE,
 } from "../layouts/layouts.tokens.js";
 import { SecurityRevocationService } from "../layouts/security-revocation.service.js";
+import { BlogsController } from "../social/blogs.controller.js";
+import { BlogsService } from "../social/blogs.service.js";
+import { BulletinsNotificationsController } from "../social/bulletins-notifications.controller.js";
+import { BulletinsNotificationsService } from "../social/bulletins-notifications.service.js";
+import { ContentVisibilityPolicyService } from "../social/content-visibility.service.js";
+import { RemovalPropagationService } from "../social/removal-propagation.service.js";
+import { SocialAdminController } from "../social/social-admin.controller.js";
+import { SocialAdminService } from "../social/social-admin.service.js";
+import { SocialFeedController } from "../social/social-feed.controller.js";
+import { SocialFeedService } from "../social/social-feed.service.js";
+import {
+  BLOGS_SERVICE,
+  BULLETINS_NOTIFICATIONS_SERVICE,
+  CONTENT_VISIBILITY_POLICY_SERVICE,
+  REMOVAL_PROPAGATION_SERVICE,
+  SOCIAL_ADMIN_SERVICE,
+  SOCIAL_FEED_SERVICE,
+} from "../social/social.tokens.js";
 import { createAntiBotProvider } from "./providers/antibot.provider.js";
 import { createEmailDeliveryProvider } from "./providers/email.provider.js";
 import {
@@ -311,9 +329,44 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       rbacService,
     );
     const profileVisibilityPolicyService = new ProfileVisibilityPolicyService(dbHandle);
-    // Wire Phase 3 visibility, blocking, and minor-protection evaluator into Phase 2 media access!
+    const contentVisibilityPolicyService = new ContentVisibilityPolicyService(
+      dbHandle,
+      profileVisibilityPolicyService,
+    );
+    // Wire Phase 3 + Phase 6 parent-inherited visibility, blocking, and minor-protection evaluator into Phase 2 media access!
     mediaQuarantineService.setAccessPolicyEvaluator(
-      profileVisibilityPolicyService.createMediaAccessEvaluator(),
+      contentVisibilityPolicyService.createUnifiedMediaAccessEvaluator(),
+    );
+    const removalPropagationService = new RemovalPropagationService(dbHandle);
+    const socialFeedService = new SocialFeedService(
+      dbHandle,
+      config,
+      contentVisibilityPolicyService,
+      removalPropagationService,
+      moderationGatewayService,
+      enforcementService,
+    );
+    const blogsService = new BlogsService(
+      dbHandle,
+      config,
+      contentVisibilityPolicyService,
+      removalPropagationService,
+      moderationGatewayService,
+      enforcementService,
+      rbacService,
+    );
+    const bulletinsNotificationsService = new BulletinsNotificationsService(
+      dbHandle,
+      config,
+      contentVisibilityPolicyService,
+      removalPropagationService,
+      moderationGatewayService,
+      enforcementService,
+    );
+    const socialAdminService = new SocialAdminService(
+      dbHandle,
+      rbacService,
+      removalPropagationService,
     );
     const profileService = new ProfileService(
       dbHandle,
@@ -376,6 +429,10 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         CommunityLayoutsController,
         AdminAssetsController,
         AdminLayoutsController,
+        SocialFeedController,
+        BlogsController,
+        BulletinsNotificationsController,
+        SocialAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -424,6 +481,18 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: SECURITY_REVOCATION_SERVICE, useFactory: () => securityRevocationService },
         { provide: COMMUNITY_LAYOUTS_SERVICE, useFactory: () => communityLayoutsService },
         { provide: ADMIN_CREATIVE_SERVICE, useFactory: () => adminCreativeService },
+        {
+          provide: CONTENT_VISIBILITY_POLICY_SERVICE,
+          useFactory: () => contentVisibilityPolicyService,
+        },
+        { provide: REMOVAL_PROPAGATION_SERVICE, useFactory: () => removalPropagationService },
+        { provide: SOCIAL_FEED_SERVICE, useFactory: () => socialFeedService },
+        { provide: BLOGS_SERVICE, useFactory: () => blogsService },
+        {
+          provide: BULLETINS_NOTIFICATIONS_SERVICE,
+          useFactory: () => bulletinsNotificationsService,
+        },
+        { provide: SOCIAL_ADMIN_SERVICE, useFactory: () => socialAdminService },
         AuthSessionGuard,
         OptionalAuthSessionGuard,
         AuthCsrfGuard,
@@ -472,6 +541,12 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         SECURITY_REVOCATION_SERVICE,
         COMMUNITY_LAYOUTS_SERVICE,
         ADMIN_CREATIVE_SERVICE,
+        CONTENT_VISIBILITY_POLICY_SERVICE,
+        REMOVAL_PROPAGATION_SERVICE,
+        SOCIAL_FEED_SERVICE,
+        BLOGS_SERVICE,
+        BULLETINS_NOTIFICATIONS_SERVICE,
+        SOCIAL_ADMIN_SERVICE,
       ],
     };
   }

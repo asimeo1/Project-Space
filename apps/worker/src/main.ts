@@ -6,6 +6,13 @@ import Redis from "ioredis";
 import { ModerationJobProcessor } from "./moderation-processor.js";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
 import { PopularityMetricsWorker, SecurityRevocationWorker } from "./phase5-workers.js";
+import {
+  BlogQualityWorker,
+  BlogRankingWorker,
+  BulletinExpiryWorker,
+  EngagementFraudWorker,
+  ScheduledPublicationWorker,
+} from "./phase6-workers.js";
 import { RetentionPurgeWorker } from "./retention-purge.js";
 
 async function main() {
@@ -23,9 +30,9 @@ async function main() {
 
   const dbHandle = createDb({
     connectionString: config.databaseUrl,
-    max: 4,
+    max: 8,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 15_000,
     applicationName: "project-space-worker",
     tls:
       config.databaseSslCa || config.databaseSslCaPath
@@ -42,12 +49,18 @@ async function main() {
   });
   const popularityMetricsWorker = new PopularityMetricsWorker(dbHandle);
   const securityRevocationWorker = new SecurityRevocationWorker(dbHandle);
+  const blogQualityWorker = new BlogQualityWorker(dbHandle, config);
+  const scheduledPublicationWorker = new ScheduledPublicationWorker(dbHandle, blogQualityWorker);
+  const blogRankingWorker = new BlogRankingWorker(dbHandle);
+  const engagementFraudWorker = new EngagementFraudWorker(dbHandle);
+  const bulletinExpiryWorker = new BulletinExpiryWorker(dbHandle);
 
   let ready = false;
   let polling = false;
   let moderating = false;
   let purging = false;
   let phase5Running = false;
+  let phase6Running = false;
 
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
@@ -146,18 +159,16 @@ async function main() {
   setInterval(() => {
     if (!ready || phase5Running) return;
     phase5Running = true;
-    void Promise.all([
-      securityRevocationWorker.processBatch(),
-      popularityMetricsWorker.processBatch(),
-    ])
-      .then(([revRes, popRes]) => {
-        if (revRes.processedRevocations > 0) {
-          logger.info("worker_phase5_revocations", { ...revRes });
-        }
-        if (popRes.updatedLayouts > 0) {
-          logger.info("worker_phase5_popularity", { ...popRes });
-        }
-      })
+    void (async () => {
+      const revRes = await securityRevocationWorker.processBatch();
+      const popRes = await popularityMetricsWorker.processBatch();
+      if (revRes.processedRevocations > 0) {
+        logger.info("worker_phase5_revocations", { ...revRes });
+      }
+      if (popRes.updatedLayouts > 0) {
+        logger.info("worker_phase5_popularity", { ...popRes });
+      }
+    })()
       .catch((err: unknown) => {
         logger.error("worker_phase5_error", {
           error: err instanceof Error ? err.message : "unknown",
@@ -167,6 +178,42 @@ async function main() {
         phase5Running = false;
       });
   }, 60_000);
+
+  setInterval(() => {
+    if (!ready || phase6Running) return;
+    phase6Running = true;
+    void (async () => {
+      const schedRes = await scheduledPublicationWorker.processBatch();
+      const qualRes = await blogQualityWorker.processBatch();
+      const rankRes = await blogRankingWorker.processBatch();
+      const fraudRes = await engagementFraudWorker.processBatch();
+      const bulRes = await bulletinExpiryWorker.processBatch();
+      if (
+        schedRes.published > 0 ||
+        schedRes.blocked > 0 ||
+        qualRes.evaluated > 0 ||
+        rankRes.snapshotsUpdated > 0 ||
+        fraudRes.signalsRaised > 0 ||
+        bulRes.expiredCount > 0
+      ) {
+        logger.info("worker_phase6_batch", {
+          schedRes,
+          qualRes,
+          rankRes,
+          fraudRes,
+          bulRes,
+        });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase6_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        phase6Running = false;
+      });
+  }, 30_000);
 
   setInterval(() => {
     if (!ready) return;

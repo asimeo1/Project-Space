@@ -243,6 +243,49 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* SECTION 4: Authenticated Member Community Hub (ONLY shown when signed in; unauthenticated homepage untouched!) */}
+      {session?.authenticated && (
+        <section
+          className="retro-panel"
+          aria-labelledby="heading-member-hub"
+          data-section="authenticated-social-hub"
+        >
+          <div className="retro-panel-header retro-panel-header-flex">
+            <h2 id="heading-member-hub" style={{ margin: 0, fontSize: "12.5px" }}>
+              <RetroIcon name="sparkle" size={14} /> Your Social Hub (Feed, Blogs &amp; Bulletins)
+            </h2>
+            <Link
+              href="/notifications"
+              style={{ fontSize: "11.5px", fontWeight: 700, color: "#ffffff" }}
+            >
+              Notifications &raquo;
+            </Link>
+          </div>
+          <div className="retro-panel-body">
+            <div className="retro-actions">
+              <Link href="/feed" className="retro-btn retro-btn-primary">
+                Open Social Feed
+              </Link>
+              <Link href="/blog" className="retro-btn">
+                Browse Blogs (41 Categories)
+              </Link>
+              <Link href="/blog/new" className="retro-btn">
+                Write a Blog Entry
+              </Link>
+              <Link href="/bulletins" className="retro-btn">
+                Bulletin Board
+              </Link>
+              <Link href="/bulletins/new" className="retro-btn">
+                Post a Bulletin
+              </Link>
+              <Link href="/profile/studio" className="retro-btn">
+                Profile Studio
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* SECTION 4: New Members (3 slots, STRICTLY NO View More button per REQ-LAND-008) */}
       <section
         className="retro-panel"

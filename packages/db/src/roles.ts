@@ -115,6 +115,40 @@ const API_MUTABLE_TABLES = [
   "community_layout_favorites",
   "community_layout_applications",
   "security_revocations",
+  "posts",
+  "post_revisions",
+  "post_drafts",
+  "post_media",
+  "saved_posts",
+  "content_comments",
+  "content_comment_revisions",
+  "content_reactions",
+  "hashtags",
+  "content_hashtags",
+  "blog_categories",
+  "blogs",
+  "blog_revisions",
+  "blog_drafts",
+  "blog_media",
+  "blog_subscriptions",
+  "blog_kudos",
+  "saved_blogs",
+  "blog_quality_configs",
+  "blog_quality_assessments",
+  "blog_ranking_configs",
+  "blog_ranking_snapshots",
+  "blog_reading_aggregates",
+  "blog_reading_signal_dedupes",
+  "blog_kudos_toggle_events",
+  "blog_engagement_fraud_signals",
+  "blog_featured_entries",
+  "user_blog_preferences",
+  "bulletins",
+  "bulletin_revisions",
+  "bulletin_media",
+  "bulletin_reads",
+  "notifications",
+  "notification_preferences",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -141,6 +175,9 @@ const OPS_READONLY_METADATA_TABLES = [
   "creative_categories",
   "asset_collections",
   "community_layouts",
+  "blog_categories",
+  "blog_quality_configs",
+  "blog_ranking_configs",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -676,6 +713,52 @@ export async function provisionDatabaseRoles(
     await client.query(
       `GRANT SELECT, UPDATE (${columnList(["affected_profiles_count", "revoked_bundles_count", "processed_at"])}) ON "app"."security_revocations" TO ${workerIdent}`,
     );
+    // Phase 6 Social Feed, Blogs, Quality Engine, Ranking, Fraud Detection, Bulletins & Notifications worker grants:
+    // Strict least-privilege: ZERO access to private user drafts (`post_drafts`, `blog_drafts`),
+    // credentials, sessions, MFA secrets, emails, or DOB!
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "mood_text", "visibility", "comments_enabled", "published_revision_id", "published_revision_number", "reactions_count", "comments_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."posts" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."post_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, DELETE ON "app"."post_media", "app"."blog_media", "app"."bulletin_media" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT ON "app"."blog_categories", "app"."blog_quality_configs", "app"."blog_ranking_configs", "app"."blog_subscriptions", "app"."blog_kudos", "app"."blog_kudos_toggle_events", "app"."saved_blogs", "app"."content_reactions", "app"."friendships", "app"."user_blocks", "app"."notification_preferences", "app"."user_roles", "app"."role_permissions", "app"."permissions", "app"."user_age_state" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["is_active", "updated_at"])}), DELETE ON "app"."blog_featured_entries" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "published_revision_id", "published_revision_number", "replies_count", "reactions_count", "edited_at", "deleted_at", "updated_at"])}) ON "app"."content_comments" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."content_comment_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."hashtags", "app"."content_hashtags" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "title", "category_id", "visibility", "comment_policy", "sanitized_html", "plain_text", "excerpt", "cover_media_id", "mood_text", "estimated_read_minutes", "content_sha256", "simhash64", "published_revision_id", "published_revision_number", "quality_state", "quality_score", "kudos_count", "comments_count", "saves_count", "scheduled_publish_at", "schedule_status", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."blogs" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."blog_revisions" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."blog_quality_assessments", "app"."blog_reading_aggregates", "app"."blog_engagement_fraud_signals" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."notifications", "app"."blog_ranking_snapshots" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "subject", "body_text", "visibility", "replies_enabled", "published_revision_id", "published_revision_number", "replies_count", "expires_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."bulletins" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."bulletin_revisions" TO ${workerIdent}`,
+    );
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
     //    operational job status columns ONLY on schema app; ZERO access to audit_logs,

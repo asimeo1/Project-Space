@@ -274,6 +274,7 @@ export const mediaObjects = appSchema.table(
       onDelete: "set null",
     }),
     visibilityScope: text("visibility_scope").notNull().default("private"),
+    assetPurpose: text("asset_purpose").notNull().default("general"),
     uploadState: text("upload_state").notNull().default("initiated"),
     quarantineBucket: text("quarantine_bucket").notNull(),
     quarantineObjectKey: text("quarantine_object_key").notNull(),
