@@ -4541,20 +4541,127 @@ html[data-theme="classic"] .ps-dropdown-item:hover {
   color: #ffffff;
 }
 
-/* 2. CYBERWAVE 2000 (1999-2003): chapter3.net technical HUD header + micro-tick divider + 16x16 pixel glyph */
+/* ============================================================================
+   2. CYBERWAVE 2000 (1998-2004) — Complete Historical Component System
+   References: 2advanced.com, chapter3.net, Designers Republic, Flash 4/5 HUDs.
+   Distinct visual grammar: 1px cyan telemetry grid, 4px left HUD accent bars,
+   tracked uppercase tactical nav, flat chamfered controls, dark/light env safe.
+   ============================================================================ */
+html[data-theme="cyberwave"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"]),
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"])
+  body {
+  background-color: #0b1420;
+  background-image:
+    linear-gradient(to right, rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: #e8f1fa;
+}
+html[data-theme="cyberwave"] .retro-topbar,
+html[data-theme="cyberwave"] .retro-topbar-account {
+  background: #08111c;
+  color: #d6eaf8;
+  border-bottom: 1px solid #244766;
+}
+html[data-theme="cyberwave"] .retro-topbar a,
+html[data-theme="cyberwave"] .retro-topbar-account a,
+html[data-theme="cyberwave"] .retro-topbar-links a,
+html[data-theme="cyberwave"] .retro-topbar-signout {
+  color: #7cd8ff !important;
+}
+html[data-theme="cyberwave"] .retro-header {
+  background: linear-gradient(180deg, #13253a 0%, #0c1928 100%);
+  border-bottom: 2px solid #38bdf8;
+  box-shadow: inset 0 1px 0 rgba(124, 216, 255, 0.25);
+  color: #eef6ff;
+}
+html[data-theme="cyberwave"] .retro-header a,
+html[data-theme="cyberwave"] .retro-brand-title a {
+  color: #eef6ff !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+html[data-theme="cyberwave"] .retro-brand-slogan {
+  color: #8cc8eb;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+}
+html[data-theme="cyberwave"] .retro-nav-classic {
+  background: #0d1a29;
+  border-top: 1px solid #2a5275;
+  border-bottom: 1px solid #38bdf8;
+}
+html[data-theme="cyberwave"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #cbe7fb;
+  border-right: 1px solid #213e59;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  padding-left: 7px;
+  padding-right: 7px;
+  text-decoration: none;
+}
+html[data-theme="cyberwave"] .retro-nav-classic-link:hover {
+  background: #17304a;
+  color: #ffffff;
+}
+html[data-theme="cyberwave"] .retro-nav-classic-link[aria-current="page"] {
+  background: #1a4b6e;
+  color: #ffffff;
+  box-shadow: inset 0 -2px 0 #38bdf8;
+}
 html[data-theme="cyberwave"] .retro-panel,
 html[data-theme="cyberwave"] .retro-btn,
-html[data-theme="cyberwave"] .retro-btn-primary {
+html[data-theme="cyberwave"] .retro-btn-primary,
+html[data-theme="cyberwave"] .retro-input,
+html[data-theme="cyberwave"] .retro-table-wrap,
+html[data-theme="cyberwave"] .retro-table,
+html[data-theme="cyberwave"] .retro-badge,
+html[data-theme="cyberwave"] .retro-online-pill,
+html[data-theme="cyberwave"] .retro-top-friend-tile,
+html[data-theme="cyberwave"] .ps-dialog-window,
+html[data-theme="cyberwave"] .ps-themed-window {
   border-radius: 0;
+}
+html[data-theme="cyberwave"] .retro-panel {
+  border: 1px solid #2c5578;
+  box-shadow: inset 0 1px 0 rgba(124, 216, 255, 0.12);
 }
 html[data-theme="cyberwave"] .retro-panel-header,
 html[data-theme="cyberwave"] .retro-panel-header-warm {
-  border-radius: 0;
-  background: linear-gradient(180deg, #152b42 0%, #0e1e30 100%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #162e47 0%, #0e1f33 100%);
   border-left: 4px solid #38bdf8;
   border-bottom: 1px solid #2f5d80;
   color: #eef6ff;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-theme="cyberwave"] .retro-panel-header-warm {
+  border-left-color: #4de89f;
+}
+html[data-theme="cyberwave"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="cyberwave"] .retro-panel-header svg,
+html[data-theme="cyberwave"] .retro-panel-header .retro-icon,
+html[data-theme="cyberwave"] .retro-panel-header .ps-window-dots,
+html[data-theme="cyberwave"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="cyberwave"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="cyberwave"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="cyberwave"] .retro-panel-header a:not(.retro-btn) {
+  color: #7cd8ff !important;
 }
 html[data-theme="cyberwave"] .retro-panel-header::before,
 html[data-theme="cyberwave"] .retro-panel-header-warm::before {
@@ -4562,12 +4669,144 @@ html[data-theme="cyberwave"] .retro-panel-header-warm::before {
   display: inline-block;
   width: 16px;
   height: 16px;
-  margin-right: 7px;
+  margin-right: 5px;
   vertical-align: -3px;
   background: url("/theme-assets/cyberwave/cyberwave-proof-glyph-16px.webp") no-repeat center / 16px
     16px;
   image-rendering: pixelated;
   flex-shrink: 0;
+}
+html[data-theme="cyberwave"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/cyberwave/cyberwave-icon-forum-16px.webp");
+}
+html[data-theme="cyberwave"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/cyberwave/cyberwave-icon-mail-16px.webp");
+}
+html[data-theme="cyberwave"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="cyberwave"] [aria-labelledby="heading-top-friends"] > .retro-panel-header::before {
+  background-image: url("/theme-assets/cyberwave/cyberwave-icon-profile-16px.webp");
+}
+html[data-theme="cyberwave"] .retro-table {
+  border-collapse: collapse;
+  border: 1px solid #2c5578;
+}
+html[data-theme="cyberwave"] .retro-table th {
+  background: #102438;
+  color: #dff4ff;
+  border: 1px solid #2c5578;
+  border-bottom: 2px solid #38bdf8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"])
+  .retro-table
+  td {
+  border: 1px solid #203b54;
+  background: #111e2e;
+  color: #e8f1fa;
+}
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"])
+  .retro-table
+  tbody
+  tr:nth-child(even)
+  td {
+  background: #16263a;
+}
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"])
+  .retro-interests-table
+  th {
+  background: #142a40;
+  color: #9cd9ff;
+  border: 1px solid #2b4f70;
+}
+html[data-theme="cyberwave"]:not([data-env="vectorheart-lab"]):not([data-env="monogrid-silver"])
+  .retro-interests-table
+  td {
+  background: #0f1c2b;
+  color: #e8f1fa;
+  border: 1px solid #2b4f70;
+}
+html[data-theme="cyberwave"] .retro-btn,
+html[data-theme="cyberwave"] a.retro-btn,
+html[data-theme="cyberwave"] a.retro-btn:visited {
+  background: linear-gradient(180deg, #1b3652 0%, #112438 100%);
+  color: #e8f4ff;
+  border: 1px solid #3b6f99;
+  box-shadow: inset 0 1px 0 rgba(124, 216, 255, 0.3);
+  text-decoration: none;
+  letter-spacing: 0.02em;
+}
+html[data-theme="cyberwave"] .retro-btn:hover:not(:disabled),
+html[data-theme="cyberwave"] a.retro-btn:hover {
+  background: #1f4466;
+  border-color: #7cd8ff;
+  color: #ffffff;
+}
+html[data-theme="cyberwave"] .retro-btn-primary,
+html[data-theme="cyberwave"] a.retro-btn-primary,
+html[data-theme="cyberwave"] a.retro-btn-primary:visited {
+  background: linear-gradient(180deg, #0d5e87 0%, #094161 100%);
+  color: #ffffff;
+  border: 1px solid #38bdf8;
+  box-shadow: inset 0 1px 0 rgba(186, 238, 255, 0.45);
+}
+html[data-theme="cyberwave"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #0b2b28;
+  color: #6ff7b8;
+  border: 1px solid #4de89f;
+  padding: 2px 6px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+html[data-theme="cyberwave"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/cyberwave/cyberwave-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="cyberwave"] .ps-dialog-window,
+html[data-theme="cyberwave"] .ps-themed-window {
+  border: 1px solid #38bdf8;
+  box-shadow:
+    0 0 0 1px #08111c,
+    4px 4px 0 rgba(0, 0, 0, 0.45);
+}
+html[data-theme="cyberwave"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="cyberwave"] .ps-themed-window-titlebar {
+  background: linear-gradient(90deg, #0e2a45 0%, #163d61 100%);
+  color: #eef6ff;
+  border-left: 4px solid #38bdf8;
+  border-bottom: 1px solid #38bdf8;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="cyberwave"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/cyberwave/cyberwave-icon-info-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="cyberwave"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
 }
 .ps-theme-divider-cyberwave {
   background:
@@ -4576,19 +4815,116 @@ html[data-theme="cyberwave"] .retro-panel-header-warm::before {
     linear-gradient(180deg, transparent 5px, #2f5d80 5px, #2f5d80 6px, transparent 6px);
 }
 
-/* 3. AERO PARADISE (2005-2009): Vista two-stop 50% specular glass titlebar + glossy button + 24x24 orb icon */
+/* ============================================================================
+   3. AERO PARADISE (2005-2011) — Complete Historical Component System
+   References: Windows Vista/7 Aero Glass, Wii Channel, Frutiger Aero daylight.
+   Distinct visual grammar: 50% two-stop specular glass breaks, crisp white
+   inner refractive rims, frosted aqua daylight panels, emerald glass CTA.
+   ============================================================================ */
+html[data-theme="aero-paradise"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="aero-paradise"],
+html[data-theme="aero-paradise"] body {
+  background: linear-gradient(180deg, #b8e6ff 0%, #e4f6ff 42%, #d2f2e8 100%);
+  color: #0b2638;
+}
+html[data-theme="aero-paradise"] .retro-topbar,
+html[data-theme="aero-paradise"] .retro-topbar-account {
+  background: linear-gradient(180deg, #0d5b82 0%, #084363 49.5%, #05324c 50.5%, #074161 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #042538;
+}
+html[data-theme="aero-paradise"] .retro-topbar a,
+html[data-theme="aero-paradise"] .retro-topbar-account a,
+html[data-theme="aero-paradise"] .retro-topbar-links a,
+html[data-theme="aero-paradise"] .retro-topbar-signout {
+  color: #ffffff !important;
+}
+html[data-theme="aero-paradise"] .retro-header {
+  background: linear-gradient(180deg, #1d8ec2 0%, #1073a3 49.5%, #06537d 50.5%, #0d72a1 100%);
+  border-bottom: 2px solid #043854;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: #ffffff;
+}
+html[data-theme="aero-paradise"] .retro-header a,
+html[data-theme="aero-paradise"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(2, 34, 54, 0.65);
+  text-decoration: none;
+}
+html[data-theme="aero-paradise"] .retro-brand-slogan {
+  color: #e4f7ff;
+}
+html[data-theme="aero-paradise"] .retro-nav-classic {
+  background: linear-gradient(180deg, #ffffff 0%, #e1f4ff 49.5%, #c5e8fa 50.5%, #dff4ff 100%);
+  border-top: 1px solid #ffffff;
+  border-bottom: 1px solid #167aa8;
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+html[data-theme="aero-paradise"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #063d5c;
+  border-right: 1px solid #96cee8;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="aero-paradise"] .retro-nav-classic-link:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #c8eeff 49.5%, #9bdcf7 50.5%, #c4ecff 100%);
+  color: #032d45;
+}
+html[data-theme="aero-paradise"] .retro-nav-classic-link[aria-current="page"] {
+  background: linear-gradient(180deg, #167aa8 0%, #0c628c 49.5%, #044469 50.5%, #08608a 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 #8ce0ff;
+}
 html[data-theme="aero-paradise"] .retro-panel,
 html[data-theme="aero-paradise"] .retro-btn,
-html[data-theme="aero-paradise"] .retro-btn-primary {
+html[data-theme="aero-paradise"] .retro-btn-primary,
+html[data-theme="aero-paradise"] .retro-input,
+html[data-theme="aero-paradise"] .retro-table-wrap,
+html[data-theme="aero-paradise"] .retro-table,
+html[data-theme="aero-paradise"] .retro-badge,
+html[data-theme="aero-paradise"] .retro-online-pill,
+html[data-theme="aero-paradise"] .retro-top-friend-tile,
+html[data-theme="aero-paradise"] .ps-dialog-window,
+html[data-theme="aero-paradise"] .ps-themed-window {
   border-radius: 0;
+}
+html[data-theme="aero-paradise"] .retro-panel {
+  border: 1px solid #2b88b5;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 6px rgba(6, 72, 108, 0.14);
 }
 html[data-theme="aero-paradise"] .retro-panel-header,
 html[data-theme="aero-paradise"] .retro-panel-header-warm {
-  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
   background: linear-gradient(180deg, #167aa8 0%, #0c628c 49.5%, #044469 50.5%, #08608a 100%);
   border-bottom: 1px solid #022e47;
   box-shadow: inset 0 1px 0 #8ce0ff;
   color: #ffffff;
+}
+html[data-theme="aero-paradise"] .retro-panel-header-warm {
+  background: linear-gradient(180deg, #198754 0%, #116b40 49.5%, #0a522f 50.5%, #116b40 100%);
+  border-bottom-color: #063820;
+  box-shadow: inset 0 1px 0 #94f0bd;
+}
+html[data-theme="aero-paradise"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="aero-paradise"] .retro-panel-header svg,
+html[data-theme="aero-paradise"] .retro-panel-header .retro-icon,
+html[data-theme="aero-paradise"] .retro-panel-header .ps-window-dots,
+html[data-theme="aero-paradise"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="aero-paradise"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="aero-paradise"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
 }
 html[data-theme="aero-paradise"] .retro-panel-header::before,
 html[data-theme="aero-paradise"] .retro-panel-header-warm::before {
@@ -4596,36 +4932,264 @@ html[data-theme="aero-paradise"] .retro-panel-header-warm::before {
   display: inline-block;
   width: 18px;
   height: 18px;
-  margin-right: 6px;
+  margin-right: 5px;
   vertical-align: -4px;
   background: url("/theme-assets/aero-paradise/aero-proof-orb-24px.webp") no-repeat center / 18px
     18px;
   flex-shrink: 0;
 }
+html[data-theme="aero-paradise"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/aero-paradise/aero-icon-forum-16px.webp");
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+}
+html[data-theme="aero-paradise"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/aero-paradise/aero-icon-mail-16px.webp");
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+}
+html[data-theme="aero-paradise"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="aero-paradise"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/aero-paradise/aero-icon-profile-16px.webp");
+  background-size: 16px 16px;
+  image-rendering: pixelated;
+}
+html[data-theme="aero-paradise"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #045582;
+  text-decoration: underline;
+}
+html[data-theme="aero-paradise"] main .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="aero-paradise"] .retro-table {
+  border-collapse: collapse;
+  border: 1px solid #2b88b5;
+}
+html[data-theme="aero-paradise"] .retro-table th {
+  background: linear-gradient(180deg, #167aa8 0%, #0c628c 49.5%, #044469 50.5%, #08608a 100%);
+  color: #ffffff;
+  border: 1px solid #044469;
+  box-shadow: inset 0 1px 0 #8ce0ff;
+}
+html[data-theme="aero-paradise"] .retro-table td {
+  border: 1px solid #bde0f2;
+  background: #ffffff;
+  color: #0b2638;
+}
+html[data-theme="aero-paradise"] .retro-table tbody tr:nth-child(even) td {
+  background: #edf8ff;
+}
+html[data-theme="aero-paradise"] .retro-interests-table th {
+  background: linear-gradient(180deg, #e0f4ff 0%, #c4e7fa 100%);
+  color: #053c5c;
+  border: 1px solid #8bc7e6;
+}
+html[data-theme="aero-paradise"] .retro-interests-table td {
+  background: #f7fcff;
+  color: #0b2638;
+  border: 1px solid #8bc7e6;
+}
+html[data-theme="aero-paradise"] .retro-btn,
+html[data-theme="aero-paradise"] a.retro-btn,
+html[data-theme="aero-paradise"] a.retro-btn:visited {
+  background: linear-gradient(180deg, #ffffff 0%, #e5f5ff 49.5%, #cce9fa 50.5%, #e3f5ff 100%);
+  color: #05344f;
+  border: 1px solid #2b88b5;
+  box-shadow: inset 0 1px 0 #ffffff;
+  text-decoration: none;
+}
 html[data-theme="aero-paradise"] .retro-btn-primary,
 html[data-theme="aero-paradise"] a.retro-btn-primary,
 html[data-theme="aero-paradise"] a.retro-btn-primary:visited {
-  border-radius: 0;
   background: linear-gradient(180deg, #147630 0%, #11682a 49.5%, #0b5220 50.5%, #0e6126 100%);
   border: 1px solid #08401a;
   box-shadow: inset 0 1px 0 #94f0ac;
   color: #ffffff;
 }
+html[data-theme="aero-paradise"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(180deg, #f2fff6 0%, #d4f7e0 100%);
+  color: #0b4f26;
+  border: 1px solid #1b8a48;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="aero-paradise"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/aero-paradise/aero-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="aero-paradise"] .ps-dialog-window,
+html[data-theme="aero-paradise"] .ps-themed-window {
+  border: 2px solid #0c628c;
+  background: #f5fbff;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 8px 24px rgba(4, 54, 84, 0.32);
+}
+html[data-theme="aero-paradise"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="aero-paradise"] .ps-themed-window-titlebar {
+  background: linear-gradient(180deg, #1d8ec2 0%, #1073a3 49.5%, #055178 50.5%, #0c6e9e 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #033550;
+  box-shadow: inset 0 1px 0 #9ee6ff;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="aero-paradise"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  background: url("/theme-assets/aero-paradise/aero-proof-orb-24px.webp") no-repeat center / 18px
+    18px;
+  flex-shrink: 0;
+}
+html[data-theme="aero-paradise"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+html[data-theme="aero-paradise"] .ps-dialog-footer {
+  background: linear-gradient(180deg, #e7f6ff 0%, #d3eefc 100%);
+  border-top: 1px solid #8bc7e6;
+}
 
-/* 4. METRO PULSE (2004-2008): strict black/dark-green/light-green header + speaker-ring ornament + pixel equalizer */
+/* ============================================================================
+   4. METRO PULSE (2004-2012) — Complete Historical Component System
+   References: Frutiger Metro, iPod/Zune vectorflourish, nocturnal music flyers.
+   Distinct visual grammar: nocturnal obsidian surfaces, bold magenta/cyan/lime
+   graphic stripes, hard 2px offset shadows, concentric speaker-ring accents.
+   ============================================================================ */
+html[data-theme="metro-pulse"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="metro-pulse"],
+html[data-theme="metro-pulse"] body {
+  background-color: #0e1018;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(34, 211, 238, 0.035) 0,
+    rgba(34, 211, 238, 0.035) 2px,
+    transparent 2px,
+    transparent 14px
+  );
+  color: #f0f4ff;
+}
+html[data-theme="metro-pulse"] .retro-topbar,
+html[data-theme="metro-pulse"] .retro-topbar-account {
+  background: #090a10;
+  color: #e6ecff;
+  border-bottom: 2px solid #ff3b9a;
+}
+html[data-theme="metro-pulse"] .retro-topbar a,
+html[data-theme="metro-pulse"] .retro-topbar-account a,
+html[data-theme="metro-pulse"] .retro-topbar-links a,
+html[data-theme="metro-pulse"] .retro-topbar-signout {
+  color: #5ce6ff !important;
+}
+html[data-theme="metro-pulse"] .retro-header {
+  background: linear-gradient(90deg, #121524 0%, #1c1026 60%, #0d222e 100%);
+  border-bottom: 3px solid #22d3ee;
+  color: #ffffff;
+}
+html[data-theme="metro-pulse"] .retro-header a,
+html[data-theme="metro-pulse"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+  letter-spacing: 0.03em;
+}
+html[data-theme="metro-pulse"] .retro-brand-slogan {
+  color: #ff85c1;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic {
+  background: #141724;
+  border-top: 1px solid #2c3148;
+  border-bottom: 2px solid #ff3b9a;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #e4ecff;
+  border-right: 1px solid #2c3148;
+  font-weight: 700;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic-link:hover {
+  background: #23283d;
+  color: #5ce6ff;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic-link[aria-current="page"] {
+  background: #b81967;
+  color: #ffffff;
+  box-shadow: inset 0 -3px 0 #22d3ee;
+}
 html[data-theme="metro-pulse"] .retro-panel,
 html[data-theme="metro-pulse"] .retro-btn,
-html[data-theme="metro-pulse"] .retro-btn-primary {
+html[data-theme="metro-pulse"] .retro-btn-primary,
+html[data-theme="metro-pulse"] .retro-input,
+html[data-theme="metro-pulse"] .retro-table-wrap,
+html[data-theme="metro-pulse"] .retro-table,
+html[data-theme="metro-pulse"] .retro-badge,
+html[data-theme="metro-pulse"] .retro-online-pill,
+html[data-theme="metro-pulse"] .retro-top-friend-tile,
+html[data-theme="metro-pulse"] .ps-dialog-window,
+html[data-theme="metro-pulse"] .ps-themed-window {
   border-radius: 0;
+}
+html[data-theme="metro-pulse"] .retro-panel {
+  border: 1px solid #353d5c;
+  background: #141724;
+  box-shadow: 3px 3px 0 #07080d;
 }
 html[data-theme="metro-pulse"] .retro-panel-header,
 html[data-theme="metro-pulse"] .retro-panel-header-warm {
   position: relative;
   overflow: hidden;
-  border-radius: 0;
-  background: #0a2e1a;
-  border-bottom: 2px solid #22c55e;
-  color: #e8fff0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(90deg, #161c30 0%, #261433 100%);
+  border-left: 4px solid #ff3b9a;
+  border-bottom: 2px solid #22d3ee;
+  color: #ffffff;
+}
+html[data-theme="metro-pulse"] .retro-panel-header-warm {
+  background: linear-gradient(90deg, #2b1026 0%, #421232 100%);
+  border-left-color: #a3e635;
+  border-bottom-color: #ff3b9a;
+}
+html[data-theme="metro-pulse"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="metro-pulse"] .retro-panel-header svg,
+html[data-theme="metro-pulse"] .retro-panel-header .retro-icon,
+html[data-theme="metro-pulse"] .retro-panel-header .ps-window-dots,
+html[data-theme="metro-pulse"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="metro-pulse"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="metro-pulse"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="metro-pulse"] .retro-panel-header a:not(.retro-btn) {
+  color: #5ce6ff !important;
 }
 html[data-theme="metro-pulse"] .retro-panel-header::before,
 html[data-theme="metro-pulse"] .retro-panel-header-warm::before {
@@ -4633,11 +5197,33 @@ html[data-theme="metro-pulse"] .retro-panel-header-warm::before {
   display: inline-block;
   width: 24px;
   height: 16px;
-  margin-right: 7px;
+  margin-right: 5px;
   vertical-align: -3px;
   background: url("/theme-assets/metro-pulse/metro-proof-eq-24px.webp") no-repeat center / 24px 16px;
   image-rendering: pixelated;
   flex-shrink: 0;
+}
+html[data-theme="metro-pulse"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  width: 16px;
+  background-image: url("/theme-assets/metro-pulse/metro-icon-forum-16px.webp");
+  background-size: 16px 16px;
+}
+html[data-theme="metro-pulse"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  width: 16px;
+  background-image: url("/theme-assets/metro-pulse/metro-icon-mail-16px.webp");
+  background-size: 16px 16px;
+}
+html[data-theme="metro-pulse"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="metro-pulse"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  width: 16px;
+  background-image: url("/theme-assets/metro-pulse/metro-icon-profile-16px.webp");
+  background-size: 16px 16px;
 }
 html[data-theme="metro-pulse"] .retro-panel-header::after,
 html[data-theme="metro-pulse"] .retro-panel-header-warm::after {
@@ -4649,41 +5235,241 @@ html[data-theme="metro-pulse"] .retro-panel-header-warm::after {
   height: 34px;
   transform: translateY(-50%);
   pointer-events: none;
-  opacity: 0.55;
+  opacity: 0.35;
   background: radial-gradient(
     circle,
     transparent 3px,
-    #86efac 3px,
-    #86efac 5px,
+    #22d3ee 3px,
+    #22d3ee 5px,
     transparent 5px,
     transparent 9px,
-    #22c55e 9px,
-    #22c55e 11px,
+    #ff3b9a 9px,
+    #ff3b9a 11px,
     transparent 11px,
     transparent 15px,
-    #16a34a 15px,
-    #16a34a 17px,
+    #a3e635 15px,
+    #a3e635 17px,
     transparent 17px
   );
 }
+html[data-theme="metro-pulse"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #5ce6ff;
+  text-decoration: underline;
+}
+html[data-theme="metro-pulse"] .retro-table {
+  border-collapse: collapse;
+  border: 1px solid #353d5c;
+}
+html[data-theme="metro-pulse"] .retro-table th {
+  background: #1a2138;
+  color: #ffffff;
+  border: 1px solid #353d5c;
+  border-bottom: 2px solid #22d3ee;
+}
+html[data-theme="metro-pulse"] .retro-table td {
+  border: 1px solid #282e47;
+  background: #141724;
+  color: #eef2ff;
+}
+html[data-theme="metro-pulse"] .retro-table tbody tr:nth-child(even) td {
+  background: #1a1e30;
+}
+html[data-theme="metro-pulse"] .retro-interests-table th {
+  background: #1f1733;
+  color: #ff99cc;
+  border: 1px solid #3e335c;
+}
+html[data-theme="metro-pulse"] .retro-interests-table td {
+  background: #141724;
+  color: #eef2ff;
+  border: 1px solid #3e335c;
+}
+html[data-theme="metro-pulse"] .retro-btn,
+html[data-theme="metro-pulse"] a.retro-btn,
+html[data-theme="metro-pulse"] a.retro-btn:visited {
+  background: #23283d;
+  color: #f2f6ff;
+  border: 1px solid #5ce6ff;
+  box-shadow: 2px 2px 0 #07080d;
+  text-decoration: none;
+}
+html[data-theme="metro-pulse"] .retro-btn-primary,
+html[data-theme="metro-pulse"] a.retro-btn-primary,
+html[data-theme="metro-pulse"] a.retro-btn-primary:visited {
+  background: #b81967;
+  color: #ffffff;
+  border: 1px solid #ff7ac0;
+  box-shadow: 2px 2px 0 #07080d;
+}
+html[data-theme="metro-pulse"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #142610;
+  color: #bef264;
+  border: 1px solid #a3e635;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="metro-pulse"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/metro-pulse/metro-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="metro-pulse"] .ps-dialog-window,
+html[data-theme="metro-pulse"] .ps-themed-window {
+  border: 2px solid #22d3ee;
+  background: #141724;
+  box-shadow: 5px 5px 0 #05060a;
+}
+html[data-theme="metro-pulse"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="metro-pulse"] .ps-themed-window-titlebar {
+  background: linear-gradient(90deg, #b81967 0%, #261433 100%);
+  color: #ffffff;
+  border-bottom: 2px solid #22d3ee;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="metro-pulse"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/metro-pulse/metro-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="metro-pulse"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+html[data-theme="metro-pulse"] .ps-dialog-window .ps-themed-window-body {
+  background: #141724;
+  color: #eef2ff;
+}
+html[data-theme="metro-pulse"] .ps-dialog-footer {
+  background: #10121d;
+  border-top: 1px solid #353d5c;
+}
 
-/* 5. SUGAR.EXE (1998-2005): 13x11 pixel heart + 1px dotted pastel lace panel + repeating pixel divider */
+/* ============================================================================
+   5. SUGAR.EXE (1998-2008) — Complete Historical Component System
+   References: Japanese sozai-ya, GeoCities JP, Purikura pastel pixel web.
+   Distinct visual grammar: pastel gingham/dot sozai canvas, 1px solid + inner
+   dotted lace borders, berry-rose headers, pixel heart/ribbon/diary icons.
+   ============================================================================ */
+html[data-theme="sugar-exe"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="sugar-exe"],
+html[data-theme="sugar-exe"] body {
+  background-color: #fff2f8;
+  background-image:
+    linear-gradient(90deg, rgba(244, 154, 193, 0.14) 50%, transparent 50%),
+    linear-gradient(rgba(244, 154, 193, 0.14) 50%, transparent 50%);
+  background-size: 16px 16px;
+  color: #3d1027;
+}
+html[data-theme="sugar-exe"] .retro-topbar,
+html[data-theme="sugar-exe"] .retro-topbar-account {
+  background: #7d1244;
+  color: #ffffff;
+  border-bottom: 1px dotted #ffc6e2;
+}
+html[data-theme="sugar-exe"] .retro-topbar a,
+html[data-theme="sugar-exe"] .retro-topbar-account a,
+html[data-theme="sugar-exe"] .retro-topbar-links a,
+html[data-theme="sugar-exe"] .retro-topbar-signout {
+  color: #ffffff !important;
+}
+html[data-theme="sugar-exe"] .retro-header {
+  background: linear-gradient(180deg, #b82268 0%, #941650 100%);
+  border-bottom: 2px solid #700f3c;
+  box-shadow: inset 0 1px 0 #ff94c8;
+  color: #ffffff;
+}
+html[data-theme="sugar-exe"] .retro-header a,
+html[data-theme="sugar-exe"] .retro-brand-title,
+html[data-theme="sugar-exe"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+}
+html[data-theme="sugar-exe"] .retro-brand-slogan {
+  color: #ffe3f1;
+}
+html[data-theme="sugar-exe"] .retro-nav-classic {
+  background: #ffe6f2;
+  border-top: 1px solid #ffffff;
+  border-bottom: 1px dotted #c4447e;
+}
+html[data-theme="sugar-exe"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #7d1244;
+  border-right: 1px dotted #e38bb4;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="sugar-exe"] .retro-nav-classic-link:hover {
+  background: #ffffff;
+  color: #9e1a58;
+}
+html[data-theme="sugar-exe"] .retro-nav-classic-link[aria-current="page"] {
+  background: #9e1a58;
+  color: #ffffff;
+}
 html[data-theme="sugar-exe"] .retro-panel,
 html[data-theme="sugar-exe"] .retro-btn,
-html[data-theme="sugar-exe"] .retro-btn-primary {
+html[data-theme="sugar-exe"] .retro-btn-primary,
+html[data-theme="sugar-exe"] .retro-input,
+html[data-theme="sugar-exe"] .retro-table-wrap,
+html[data-theme="sugar-exe"] .retro-table,
+html[data-theme="sugar-exe"] .retro-badge,
+html[data-theme="sugar-exe"] .retro-online-pill,
+html[data-theme="sugar-exe"] .retro-top-friend-tile,
+html[data-theme="sugar-exe"] .ps-dialog-window,
+html[data-theme="sugar-exe"] .ps-themed-window {
   border-radius: 0;
 }
 html[data-theme="sugar-exe"] .retro-panel {
   border: 1px solid #c4447e;
   outline: 1px dotted #f49ac1;
   outline-offset: -4px;
+  background: #ffffff;
 }
 html[data-theme="sugar-exe"] .retro-panel-header,
 html[data-theme="sugar-exe"] .retro-panel-header-warm {
-  border-radius: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
   background: #9e1a58;
   border-bottom: 1px dotted #ffc6e2;
   color: #ffffff;
+}
+html[data-theme="sugar-exe"] .retro-panel-header-warm {
+  background: #b5246a;
+}
+html[data-theme="sugar-exe"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="sugar-exe"] .retro-panel-header svg,
+html[data-theme="sugar-exe"] .retro-panel-header .retro-icon,
+html[data-theme="sugar-exe"] .retro-panel-header .ps-window-dots,
+html[data-theme="sugar-exe"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="sugar-exe"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="sugar-exe"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
 }
 html[data-theme="sugar-exe"] .retro-panel-header::before,
 html[data-theme="sugar-exe"] .retro-panel-header-warm::before {
@@ -4691,10 +5477,1651 @@ html[data-theme="sugar-exe"] .retro-panel-header-warm::before {
   display: inline-block;
   width: 13px;
   height: 11px;
-  margin-right: 6px;
+  margin-right: 5px;
   vertical-align: -1px;
   background: url("/theme-assets/sugar-exe/sugar-proof-heart-13px.webp") no-repeat center / 13px
     11px;
   image-rendering: pixelated;
   flex-shrink: 0;
+}
+html[data-theme="sugar-exe"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  width: 16px;
+  height: 16px;
+  background-image: url("/theme-assets/sugar-exe/sugar-icon-forum-16px.webp");
+  background-size: 16px 16px;
+}
+html[data-theme="sugar-exe"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  width: 16px;
+  height: 16px;
+  background-image: url("/theme-assets/sugar-exe/sugar-icon-mail-16px.webp");
+  background-size: 16px 16px;
+}
+html[data-theme="sugar-exe"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="sugar-exe"] [aria-labelledby="heading-top-friends"] > .retro-panel-header::before {
+  width: 16px;
+  height: 16px;
+  background-image: url("/theme-assets/sugar-exe/sugar-icon-profile-16px.webp");
+  background-size: 16px 16px;
+}
+html[data-theme="sugar-exe"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #8f144f;
+  text-decoration: underline;
+}
+html[data-theme="sugar-exe"] main .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="sugar-exe"] .retro-table {
+  border-collapse: collapse;
+  border: 1px solid #c4447e;
+}
+html[data-theme="sugar-exe"] .retro-table th {
+  background: #9e1a58;
+  color: #ffffff;
+  border: 1px solid #c4447e;
+}
+html[data-theme="sugar-exe"] .retro-table td {
+  border: 1px dotted #e69ec1;
+  background: #ffffff;
+  color: #3d1027;
+}
+html[data-theme="sugar-exe"] .retro-table tbody tr:nth-child(even) td {
+  background: #fff5fa;
+}
+html[data-theme="sugar-exe"] .retro-interests-table th {
+  background: #ffe3f0;
+  color: #7d1244;
+  border: 1px dotted #d676a4;
+}
+html[data-theme="sugar-exe"] .retro-interests-table td {
+  background: #fffafd;
+  color: #3d1027;
+  border: 1px dotted #d676a4;
+}
+html[data-theme="sugar-exe"] .retro-btn,
+html[data-theme="sugar-exe"] a.retro-btn,
+html[data-theme="sugar-exe"] a.retro-btn:visited {
+  background: linear-gradient(180deg, #ffffff 0%, #ffe3f0 100%);
+  color: #7d1244;
+  border: 1px solid #c4447e;
+  box-shadow: inset 1px 1px 0 #ffffff;
+  text-decoration: none;
+}
+html[data-theme="sugar-exe"] .retro-btn-primary,
+html[data-theme="sugar-exe"] a.retro-btn-primary,
+html[data-theme="sugar-exe"] a.retro-btn-primary:visited {
+  background: #9e1a58;
+  color: #ffffff;
+  border: 1px solid #700f3c;
+}
+html[data-theme="sugar-exe"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ecfdf3;
+  color: #14532d;
+  border: 1px solid #2e8b57;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="sugar-exe"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/sugar-exe/sugar-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="sugar-exe"] .ps-dialog-window,
+html[data-theme="sugar-exe"] .ps-themed-window {
+  border: 2px solid #c4447e;
+  outline: 1px dotted #f49ac1;
+  outline-offset: -5px;
+  background: #fff7fb;
+}
+html[data-theme="sugar-exe"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="sugar-exe"] .ps-themed-window-titlebar {
+  background: #9e1a58;
+  color: #ffffff;
+  border-bottom: 1px dotted #ffc6e2;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="sugar-exe"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 11px;
+  background: url("/theme-assets/sugar-exe/sugar-proof-heart-13px.webp") no-repeat center / 13px
+    11px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="sugar-exe"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   6. TOKYO POCKET (1999-2009) — Complete Historical Component System
+   References: au INFOBAR (Naoto Fukasawa), i-mode keitai UI, Shibuya transit LCD.
+   Distinct visual grammar: segmented vermilion/ivory/indigo ceramic blocks,
+   2px charcoal keypad borders, tactile bottom-ledge ceramic buttons, dark-env safe.
+   ============================================================================ */
+html[data-theme="tokyo-pocket"] .ps-stage-backdrop-art,
+html[data-theme="tokyo-pocket"] .ps-panel-ornament {
+  display: none !important;
+}
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"]),
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"]) body {
+  background: #ebe7dc;
+  color: #1b2029;
+}
+html[data-theme="tokyo-pocket"] .retro-topbar,
+html[data-theme="tokyo-pocket"] .retro-topbar-account {
+  background: #1d222c;
+  color: #faf8f2;
+  border-bottom: 3px solid #d93829;
+}
+html[data-theme="tokyo-pocket"] .retro-topbar a,
+html[data-theme="tokyo-pocket"] .retro-topbar-account a,
+html[data-theme="tokyo-pocket"] .retro-topbar-links a,
+html[data-theme="tokyo-pocket"] .retro-topbar-signout {
+  color: #faf8f2 !important;
+}
+html[data-theme="tokyo-pocket"] .retro-header {
+  background: #1d3b73;
+  border-bottom: 3px solid #1b2029;
+  color: #faf8f2;
+}
+html[data-theme="tokyo-pocket"] .retro-header a,
+html[data-theme="tokyo-pocket"] .retro-brand-title a {
+  color: #faf8f2 !important;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+}
+html[data-theme="tokyo-pocket"] .retro-brand-slogan {
+  color: #e6dfd1;
+}
+html[data-theme="tokyo-pocket"] .retro-nav-classic {
+  background: #faf8f2;
+  border-top: 2px solid #222732;
+  border-bottom: 2px solid #222732;
+}
+html[data-theme="tokyo-pocket"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #1b2029;
+  border-right: 2px solid #222732;
+  font-weight: 700;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="tokyo-pocket"] .retro-nav-classic-link:hover {
+  background: #e6dfd1;
+  color: #1b2029;
+}
+html[data-theme="tokyo-pocket"] .retro-nav-classic-link[aria-current="page"] {
+  background: #c22a1d;
+  color: #ffffff;
+}
+html[data-theme="tokyo-pocket"] .retro-panel,
+html[data-theme="tokyo-pocket"] .retro-btn,
+html[data-theme="tokyo-pocket"] .retro-btn-primary,
+html[data-theme="tokyo-pocket"] .retro-input,
+html[data-theme="tokyo-pocket"] .retro-table-wrap,
+html[data-theme="tokyo-pocket"] .retro-table,
+html[data-theme="tokyo-pocket"] .retro-badge,
+html[data-theme="tokyo-pocket"] .retro-online-pill,
+html[data-theme="tokyo-pocket"] .retro-top-friend-tile,
+html[data-theme="tokyo-pocket"] .ps-dialog-window,
+html[data-theme="tokyo-pocket"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="tokyo-pocket"] .retro-panel {
+  border: 2px solid #222732;
+  box-shadow: 0 2px 0 #222732;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header,
+html[data-theme="tokyo-pocket"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: #1d3b73;
+  border-left: 6px solid #d93829;
+  border-bottom: 2px solid #222732;
+  color: #ffffff;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header-warm {
+  background: #b8271b;
+  border-left-color: #faf8f2;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header svg,
+html[data-theme="tokyo-pocket"] .retro-panel-header .retro-icon,
+html[data-theme="tokyo-pocket"] .retro-panel-header .ps-window-dots,
+html[data-theme="tokyo-pocket"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="tokyo-pocket"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="tokyo-pocket"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="tokyo-pocket"] .retro-panel-header::before,
+html[data-theme="tokyo-pocket"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/tokyo-pocket/tokyo-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="tokyo-pocket"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/tokyo-pocket/tokyo-icon-mail-16px.webp");
+}
+html[data-theme="tokyo-pocket"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="tokyo-pocket"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/tokyo-pocket/tokyo-icon-profile-16px.webp");
+}
+html[data-theme="tokyo-pocket"] .retro-table th {
+  background: #222732;
+  color: #faf8f2;
+  border: 1px solid #3c4354;
+}
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"]) .retro-table td {
+  border: 1px solid #c7c1b4;
+  background: #faf8f2;
+  color: #1b2029;
+}
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"])
+  .retro-table
+  tbody
+  tr:nth-child(even)
+  td {
+  background: #f0ece1;
+}
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"]) .retro-interests-table th {
+  background: #e5e0d3;
+  color: #1d3b73;
+  border: 1px solid #aba495;
+}
+html[data-theme="tokyo-pocket"]:not([data-env="yamanote-night"]) .retro-interests-table td {
+  background: #faf8f2;
+  color: #1b2029;
+  border: 1px solid #aba495;
+}
+html[data-theme="tokyo-pocket"] .retro-btn,
+html[data-theme="tokyo-pocket"] a.retro-btn,
+html[data-theme="tokyo-pocket"] a.retro-btn:visited {
+  background: #faf8f2;
+  color: #1b2029;
+  border: 2px solid #222732;
+  box-shadow: 0 2px 0 #222732;
+  text-decoration: none;
+  font-weight: 700;
+}
+html[data-theme="tokyo-pocket"] .retro-btn-primary,
+html[data-theme="tokyo-pocket"] a.retro-btn-primary,
+html[data-theme="tokyo-pocket"] a.retro-btn-primary:visited {
+  background: #c22a1d;
+  color: #ffffff;
+  border: 2px solid #222732;
+  box-shadow: 0 2px 0 #222732;
+}
+html[data-theme="tokyo-pocket"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #eef9f0;
+  color: #14532d;
+  border: 2px solid #222732;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="tokyo-pocket"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/tokyo-pocket/tokyo-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="tokyo-pocket"] .ps-dialog-window,
+html[data-theme="tokyo-pocket"] .ps-themed-window {
+  border: 2px solid #222732;
+  box-shadow: 4px 4px 0 #222732;
+}
+html[data-theme="tokyo-pocket"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="tokyo-pocket"] .ps-themed-window-titlebar {
+  background: #1d3b73;
+  color: #ffffff;
+  border-left: 6px solid #d93829;
+  border-bottom: 2px solid #222732;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="tokyo-pocket"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/tokyo-pocket/tokyo-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="tokyo-pocket"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   7. MIDNIGHT SCENE (2003-2009) — Complete Historical Component System
+   References: 2005 MySpace band-page crimson velvet & photocopied punk zines.
+   Distinct visual grammar: jet-black/crimson-velvet panels, 4px checkerboard
+   accent strips, stark zine typography, crimson wax-seal & star pixel icons.
+   ============================================================================ */
+html[data-theme="midnight-scene"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="midnight-scene"],
+html[data-theme="midnight-scene"] body {
+  background-color: #0d090b;
+  background-image:
+    linear-gradient(45deg, rgba(176, 22, 54, 0.08) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(176, 22, 54, 0.08) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(176, 22, 54, 0.08) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(176, 22, 54, 0.08) 75%);
+  background-size: 16px 16px;
+  background-position:
+    0 0,
+    0 8px,
+    8px -8px,
+    -8px 0;
+  color: #f5edf0;
+}
+html[data-theme="midnight-scene"] .retro-topbar,
+html[data-theme="midnight-scene"] .retro-topbar-account {
+  background: #080506;
+  color: #f5edf0;
+  border-bottom: 2px solid #b01636;
+}
+html[data-theme="midnight-scene"] .retro-topbar a,
+html[data-theme="midnight-scene"] .retro-topbar-account a,
+html[data-theme="midnight-scene"] .retro-topbar-links a,
+html[data-theme="midnight-scene"] .retro-topbar-signout {
+  color: #ff8aa4 !important;
+}
+html[data-theme="midnight-scene"] .retro-header {
+  background: linear-gradient(180deg, #330a14 0%, #14070a 100%);
+  border-bottom: 3px solid #b01636;
+  color: #ffffff;
+}
+html[data-theme="midnight-scene"] .retro-header a,
+html[data-theme="midnight-scene"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+}
+html[data-theme="midnight-scene"] .retro-brand-slogan {
+  color: #ff9cb2;
+}
+html[data-theme="midnight-scene"] .retro-nav-classic {
+  background: #170b10;
+  border-top: 1px solid #591627;
+  border-bottom: 2px solid #b01636;
+}
+html[data-theme="midnight-scene"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #f5edf0;
+  border-right: 1px solid #4d1523;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="midnight-scene"] .retro-nav-classic-link:hover {
+  background: #330c18;
+  color: #ffffff;
+}
+html[data-theme="midnight-scene"] .retro-nav-classic-link[aria-current="page"] {
+  background: #9e1331;
+  color: #ffffff;
+}
+html[data-theme="midnight-scene"] .retro-panel,
+html[data-theme="midnight-scene"] .retro-btn,
+html[data-theme="midnight-scene"] .retro-btn-primary,
+html[data-theme="midnight-scene"] .retro-input,
+html[data-theme="midnight-scene"] .retro-table-wrap,
+html[data-theme="midnight-scene"] .retro-table,
+html[data-theme="midnight-scene"] .retro-badge,
+html[data-theme="midnight-scene"] .retro-online-pill,
+html[data-theme="midnight-scene"] .retro-top-friend-tile,
+html[data-theme="midnight-scene"] .ps-dialog-window,
+html[data-theme="midnight-scene"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="midnight-scene"] .retro-panel {
+  border: 1px solid #6e1a2e;
+  background: #160d11;
+  box-shadow: 3px 3px 0 #050203;
+}
+html[data-theme="midnight-scene"] .retro-panel-header,
+html[data-theme="midnight-scene"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #8c112b 0%, #5c091a 100%);
+  border-bottom: 2px solid #d9385a;
+  color: #ffffff;
+}
+html[data-theme="midnight-scene"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="midnight-scene"] .retro-panel-header svg,
+html[data-theme="midnight-scene"] .retro-panel-header .retro-icon,
+html[data-theme="midnight-scene"] .retro-panel-header .ps-window-dots,
+html[data-theme="midnight-scene"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="midnight-scene"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="midnight-scene"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="midnight-scene"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="midnight-scene"] .retro-panel-header::before,
+html[data-theme="midnight-scene"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/midnight-scene/midnight-icon-profile-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="midnight-scene"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/midnight-scene/midnight-icon-forum-16px.webp");
+}
+html[data-theme="midnight-scene"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/midnight-scene/midnight-icon-mail-16px.webp");
+}
+html[data-theme="midnight-scene"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #ff8aa4;
+  text-decoration: underline;
+}
+html[data-theme="midnight-scene"] .retro-table th {
+  background: #360b16;
+  color: #ffffff;
+  border: 1px solid #6e1a2e;
+  border-bottom: 2px solid #d9385a;
+}
+html[data-theme="midnight-scene"] .retro-table td {
+  border: 1px solid #401320;
+  background: #160d11;
+  color: #f5edf0;
+}
+html[data-theme="midnight-scene"] .retro-table tbody tr:nth-child(even) td {
+  background: #201218;
+}
+html[data-theme="midnight-scene"] .retro-interests-table th {
+  background: #2b0d17;
+  color: #ff9cb2;
+  border: 1px solid #5c192b;
+}
+html[data-theme="midnight-scene"] .retro-interests-table td {
+  background: #160d11;
+  color: #f5edf0;
+  border: 1px solid #5c192b;
+}
+html[data-theme="midnight-scene"] .retro-btn,
+html[data-theme="midnight-scene"] a.retro-btn,
+html[data-theme="midnight-scene"] a.retro-btn:visited {
+  background: #29121a;
+  color: #f5edf0;
+  border: 1px solid #d9385a;
+  text-decoration: none;
+}
+html[data-theme="midnight-scene"] .retro-btn-primary,
+html[data-theme="midnight-scene"] a.retro-btn-primary,
+html[data-theme="midnight-scene"] a.retro-btn-primary:visited {
+  background: #9e1331;
+  color: #ffffff;
+  border: 1px solid #ff7a96;
+}
+html[data-theme="midnight-scene"] .retro-badge {
+  background: #29121a;
+  color: #ff9cb2;
+  border: 1px solid #d9385a;
+}
+html[data-theme="midnight-scene"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #2e0a14;
+  color: #ff9cb2;
+  border: 1px solid #d9385a;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="midnight-scene"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/midnight-scene/midnight-icon-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="midnight-scene"] .ps-dialog-window,
+html[data-theme="midnight-scene"] .ps-themed-window {
+  border: 2px solid #d9385a;
+  background: #160d11;
+  box-shadow: 5px 5px 0 #000000;
+}
+html[data-theme="midnight-scene"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="midnight-scene"] .ps-themed-window-titlebar {
+  background: linear-gradient(90deg, #8c112b 0%, #3d0713 100%);
+  color: #ffffff;
+  border-bottom: 2px solid #d9385a;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="midnight-scene"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/midnight-scene/midnight-icon-profile-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="midnight-scene"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+html[data-theme="midnight-scene"] .ps-dialog-window .ps-themed-window-body {
+  background: #160d11;
+  color: #f5edf0;
+}
+html[data-theme="midnight-scene"] .ps-dialog-footer {
+  background: #0f080b;
+  border-top: 1px solid #591627;
+}
+
+/* ============================================================================
+   8. SOFT CLUB 99 (1996-2003) — Complete Historical Component System
+   References: Late-90s Swiss editorial web, k10k, architectural frosted sage.
+   Distinct visual grammar: calm warm-stone & sage hairline grid, refined flat
+   editorial headers, understated typographic clarity, titanium-mono dark safe.
+   ============================================================================ */
+html[data-theme="soft-club-99"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"]),
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"]) body {
+  background: #e6ebe8;
+  color: #1f2e28;
+}
+html[data-theme="soft-club-99"] .retro-topbar,
+html[data-theme="soft-club-99"] .retro-topbar-account {
+  background: #23332d;
+  color: #edf3ef;
+  border-bottom: 1px solid #4b665c;
+}
+html[data-theme="soft-club-99"] .retro-topbar a,
+html[data-theme="soft-club-99"] .retro-topbar-account a,
+html[data-theme="soft-club-99"] .retro-topbar-links a,
+html[data-theme="soft-club-99"] .retro-topbar-signout {
+  color: #ffffff !important;
+}
+html[data-theme="soft-club-99"] .retro-header {
+  background: linear-gradient(180deg, #344d44 0%, #263b34 100%);
+  border-bottom: 1px solid #182621;
+  color: #ffffff;
+}
+html[data-theme="soft-club-99"] .retro-header a,
+html[data-theme="soft-club-99"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+  letter-spacing: 0.02em;
+}
+html[data-theme="soft-club-99"] .retro-brand-slogan {
+  color: #cfe0d8;
+}
+html[data-theme="soft-club-99"] .retro-nav-classic {
+  background: #f2f6f4;
+  border-top: 1px solid #ffffff;
+  border-bottom: 1px solid #8ca39a;
+}
+html[data-theme="soft-club-99"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #243830;
+  border-right: 1px solid #c5d4cd;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="soft-club-99"] .retro-nav-classic-link:hover {
+  background: #ffffff;
+  color: #162620;
+}
+html[data-theme="soft-club-99"] .retro-nav-classic-link[aria-current="page"] {
+  background: #2c443b;
+  color: #ffffff;
+}
+html[data-theme="soft-club-99"] .retro-panel,
+html[data-theme="soft-club-99"] .retro-btn,
+html[data-theme="soft-club-99"] .retro-btn-primary,
+html[data-theme="soft-club-99"] .retro-input,
+html[data-theme="soft-club-99"] .retro-table-wrap,
+html[data-theme="soft-club-99"] .retro-table,
+html[data-theme="soft-club-99"] .retro-badge,
+html[data-theme="soft-club-99"] .retro-online-pill,
+html[data-theme="soft-club-99"] .retro-top-friend-tile,
+html[data-theme="soft-club-99"] .ps-dialog-window,
+html[data-theme="soft-club-99"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="soft-club-99"] .retro-panel {
+  border: 1px solid #7c948b;
+  box-shadow: none;
+}
+html[data-theme="soft-club-99"] .retro-panel-header,
+html[data-theme="soft-club-99"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #375248 0%, #2a4038 100%);
+  border-bottom: 1px solid #1d2e28;
+  box-shadow: inset 0 1px 0 #709184;
+  color: #ffffff;
+}
+html[data-theme="soft-club-99"] .retro-panel-header-warm {
+  background: linear-gradient(180deg, #594b3b 0%, #42372b 100%);
+  border-bottom-color: #2e261d;
+}
+html[data-theme="soft-club-99"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="soft-club-99"] .retro-panel-header svg,
+html[data-theme="soft-club-99"] .retro-panel-header .retro-icon,
+html[data-theme="soft-club-99"] .retro-panel-header .ps-window-dots,
+html[data-theme="soft-club-99"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="soft-club-99"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="soft-club-99"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="soft-club-99"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="soft-club-99"] .retro-panel-header::before,
+html[data-theme="soft-club-99"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/soft-club-99/softclub-icon-forum-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="soft-club-99"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/soft-club-99/softclub-icon-mail-16px.webp");
+}
+html[data-theme="soft-club-99"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="soft-club-99"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/soft-club-99/softclub-icon-profile-16px.webp");
+}
+html[data-theme="soft-club-99"] .retro-table th {
+  background: #2f473e;
+  color: #ffffff;
+  border: 1px solid #4e6b60;
+}
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"]) .retro-table td {
+  border: 1px solid #c5d4cd;
+  background: #f9fbfa;
+  color: #1f2e28;
+}
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"])
+  .retro-table
+  tbody
+  tr:nth-child(even)
+  td {
+  background: #edf3ef;
+}
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"]) .retro-interests-table th {
+  background: #dce6e0;
+  color: #243830;
+  border: 1px solid #a8bdb3;
+}
+html[data-theme="soft-club-99"]:not([data-env="titanium-mono"]) .retro-interests-table td {
+  background: #f9fbfa;
+  color: #1f2e28;
+  border: 1px solid #a8bdb3;
+}
+html[data-theme="soft-club-99"] .retro-btn,
+html[data-theme="soft-club-99"] a.retro-btn,
+html[data-theme="soft-club-99"] a.retro-btn:visited {
+  background: #eef3f0;
+  color: #1f2e28;
+  border: 1px solid #5c756b;
+  text-decoration: none;
+}
+html[data-theme="soft-club-99"] .retro-btn-primary,
+html[data-theme="soft-club-99"] a.retro-btn-primary,
+html[data-theme="soft-club-99"] a.retro-btn-primary:visited {
+  background: #2c443b;
+  color: #ffffff;
+  border: 1px solid #1b2b25;
+}
+html[data-theme="soft-club-99"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e8f5ee;
+  color: #164e34;
+  border: 1px solid #3c7d5e;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="soft-club-99"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/soft-club-99/softclub-icon-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="soft-club-99"] .ps-dialog-window,
+html[data-theme="soft-club-99"] .ps-themed-window {
+  border: 1px solid #4d665c;
+  box-shadow: 0 4px 16px rgba(20, 36, 30, 0.22);
+}
+html[data-theme="soft-club-99"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="soft-club-99"] .ps-themed-window-titlebar {
+  background: #2c443b;
+  color: #ffffff;
+  border-bottom: 1px solid #1b2b25;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="soft-club-99"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/soft-club-99/softclub-icon-forum-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="soft-club-99"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   9. LIQUID CHROME (1998-2004) — Complete Historical Component System
+   References: Metalheart, Depthcore, Winamp brushed titanium & mirror mercury.
+   Distinct visual grammar: multi-stop metallic mercury gradients, 1px specular
+   silver rims, gunmetal industrial tables, titanium-lab light-env safe.
+   ============================================================================ */
+html[data-theme="liquid-chrome"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"]),
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"]) body {
+  background: linear-gradient(180deg, #13171d 0%, #1c222b 50%, #101419 100%);
+  color: #e6eef7;
+}
+html[data-theme="liquid-chrome"] .retro-topbar,
+html[data-theme="liquid-chrome"] .retro-topbar-account {
+  background: #0d1014;
+  color: #dbe6f2;
+  border-bottom: 1px solid #59687a;
+}
+html[data-theme="liquid-chrome"] .retro-topbar a,
+html[data-theme="liquid-chrome"] .retro-topbar-account a,
+html[data-theme="liquid-chrome"] .retro-topbar-links a,
+html[data-theme="liquid-chrome"] .retro-topbar-signout {
+  color: #c6dcf2 !important;
+}
+html[data-theme="liquid-chrome"] .retro-header {
+  background: linear-gradient(180deg, #3c4652 0%, #242b33 48%, #181d24 52%, #2b333d 100%);
+  border-bottom: 2px solid #8a9cb0;
+  box-shadow: inset 0 1px 0 #b8c8da;
+  color: #ffffff;
+}
+html[data-theme="liquid-chrome"] .retro-header a,
+html[data-theme="liquid-chrome"] .retro-brand-title,
+html[data-theme="liquid-chrome"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+  letter-spacing: 0.04em;
+}
+html[data-theme="liquid-chrome"] .retro-brand-slogan {
+  color: #c2d2e3;
+}
+html[data-theme="liquid-chrome"] .retro-nav-classic {
+  background: linear-gradient(180deg, #2d3540 0%, #1d232b 100%);
+  border-top: 1px solid #7d8fa3;
+  border-bottom: 1px solid #0b0e12;
+}
+html[data-theme="liquid-chrome"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #dce7f3;
+  border-right: 1px solid #485566;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="liquid-chrome"] .retro-nav-classic-link:hover {
+  background: #3d4857;
+  color: #ffffff;
+}
+html[data-theme="liquid-chrome"] .retro-nav-classic-link[aria-current="page"] {
+  background: linear-gradient(180deg, #566678 0%, #333e4a 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 #b8c8da;
+}
+html[data-theme="liquid-chrome"] .retro-panel,
+html[data-theme="liquid-chrome"] .retro-btn,
+html[data-theme="liquid-chrome"] .retro-btn-primary,
+html[data-theme="liquid-chrome"] .retro-input,
+html[data-theme="liquid-chrome"] .retro-table-wrap,
+html[data-theme="liquid-chrome"] .retro-table,
+html[data-theme="liquid-chrome"] .retro-badge,
+html[data-theme="liquid-chrome"] .retro-online-pill,
+html[data-theme="liquid-chrome"] .retro-top-friend-tile,
+html[data-theme="liquid-chrome"] .ps-dialog-window,
+html[data-theme="liquid-chrome"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="liquid-chrome"] .retro-panel {
+  border: 1px solid #637487;
+  box-shadow: inset 0 1px 0 rgba(210, 226, 244, 0.25);
+}
+html[data-theme="liquid-chrome"] .retro-panel-header,
+html[data-theme="liquid-chrome"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #434f5e 0%, #2a323c 49%, #1e242c 51%, #313a46 100%);
+  border-bottom: 1px solid #8a9cb0;
+  box-shadow: inset 0 1px 0 #b8c8da;
+  color: #ffffff;
+}
+html[data-theme="liquid-chrome"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="liquid-chrome"] .retro-panel-header svg,
+html[data-theme="liquid-chrome"] .retro-panel-header .retro-icon,
+html[data-theme="liquid-chrome"] .retro-panel-header .ps-window-dots,
+html[data-theme="liquid-chrome"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="liquid-chrome"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="liquid-chrome"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="liquid-chrome"] .retro-panel-header a:not(.retro-btn) {
+  color: #e2f0ff !important;
+}
+html[data-theme="liquid-chrome"] .retro-panel-header::before,
+html[data-theme="liquid-chrome"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/liquid-chrome/chrome-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="liquid-chrome"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/liquid-chrome/chrome-icon-mail-16px.webp");
+}
+html[data-theme="liquid-chrome"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="liquid-chrome"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/liquid-chrome/chrome-icon-profile-16px.webp");
+}
+html[data-theme="liquid-chrome"] .retro-table th {
+  background: linear-gradient(180deg, #3c4654 0%, #242b34 100%);
+  color: #ffffff;
+  border: 1px solid #637487;
+}
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"]) .retro-table td {
+  border: 1px solid #35404d;
+  background: #181c22;
+  color: #e6eef7;
+}
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"])
+  .retro-table
+  tbody
+  tr:nth-child(even)
+  td {
+  background: #20262e;
+}
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"]) .retro-interests-table th {
+  background: #28303a;
+  color: #c6dcf2;
+  border: 1px solid #4d5c6e;
+}
+html[data-theme="liquid-chrome"]:not([data-env="titanium-lab"]) .retro-interests-table td {
+  background: #181c22;
+  color: #e6eef7;
+  border: 1px solid #4d5c6e;
+}
+html[data-theme="liquid-chrome"] .retro-btn,
+html[data-theme="liquid-chrome"] a.retro-btn,
+html[data-theme="liquid-chrome"] a.retro-btn:visited {
+  background: linear-gradient(180deg, #434f5e 0%, #28303a 100%);
+  color: #f0f6fc;
+  border: 1px solid #8a9cb0;
+  box-shadow: inset 0 1px 0 #b8c8da;
+  text-decoration: none;
+}
+html[data-theme="liquid-chrome"] .retro-btn-primary,
+html[data-theme="liquid-chrome"] a.retro-btn-primary,
+html[data-theme="liquid-chrome"] a.retro-btn-primary:visited {
+  background: linear-gradient(180deg, #1d5c78 0%, #123e52 100%);
+  color: #ffffff;
+  border: 1px solid #80d4f0;
+}
+html[data-theme="liquid-chrome"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #142830;
+  color: #8ee6ff;
+  border: 1px solid #6ecce8;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="liquid-chrome"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/liquid-chrome/chrome-icon-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="liquid-chrome"] .ps-dialog-window,
+html[data-theme="liquid-chrome"] .ps-themed-window {
+  border: 2px solid #8a9cb0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="liquid-chrome"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="liquid-chrome"] .ps-themed-window-titlebar {
+  background: linear-gradient(180deg, #495666 0%, #272f38 49%, #1d232a 51%, #323c47 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #8a9cb0;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="liquid-chrome"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/liquid-chrome/chrome-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="liquid-chrome"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   10. VIRTUAL SUNSET (2010-2015 ref. 1979-1997) — Complete Historical System
+   References: Hiroshi Nagai skies, Vaporwave, Windows 95 beveled marble chrome.
+   Distinct visual grammar: pastel sunset sky backdrop, Win95 2px outset bevel
+   panels, teal-to-violet gradient titlebars, coral warm headers, 0px controls.
+   ============================================================================ */
+html[data-theme="virtual-sunset"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="virtual-sunset"],
+html[data-theme="virtual-sunset"] body {
+  background: linear-gradient(180deg, #f7d9eb 0%, #e5e0f7 48%, #cceef4 100%);
+  color: #241638;
+}
+html[data-theme="virtual-sunset"] .retro-topbar,
+html[data-theme="virtual-sunset"] .retro-topbar-account {
+  background: #2f194d;
+  color: #ffffff;
+  border-bottom: 1px solid #6b3b8c;
+}
+html[data-theme="virtual-sunset"] .retro-topbar a,
+html[data-theme="virtual-sunset"] .retro-topbar-account a,
+html[data-theme="virtual-sunset"] .retro-topbar-links a,
+html[data-theme="virtual-sunset"] .retro-topbar-signout {
+  color: #ffffff !important;
+}
+html[data-theme="virtual-sunset"] .retro-header {
+  background: linear-gradient(90deg, #006073 0%, #5b2975 65%, #9c2b5d 100%);
+  border-bottom: 2px solid #241638;
+  box-shadow: inset 0 1px 0 #a3f0fa;
+  color: #ffffff;
+}
+html[data-theme="virtual-sunset"] .retro-header a,
+html[data-theme="virtual-sunset"] .retro-brand-title,
+html[data-theme="virtual-sunset"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+}
+html[data-theme="virtual-sunset"] .retro-brand-slogan {
+  color: #ffe3f2;
+}
+html[data-theme="virtual-sunset"] .retro-nav-classic {
+  background: #e6e0ec;
+  border-top: 2px solid #ffffff;
+  border-bottom: 2px solid #594a6e;
+}
+html[data-theme="virtual-sunset"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #2a1842;
+  border-right: 1px solid #9b8cb0;
+  box-shadow: inset 1px 0 0 #ffffff;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="virtual-sunset"] .retro-nav-classic-link[aria-current="page"] {
+  background: linear-gradient(90deg, #006073 0%, #5b2975 100%);
+  color: #ffffff;
+}
+html[data-theme="virtual-sunset"] .retro-panel,
+html[data-theme="virtual-sunset"] .retro-btn,
+html[data-theme="virtual-sunset"] .retro-btn-primary,
+html[data-theme="virtual-sunset"] .retro-input,
+html[data-theme="virtual-sunset"] .retro-table-wrap,
+html[data-theme="virtual-sunset"] .retro-table,
+html[data-theme="virtual-sunset"] .retro-badge,
+html[data-theme="virtual-sunset"] .retro-online-pill,
+html[data-theme="virtual-sunset"] .retro-top-friend-tile,
+html[data-theme="virtual-sunset"] .ps-dialog-window,
+html[data-theme="virtual-sunset"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="virtual-sunset"] .retro-panel {
+  background: #f5f2f8;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #594a6e;
+  border-bottom: 2px solid #594a6e;
+  box-shadow: inset -1px -1px 0 #a395b8;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(90deg, #006073 0%, #5b2975 100%);
+  border-bottom: 1px solid #241638;
+  color: #ffffff;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header-warm {
+  background: linear-gradient(90deg, #9c2b5d 0%, #6b2975 100%);
+}
+html[data-theme="virtual-sunset"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header svg,
+html[data-theme="virtual-sunset"] .retro-panel-header .retro-icon,
+html[data-theme="virtual-sunset"] .retro-panel-header .ps-window-dots,
+html[data-theme="virtual-sunset"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="virtual-sunset"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="virtual-sunset"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header::before,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/virtual-sunset/sunset-icon-forum-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="virtual-sunset"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/virtual-sunset/sunset-icon-mail-16px.webp");
+}
+html[data-theme="virtual-sunset"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="virtual-sunset"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/virtual-sunset/sunset-icon-profile-16px.webp");
+}
+html[data-theme="virtual-sunset"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #005566;
+  text-decoration: underline;
+}
+html[data-theme="virtual-sunset"] .retro-table th {
+  background: linear-gradient(90deg, #006073 0%, #5b2975 100%);
+  color: #ffffff;
+  border: 1px solid #3d2859;
+}
+html[data-theme="virtual-sunset"] .retro-table td {
+  border: 1px solid #c2b6d4;
+  background: #ffffff;
+  color: #241638;
+}
+html[data-theme="virtual-sunset"] .retro-table tbody tr:nth-child(even) td {
+  background: #f3eefc;
+}
+html[data-theme="virtual-sunset"] .retro-interests-table th {
+  background: #e5dcf5;
+  color: #361a57;
+  border: 1px solid #a998c4;
+}
+html[data-theme="virtual-sunset"] .retro-interests-table td {
+  background: #fbf9ff;
+  color: #241638;
+  border: 1px solid #a998c4;
+}
+html[data-theme="virtual-sunset"] .retro-btn,
+html[data-theme="virtual-sunset"] a.retro-btn,
+html[data-theme="virtual-sunset"] a.retro-btn:visited {
+  background: #e6e0ec;
+  color: #241638;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #594a6e;
+  border-bottom: 2px solid #594a6e;
+  text-decoration: none;
+}
+html[data-theme="virtual-sunset"] .retro-btn-primary,
+html[data-theme="virtual-sunset"] a.retro-btn-primary,
+html[data-theme="virtual-sunset"] a.retro-btn-primary:visited {
+  background: #006073;
+  color: #ffffff;
+  border-top: 2px solid #8cebf5;
+  border-left: 2px solid #8cebf5;
+  border-right: 2px solid #003540;
+  border-bottom: 2px solid #003540;
+}
+html[data-theme="virtual-sunset"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e2faf8;
+  color: #004d54;
+  border: 1px solid #007d8a;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="virtual-sunset"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/virtual-sunset/sunset-icon-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="virtual-sunset"] .ps-dialog-window,
+html[data-theme="virtual-sunset"] .ps-themed-window {
+  background: #e6e0ec;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #403252;
+  border-bottom: 2px solid #403252;
+  box-shadow: 4px 4px 0 rgba(36, 22, 56, 0.35);
+}
+html[data-theme="virtual-sunset"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="virtual-sunset"] .ps-themed-window-titlebar {
+  background: linear-gradient(90deg, #006073 0%, #6b2975 100%);
+  color: #ffffff;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="virtual-sunset"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/virtual-sunset/sunset-icon-profile-16px.webp") no-repeat center /
+    16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="virtual-sunset"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   11. TERMINAL 86 (1978-1992) — Complete Historical Component System
+   References: IBM 5151 P39 green phosphor, DEC VT220 amber, Norton Commander 86.
+   Distinct visual grammar: variable-driven CRT phosphor boxes, inverted-video
+   active tabs/headers, CP437 box framing, safe across ALL 4 phosphor envs.
+   ============================================================================ */
+html[data-theme="terminal-86"] .ps-stage-backdrop-art,
+html[data-theme="terminal-86"] .ps-panel-ornament {
+  display: none !important;
+}
+html[data-theme="terminal-86"] .retro-panel,
+html[data-theme="terminal-86"] .retro-btn,
+html[data-theme="terminal-86"] .retro-btn-primary,
+html[data-theme="terminal-86"] .retro-input,
+html[data-theme="terminal-86"] .retro-table-wrap,
+html[data-theme="terminal-86"] .retro-table,
+html[data-theme="terminal-86"] .retro-badge,
+html[data-theme="terminal-86"] .retro-online-pill,
+html[data-theme="terminal-86"] .retro-top-friend-tile,
+html[data-theme="terminal-86"] .ps-dialog-window,
+html[data-theme="terminal-86"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="terminal-86"] .retro-panel {
+  border: 1px solid var(--color-border-strong, #38e86c);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+html[data-theme="terminal-86"] .retro-panel-header,
+html[data-theme="terminal-86"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  border-bottom: 1px solid var(--color-border-strong, #38e86c);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+html[data-theme="terminal-86"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="terminal-86"] .retro-panel-header svg,
+html[data-theme="terminal-86"] .retro-panel-header .retro-icon,
+html[data-theme="terminal-86"] .retro-panel-header .ps-window-dots,
+html[data-theme="terminal-86"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="terminal-86"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="terminal-86"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="terminal-86"] .retro-panel-header::before,
+html[data-theme="terminal-86"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/terminal-86/term86-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="terminal-86"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/terminal-86/term86-icon-mail-16px.webp");
+}
+html[data-theme="terminal-86"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="terminal-86"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/terminal-86/term86-icon-profile-16px.webp");
+}
+html[data-theme="terminal-86"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--color-border-strong, #38e86c);
+  padding: 2px 6px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+html[data-theme="terminal-86"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/terminal-86/term86-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="terminal-86"] .ps-dialog-window,
+html[data-theme="terminal-86"] .ps-themed-window {
+  border: 2px solid var(--color-border-strong, #38e86c);
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.75);
+}
+html[data-theme="terminal-86"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="terminal-86"] .ps-themed-window-titlebar {
+  border-bottom: 1px solid var(--color-border-strong, #38e86c);
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="terminal-86"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/terminal-86/term86-icon-profile-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="terminal-86"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* ============================================================================
+   12. JELLY HARDWARE (1997-2004) — Complete Historical Component System
+   References: iMac G3 Bondi Blue pinstripes, Game Boy Color Atomic Purple.
+   Distinct visual grammar: 2px horizontal Mac OS micro-pinstripes, Bondi-teal
+   translucent polycarbonate headers, tactile gel buttons, dark-env safe.
+   ============================================================================ */
+html[data-theme="jelly-hardware"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"]),
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  body {
+  background-color: #ebf6fa;
+  background-image: repeating-linear-gradient(
+    180deg,
+    #f2f9fc 0px,
+    #f2f9fc 2px,
+    #e0f0f6 2px,
+    #e0f0f6 4px
+  );
+  color: #0b2d36;
+}
+html[data-theme="jelly-hardware"] .retro-topbar,
+html[data-theme="jelly-hardware"] .retro-topbar-account {
+  background: #004c59;
+  color: #ffffff;
+  border-bottom: 1px solid #002e36;
+}
+html[data-theme="jelly-hardware"] .retro-topbar a,
+html[data-theme="jelly-hardware"] .retro-topbar-account a,
+html[data-theme="jelly-hardware"] .retro-topbar-links a,
+html[data-theme="jelly-hardware"] .retro-topbar-signout {
+  color: #ffffff !important;
+}
+html[data-theme="jelly-hardware"] .retro-header {
+  background: linear-gradient(180deg, #006d80 0%, #006675 50%, #00525e 100%);
+  border-bottom: 2px solid #003b45;
+  box-shadow: inset 0 1px 0 #8ef0fc;
+  color: #ffffff;
+}
+html[data-theme="jelly-hardware"] .retro-header a,
+html[data-theme="jelly-hardware"] .retro-brand-title,
+html[data-theme="jelly-hardware"] .retro-brand-title a {
+  color: #ffffff !important;
+  text-decoration: none;
+}
+html[data-theme="jelly-hardware"] .retro-brand-slogan {
+  color: #d6f9ff;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-nav-classic {
+  background: repeating-linear-gradient(180deg, #ffffff 0px, #ffffff 2px, #e5f4f8 2px, #e5f4f8 4px);
+  border-top: 1px solid #ffffff;
+  border-bottom: 2px solid #007a8c;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-nav-classic-link {
+  border-radius: 0;
+  color: #004854;
+  border-right: 1px solid #96d1dc;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-decoration: none;
+}
+html[data-theme="jelly-hardware"] .retro-nav-classic-link[aria-current="page"] {
+  background: linear-gradient(180deg, #006d80 0%, #00525e 100%) !important;
+  color: #ffffff !important;
+}
+html[data-theme="jelly-hardware"] .retro-panel,
+html[data-theme="jelly-hardware"] .retro-btn,
+html[data-theme="jelly-hardware"] .retro-btn-primary,
+html[data-theme="jelly-hardware"] .retro-input,
+html[data-theme="jelly-hardware"] .retro-table-wrap,
+html[data-theme="jelly-hardware"] .retro-table,
+html[data-theme="jelly-hardware"] .retro-badge,
+html[data-theme="jelly-hardware"] .retro-online-pill,
+html[data-theme="jelly-hardware"] .retro-top-friend-tile,
+html[data-theme="jelly-hardware"] .ps-dialog-window,
+html[data-theme="jelly-hardware"] .ps-themed-window {
+  border-radius: 0;
+}
+html[data-theme="jelly-hardware"] .retro-panel {
+  border: 2px solid #007a8c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+html[data-theme="jelly-hardware"] .retro-panel-header,
+html[data-theme="jelly-hardware"] .retro-panel-header-warm {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #006d80 0%, #006675 50%, #005563 100%);
+  border-bottom: 1px solid #003b45;
+  box-shadow: inset 0 1px 0 #8ef0fc;
+  color: #ffffff;
+}
+html[data-theme="jelly-hardware"] .retro-panel-header-warm {
+  background: linear-gradient(180deg, #c25512 0%, #993f09 100%);
+  border-bottom-color: #6b2a04;
+  box-shadow: inset 0 1px 0 #ffbe8a;
+}
+html[data-theme="jelly-hardware"] .retro-panel-header > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="jelly-hardware"] .retro-panel-header svg,
+html[data-theme="jelly-hardware"] .retro-panel-header .retro-icon,
+html[data-theme="jelly-hardware"] .retro-panel-header .ps-window-dots,
+html[data-theme="jelly-hardware"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="jelly-hardware"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="jelly-hardware"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
+}
+html[data-theme="jelly-hardware"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff !important;
+}
+html[data-theme="jelly-hardware"] .retro-panel-header::before,
+html[data-theme="jelly-hardware"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+  vertical-align: -3px;
+  background: url("/theme-assets/jelly-hardware/jelly-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="jelly-hardware"]
+  [aria-labelledby="heading-classic-mail"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/jelly-hardware/jelly-icon-mail-16px.webp");
+}
+html[data-theme="jelly-hardware"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="jelly-hardware"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/jelly-hardware/jelly-icon-profile-16px.webp");
+}
+html[data-theme="jelly-hardware"] .retro-table th {
+  background: linear-gradient(180deg, #006d80 0%, #006675 100%);
+  color: #ffffff;
+  border: 1px solid #004d59;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-table
+  td {
+  border: 1px solid #a8d9e2;
+  background: #ffffff;
+  color: #0b2d36;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-table
+  tbody
+  tr:nth-child(even)
+  td {
+  background: #edf8fb;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-interests-table
+  th {
+  background: #d8f0f5;
+  color: #004854;
+  border: 1px solid #8bc9d6;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-interests-table
+  td {
+  background: #f7fcfd;
+  color: #0b2d36;
+  border: 1px solid #8bc9d6;
+}
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  .retro-btn,
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  a.retro-btn,
+html[data-theme="jelly-hardware"]:not([data-env="atomic-purple"]):not([data-env="crystal-smoke"])
+  a.retro-btn:visited {
+  background: linear-gradient(180deg, #ffffff 0%, #dcf2f7 100%);
+  color: #004854;
+  border: 1px solid #007a8c;
+  box-shadow: inset 0 1px 0 #ffffff;
+  text-decoration: none;
+}
+html[data-theme="jelly-hardware"] .retro-btn-primary,
+html[data-theme="jelly-hardware"] a.retro-btn-primary,
+html[data-theme="jelly-hardware"] a.retro-btn-primary:visited {
+  background: linear-gradient(180deg, #006d80 0%, #006070 100%);
+  color: #ffffff;
+  border: 1px solid #003e47;
+  box-shadow: inset 0 1px 0 #8ef0fc;
+}
+html[data-theme="jelly-hardware"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #e6faf0;
+  color: #0f5232;
+  border: 1px solid #1d8a55;
+  padding: 2px 6px;
+  font-weight: 700;
+}
+html[data-theme="jelly-hardware"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/jelly-hardware/jelly-icon-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="jelly-hardware"] .ps-dialog-window,
+html[data-theme="jelly-hardware"] .ps-themed-window {
+  border: 2px solid #007a8c;
+  box-shadow: 0 6px 20px rgba(0, 62, 71, 0.3);
+}
+html[data-theme="jelly-hardware"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="jelly-hardware"] .ps-themed-window-titlebar {
+  background: linear-gradient(180deg, #006d80 0%, #006070 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #003b45;
+  justify-content: flex-start;
+  gap: 6px;
+}
+html[data-theme="jelly-hardware"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("/theme-assets/jelly-hardware/jelly-icon-forum-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="jelly-hardware"]
+  .ps-dialog-window
+  .ps-themed-window-titlebar
+  > :last-child:not(:first-child) {
+  margin-left: auto;
 }

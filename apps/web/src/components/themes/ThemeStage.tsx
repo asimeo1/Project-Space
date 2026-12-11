@@ -279,22 +279,15 @@ export function ThemeSectionDivider() {
     return null;
   }
 
-  // Classic & Sugar.exe pixel-accurate repeating section dividers
-  if (
-    divider.assetKey === "sugar-proof-divider-tile" ||
-    divider.assetKey === "classic-divider-portal-tile"
-  ) {
+  // Repeating pixel-accurate historical section divider tiles across all themes
+  if (divider.assetKey.endsWith("-tile")) {
     return (
       <div
-        className={`ps-theme-divider ${
-          divider.assetKey === "classic-divider-portal-tile"
-            ? "ps-theme-divider-classic-portal"
-            : "ps-theme-divider-sugar-pixel"
-        }`}
+        className={`ps-theme-divider ps-theme-divider-${effectivePreferences.themeKey}`}
         aria-hidden="true"
         style={{
           width: "100%",
-          height: divider.assetKey === "classic-divider-portal-tile" ? "9px" : "11px",
+          height: `${divider.height ?? 10}px`,
           margin: "8px 0",
           backgroundImage: `url("${divider.publicUrl}")`,
           backgroundRepeat: "repeat-x",
