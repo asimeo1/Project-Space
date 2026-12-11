@@ -3,18 +3,21 @@ import { HttpStatus } from "@nestjs/common";
 import {
   cryptoAddressAllocations,
   cryptoBlockchainObservations,
+  cryptoDestinationActivations,
   cryptoReceivingDestinations,
   cryptoTransactionAllocations,
   exchangeRateSnapshots,
   paymentExceptions,
   paymentInvoices,
 } from "@retro-social/db";
-import { and, desc, eq, sql, type DbHandle, type Tx } from "@retro-social/db/client";
+import { and, desc, eq, ne, sql, type DbHandle, type Tx } from "@retro-social/db/client";
 import {
   CRYPTO_NETWORKS,
   formatAtomicToDecimal,
   quoteUsdCentsToCryptoAtomic,
+  validateWatchOnlyDescriptor,
   type CryptoAsset,
+  type CryptoTransferKind,
 } from "@retro-social/shared";
 import QRCode from "qrcode";
 import { AuthApiError } from "../../auth/auth.errors.js";
@@ -393,8 +396,9 @@ export class CryptoPaymentAdapterService {
   }
 
   /**
-   * Registers a new watch-only receiving destination (rejecting private keys/seed phrases)
-   * encrypted at rest via `FinancialSecretBox`.
+   * Registers a new watch-only receiving destination (rejecting private keys, seed phrases,
+   * recovery phrases, passwords, spending credentials, or invalid chain descriptors)
+   * encrypted at rest via `FinancialSecretBox` and records immutable activation history.
    */
   async createWatchOnlyDestination(params: {
     assetCode: CryptoAsset;
@@ -405,34 +409,190 @@ export class CryptoPaymentAdapterService {
     createdByUserId: string;
     approvedByUserId?: string | null;
     approvedForProduction?: boolean;
+    reason?: string;
+    activateImmediately?: boolean;
   }) {
     assertWatchOnlyDescriptorSafe(params.watchOnlyDescriptor);
+    const validation = validateWatchOnlyDescriptor(
+      params.assetCode,
+      params.network,
+      params.watchOnlyDescriptor,
+    );
+    if (!validation.valid) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_WATCH_ONLY_DESCRIPTOR",
+        message: `Watch-only descriptor failed ${params.assetCode} (${params.network}) validation: ${validation.reasonCode}`,
+      });
+    }
+
+    if (params.approvedByUserId && params.approvedByUserId === params.createdByUserId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "DUAL_APPROVAL_SELF_APPROVE_FORBIDDEN",
+        message: "Watch-only wallet destination activation requires a distinct second approver.",
+      });
+    }
+
+    const isLocalOrTest = this.appEnv === "local" || this.appEnv === "test";
+    const canActivateNow =
+      params.activateImmediately !== false &&
+      (isLocalOrTest || Boolean(params.approvedByUserId && params.approvedForProduction));
+
     const fingerprint = fingerprintDescriptor(params.watchOnlyDescriptor);
     const encrypted = this.secretBox.encrypt(
       params.watchOnlyDescriptor.trim(),
       `crypto_dest:${params.assetCode}:${params.network}`,
     );
 
-    const [created] = await this.dbHandle.db
-      .insert(cryptoReceivingDestinations)
-      .values({
+    return this.dbHandle.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(cryptoReceivingDestinations)
+        .values({
+          assetCode: params.assetCode,
+          network: params.network,
+          environment: this.appEnv,
+          label: params.label.trim().slice(0, 120),
+          derivationMode: params.derivationMode,
+          watchOnlyDescriptorEncrypted: encrypted.ciphertext,
+          descriptorFingerprint: fingerprint,
+          keyVersion: encrypted.keyVersion,
+          nextDerivationIndex: 0,
+          isActive: canActivateNow,
+          approvedForProduction: Boolean(params.approvedForProduction),
+          createdByUserId: params.createdByUserId,
+          approvedByUserId: params.approvedByUserId ?? null,
+        })
+        .returning();
+
+      await tx.insert(cryptoDestinationActivations).values({
+        destinationId: created!.id,
         assetCode: params.assetCode,
         network: params.network,
         environment: this.appEnv,
-        label: params.label.trim().slice(0, 120),
-        derivationMode: params.derivationMode,
-        watchOnlyDescriptorEncrypted: encrypted.ciphertext,
+        configVersion: 1,
+        activationState: canActivateNow ? "active" : "pending_second_approval",
         descriptorFingerprint: fingerprint,
-        keyVersion: encrypted.keyVersion,
-        nextDerivationIndex: 0,
-        isActive: true,
-        approvedForProduction: Boolean(params.approvedForProduction),
-        createdByUserId: params.createdByUserId,
+        chainValidationJson: {
+          valid: validation.valid,
+          addressKind: validation.addressKind ?? "unknown",
+        },
+        proposedByUserId: params.createdByUserId,
         approvedByUserId: params.approvedByUserId ?? null,
-      })
-      .returning();
+        reason: params.reason?.trim() || "Watch-only receiving destination registered",
+      });
 
-    return created!;
+      return created!;
+    });
+  }
+
+  /**
+   * Transitions a watch-only receiving destination through dual-approval + independent verification
+   * (`pending_second_approval` -> `verified_inactive` -> `active`), retiring previous destinations
+   * for FUTURE invoices ONLY while strictly preserving existing invoices' frozen receiving addresses.
+   */
+  async transitionDestinationActivation(params: {
+    destinationId: string;
+    targetState: "verified_inactive" | "active" | "rotated_retired" | "revoked";
+    actorUserId: string;
+    independentVerificationRef?: string | null;
+    reason: string;
+  }) {
+    return this.dbHandle.db.transaction(async (tx) => {
+      const [dest] = await tx
+        .select()
+        .from(cryptoReceivingDestinations)
+        .where(eq(cryptoReceivingDestinations.id, params.destinationId))
+        .limit(1);
+
+      if (!dest) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "CRYPTO_DESTINATION_NOT_FOUND",
+          message: "Watch-only receiving destination not found.",
+        });
+      }
+
+      if (
+        (params.targetState === "verified_inactive" || params.targetState === "active") &&
+        dest.createdByUserId === params.actorUserId
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "DUAL_APPROVAL_REQUIRED",
+          message:
+            "A distinct second owner/approver must verify or activate this watch-only wallet.",
+        });
+      }
+
+      if (params.targetState === "active" && !params.independentVerificationRef?.trim()) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.BAD_REQUEST,
+          code: "INDEPENDENT_DESTINATION_VERIFICATION_REQUIRED",
+          message:
+            "Activating a watch-only destination requires an independent destination verification reference.",
+        });
+      }
+
+      const [latestAct] = await tx
+        .select()
+        .from(cryptoDestinationActivations)
+        .where(eq(cryptoDestinationActivations.destinationId, dest.id))
+        .orderBy(desc(cryptoDestinationActivations.createdAt))
+        .limit(1);
+
+      const nextVersion = (latestAct?.configVersion ?? 0) + 1;
+
+      if (params.targetState === "active") {
+        // Retire other active destinations for FUTURE invoices only; existing invoices stay immutable!
+        await tx
+          .update(cryptoReceivingDestinations)
+          .set({ isActive: false, updatedAt: new Date() })
+          .where(
+            and(
+              eq(cryptoReceivingDestinations.assetCode, dest.assetCode),
+              eq(cryptoReceivingDestinations.network, dest.network),
+              eq(cryptoReceivingDestinations.environment, dest.environment),
+              ne(cryptoReceivingDestinations.id, dest.id),
+            ),
+          );
+      }
+
+      await tx
+        .update(cryptoReceivingDestinations)
+        .set({
+          isActive: params.targetState === "active",
+          approvedByUserId:
+            params.targetState === "verified_inactive" || params.targetState === "active"
+              ? params.actorUserId
+              : dest.approvedByUserId,
+          updatedAt: new Date(),
+        })
+        .where(eq(cryptoReceivingDestinations.id, dest.id));
+
+      const [act] = await tx
+        .insert(cryptoDestinationActivations)
+        .values({
+          destinationId: dest.id,
+          assetCode: dest.assetCode,
+          network: dest.network,
+          environment: dest.environment,
+          configVersion: nextVersion,
+          activationState: params.targetState,
+          descriptorFingerprint: dest.descriptorFingerprint,
+          chainValidationJson: (latestAct?.chainValidationJson ?? {}) as Record<string, unknown>,
+          independentVerificationRef: params.independentVerificationRef?.trim() ?? null,
+          proposedByUserId: dest.createdByUserId ?? params.actorUserId,
+          approvedByUserId:
+            dest.createdByUserId && params.actorUserId !== dest.createdByUserId
+              ? params.actorUserId
+              : null,
+          reason: params.reason.trim().slice(0, 300),
+        })
+        .returning();
+
+      return { destinationId: dest.id, activation: act! };
+    });
   }
 
   /**
@@ -444,18 +604,25 @@ export class CryptoPaymentAdapterService {
     network: string;
     txHash: string;
     outputIndex?: number;
+    instructionIndex?: number;
     recipientAddress: string;
     referenceKey?: string | null;
     amountAtomic: bigint | string;
     blockHeight?: number | null;
     blockHash?: string | null;
+    slotNumber?: number | null;
+    chainId?: number | null;
     confirmations: number;
     commitmentLevel:
       "unconfirmed" | "processed" | "confirmed" | "safe" | "finalized" | "reorged" | "failed";
     executionSucceeded?: boolean;
     isNativeAsset?: boolean;
+    transferKind?: CryptoTransferKind;
     isReorged?: boolean;
     replacedByTxHash?: string | null;
+    doubleSpendConflict?: boolean;
+    sourceProviderKey?: string;
+    upstreamOperatorId?: string;
     isSynthetic: boolean;
   }) {
     const isLocalOrTest = this.appEnv === "local" || this.appEnv === "test";
@@ -469,6 +636,8 @@ export class CryptoPaymentAdapterService {
 
     const outputIndex = input.outputIndex ?? 0;
     const amountStr = BigInt(input.amountAtomic).toString();
+    const resolvedTransferKind: CryptoTransferKind =
+      input.transferKind ?? (input.isNativeAsset === false ? "token_transfer" : "native_direct");
 
     return this.dbHandle.db.transaction(async (tx) => {
       // Upsert observation idempotently by (assetCode, network, txHash, outputIndex)
@@ -492,11 +661,18 @@ export class CryptoPaymentAdapterService {
           .set({
             blockHeight: input.blockHeight ?? existing.blockHeight,
             blockHash: input.blockHash ?? existing.blockHash,
+            slotNumber: input.slotNumber ?? existing.slotNumber,
+            chainId: input.chainId ?? existing.chainId,
+            previousConfirmations: Math.max(existing.previousConfirmations, existing.confirmations),
             confirmations: input.confirmations,
             commitmentLevel: input.commitmentLevel,
             executionSucceeded: input.executionSucceeded ?? existing.executionSucceeded,
+            transferKind: resolvedTransferKind,
             isReorged: input.isReorged ?? existing.isReorged,
             replacedByTxHash: input.replacedByTxHash ?? existing.replacedByTxHash,
+            doubleSpendConflict: input.doubleSpendConflict ?? existing.doubleSpendConflict,
+            sourceProviderKey: input.sourceProviderKey ?? existing.sourceProviderKey,
+            upstreamOperatorId: input.upstreamOperatorId ?? existing.upstreamOperatorId,
             updatedAt: new Date(),
           })
           .where(eq(cryptoBlockchainObservations.id, existing.id))
@@ -511,17 +687,25 @@ export class CryptoPaymentAdapterService {
             environment: this.appEnv,
             txHash: input.txHash,
             outputIndex,
+            instructionIndex: input.instructionIndex ?? outputIndex,
             recipientAddress: input.recipientAddress,
             referenceKey: input.referenceKey ?? null,
             amountAtomic: amountStr,
             blockHeight: input.blockHeight ?? null,
             blockHash: input.blockHash ?? null,
+            slotNumber: input.slotNumber ?? null,
+            chainId: input.chainId ?? null,
             confirmations: input.confirmations,
+            previousConfirmations: 0,
             commitmentLevel: input.commitmentLevel,
             executionSucceeded: input.executionSucceeded ?? true,
             isNativeAsset: input.isNativeAsset ?? true,
+            transferKind: resolvedTransferKind,
             isReorged: input.isReorged ?? false,
             replacedByTxHash: input.replacedByTxHash ?? null,
+            doubleSpendConflict: input.doubleSpendConflict ?? false,
+            sourceProviderKey: input.sourceProviderKey ?? "local_watcher_primary",
+            upstreamOperatorId: input.upstreamOperatorId ?? "local_synthetic_operator_a",
             isSynthetic: input.isSynthetic,
           })
           .returning();

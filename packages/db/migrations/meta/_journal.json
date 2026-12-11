@@ -169,6 +169,13 @@
       "when": 1798800000000,
       "tag": "0023_phase10_payments_supporter_ecosystem",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0024_phase10_verification_assurance_engine",
+      "breakpoints": true
     }
   ]
 }

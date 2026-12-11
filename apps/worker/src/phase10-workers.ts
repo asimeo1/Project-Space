@@ -1,6 +1,8 @@
 import {
   achievementDefinitions,
   computeEffectiveAgePermissions,
+  cryptoBlockchainObservations,
+  cryptoTransactionAllocations,
   discordAccountLinks,
   discordSyncJobs,
   financialAuditEvents,
@@ -9,6 +11,8 @@ import {
   notifications,
   outboxEvents,
   paymentInvoices,
+  paymentProviderObservations,
+  paymentReconciliationRuns,
   supporterLeaderboardEntries,
   supporterLeaderboardSnapshots,
   supporterRecognitionProfiles,
@@ -25,7 +29,9 @@ import {
   desc,
   eq,
   inArray,
+  isNull,
   lte,
+  or,
   sql,
   withTransaction,
   type DbHandle,
@@ -115,6 +121,7 @@ export class PaymentRewardOutboxWorker {
         and(
           eq(outboxEvents.eventType, "payment.rewards.deliver"),
           eq(outboxEvents.status, "pending"),
+          or(isNull(outboxEvents.nextAttemptAt), lte(outboxEvents.nextAttemptAt, now)),
         ),
       )
       .orderBy(asc(outboxEvents.createdAt))
@@ -211,11 +218,15 @@ export class PaymentRewardOutboxWorker {
         delivered += 1;
       } catch (err) {
         failed += 1;
+        const nextAttempts = evt.attemptCount + 1;
+        const isDeadLetter = nextAttempts >= 5;
+        const backoffMs = Math.min(300_000, Math.pow(2, nextAttempts) * 5_000);
         await this.dbHandle.db
           .update(outboxEvents)
           .set({
-            status: evt.attemptCount >= 4 ? "failed" : "pending",
-            attemptCount: evt.attemptCount + 1,
+            status: isDeadLetter ? "failed" : "pending",
+            attemptCount: nextAttempts,
+            nextAttemptAt: new Date(now.getTime() + backoffMs),
             lastError: err instanceof Error ? err.message.slice(0, 200) : "reward_delivery_error",
           })
           .where(eq(outboxEvents.id, evt.id));
@@ -407,58 +418,210 @@ export class DiscordSyncWorker {
 }
 
 /**
- * 5. FinancialReconciliationWorker — continuously checks double-entry balance integrity
- * (`SUM(debits) == SUM(credits)` per transaction/asset) and detects orphaned settled invoices.
+ * 5. FinancialReconciliationWorker — continuous post-settlement assurance engine.
+ *
+ * Persists durable checkpoints & worker health in `app.payment_reconciliation_runs`,
+ * checks double-entry balance integrity, orphaned settled rewards, confirmation regressions/reorgs,
+ * independent provider disagreements, unallocated receipts, and dead-letter outbox recovery.
+ * Designed for DB-backed durability resilient to worker/API restarts and temporary Redis outages.
  */
 export class FinancialReconciliationWorker {
-  constructor(private readonly dbHandle: DbHandle) {}
+  constructor(
+    private readonly dbHandle: DbHandle,
+    private readonly environment = "local",
+  ) {}
 
-  async runBatch(): Promise<{
+  async retryDeadLetterOutboxEvents(limit = 25): Promise<{ requeuedCount: number }> {
+    const now = new Date();
+    const deadLetters = await this.dbHandle.db
+      .select({ id: outboxEvents.id })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.eventType, "payment.rewards.deliver"),
+          eq(outboxEvents.status, "failed"),
+        ),
+      )
+      .orderBy(asc(outboxEvents.createdAt))
+      .limit(limit);
+
+    for (const evt of deadLetters) {
+      await this.dbHandle.db
+        .update(outboxEvents)
+        .set({
+          status: "pending",
+          nextAttemptAt: now,
+          lastError: null,
+        })
+        .where(eq(outboxEvents.id, evt.id));
+    }
+
+    return { requeuedCount: deadLetters.length };
+  }
+
+  async runBatch(
+    runType:
+      | "continuous_post_settlement"
+      | "manual_diagnostics_run"
+      | "outbox_recovery"
+      | "provider_recheck" = "continuous_post_settlement",
+  ): Promise<{
+    runId: string;
     transactionsChecked: number;
     unbalancedCount: number;
     orphanedRewardCount: number;
+    reorgOrRegressionCount: number;
+    providerDisagreementCount: number;
+    unallocatedReceiptCount: number;
+    deadLetterOutboxCount: number;
   }> {
-    const balanceRes = await this.dbHandle.db.execute(sql`
-      SELECT
-        p.transaction_id,
-        p.asset_code,
-        SUM(CASE WHEN p.direction = 'debit' THEN p.amount_units ELSE 0 END) AS total_debits,
-        SUM(CASE WHEN p.direction = 'credit' THEN p.amount_units ELSE 0 END) AS total_credits
-      FROM app.financial_ledger_postings p
-      GROUP BY p.transaction_id, p.asset_code
-      HAVING SUM(CASE WHEN p.direction = 'debit' THEN p.amount_units ELSE 0 END)
-          <> SUM(CASE WHEN p.direction = 'credit' THEN p.amount_units ELSE 0 END)
-      LIMIT 50
-    `);
+    const startedAt = new Date();
+    const [runRow] = await this.dbHandle.db
+      .insert(paymentReconciliationRuns)
+      .values({
+        runType,
+        workerName: "FinancialReconciliationWorker",
+        environment: this.environment,
+        status: "running",
+        startedAt,
+      })
+      .returning({ id: paymentReconciliationRuns.id });
 
-    const [txCountRow] = await this.dbHandle.db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(financialLedgerTransactions);
+    try {
+      const balanceRes = await this.dbHandle.db.execute(sql`
+        SELECT
+          p.transaction_id,
+          p.asset_code,
+          SUM(CASE WHEN p.direction = 'debit' THEN p.amount_units ELSE 0 END) AS total_debits,
+          SUM(CASE WHEN p.direction = 'credit' THEN p.amount_units ELSE 0 END) AS total_credits
+        FROM app.financial_ledger_postings p
+        GROUP BY p.transaction_id, p.asset_code
+        HAVING SUM(CASE WHEN p.direction = 'debit' THEN p.amount_units ELSE 0 END)
+            <> SUM(CASE WHEN p.direction = 'credit' THEN p.amount_units ELSE 0 END)
+        LIMIT 50
+      `);
 
-    const orphaned = await this.dbHandle.db
-      .select({ id: paymentInvoices.id })
-      .from(paymentInvoices)
-      .where(
-        and(
-          eq(paymentInvoices.paymentStatus, "settled"),
-          eq(paymentInvoices.rewardStatus, "not_ready"),
-        ),
-      )
-      .limit(50);
+      const [txCountRow] = await this.dbHandle.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(financialLedgerTransactions);
 
-    if (balanceRes.rows.length > 0) {
-      await this.dbHandle.db.insert(financialAuditEvents).values({
-        actionType: "ledger.integrity_mismatch_detected",
-        targetEntityType: "financial_ledger",
-        reason: `Reconciliation worker detected ${balanceRes.rows.length} unbalanced ledger group(s).`,
-        afterJson: { unbalancedCount: balanceRes.rows.length },
-      });
+      const orphaned = await this.dbHandle.db
+        .select({ id: paymentInvoices.id })
+        .from(paymentInvoices)
+        .where(
+          and(
+            eq(paymentInvoices.paymentStatus, "settled"),
+            eq(paymentInvoices.rewardStatus, "not_ready"),
+          ),
+        )
+        .limit(50);
+
+      const reorgOrRegression = await this.dbHandle.db
+        .select({ id: cryptoBlockchainObservations.id })
+        .from(cryptoBlockchainObservations)
+        .where(
+          sql`${cryptoBlockchainObservations.isReorged} = true OR ${cryptoBlockchainObservations.doubleSpendConflict} = true OR (${cryptoBlockchainObservations.previousConfirmations} > 0 AND ${cryptoBlockchainObservations.confirmations} < ${cryptoBlockchainObservations.previousConfirmations})`,
+        )
+        .limit(50);
+
+      const disagreements = await this.dbHandle.db
+        .select({ id: paymentProviderObservations.id })
+        .from(paymentProviderObservations)
+        .where(eq(paymentProviderObservations.disagreementDetected, true))
+        .limit(50);
+
+      const unallocated = await this.dbHandle.db
+        .select({ id: cryptoTransactionAllocations.id })
+        .from(cryptoTransactionAllocations)
+        .where(eq(cryptoTransactionAllocations.allocationStatus, "unallocated_receipt"))
+        .limit(50);
+
+      const deadLetters = await this.dbHandle.db
+        .select({ id: outboxEvents.id })
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, "payment.rewards.deliver"),
+            eq(outboxEvents.status, "failed"),
+          ),
+        )
+        .limit(50);
+
+      const discrepancies: Array<Record<string, unknown>> = [];
+      if (balanceRes.rows.length > 0) {
+        discrepancies.push({
+          kind: "unbalanced_ledger_groups",
+          count: balanceRes.rows.length,
+        });
+        await this.dbHandle.db.insert(financialAuditEvents).values({
+          actionType: "ledger.integrity_mismatch_detected",
+          targetEntityType: "financial_ledger",
+          reason: `Reconciliation worker detected ${balanceRes.rows.length} unbalanced ledger group(s).`,
+          afterJson: { unbalancedCount: balanceRes.rows.length },
+        });
+      }
+      if (orphaned.length > 0) {
+        discrepancies.push({ kind: "orphaned_settled_rewards", count: orphaned.length });
+      }
+      if (reorgOrRegression.length > 0) {
+        discrepancies.push({
+          kind: "reorg_or_confirmation_regression",
+          count: reorgOrRegression.length,
+        });
+      }
+      if (disagreements.length > 0) {
+        discrepancies.push({
+          kind: "independent_provider_disagreement",
+          count: disagreements.length,
+        });
+      }
+      if (unallocated.length > 0) {
+        discrepancies.push({ kind: "unallocated_crypto_receipts", count: unallocated.length });
+      }
+      if (deadLetters.length > 0) {
+        discrepancies.push({ kind: "dead_letter_reward_outbox", count: deadLetters.length });
+      }
+
+      const totalDiscrepancies =
+        balanceRes.rows.length +
+        orphaned.length +
+        reorgOrRegression.length +
+        disagreements.length +
+        unallocated.length +
+        deadLetters.length;
+
+      await this.dbHandle.db
+        .update(paymentReconciliationRuns)
+        .set({
+          status: totalDiscrepancies > 0 ? "completed_with_discrepancies" : "completed",
+          checkpointCursor: startedAt.toISOString(),
+          itemsScanned: txCountRow?.n ?? 0,
+          discrepanciesFound: totalDiscrepancies,
+          discrepancySummaryJson: discrepancies,
+          completedAt: new Date(),
+        })
+        .where(eq(paymentReconciliationRuns.id, runRow!.id));
+
+      return {
+        runId: runRow!.id,
+        transactionsChecked: txCountRow?.n ?? 0,
+        unbalancedCount: balanceRes.rows.length,
+        orphanedRewardCount: orphaned.length,
+        reorgOrRegressionCount: reorgOrRegression.length,
+        providerDisagreementCount: disagreements.length,
+        unallocatedReceiptCount: unallocated.length,
+        deadLetterOutboxCount: deadLetters.length,
+      };
+    } catch (err) {
+      await this.dbHandle.db
+        .update(paymentReconciliationRuns)
+        .set({
+          status: "failed",
+          errorMessage: err instanceof Error ? err.message.slice(0, 400) : "unknown_error",
+          completedAt: new Date(),
+        })
+        .where(eq(paymentReconciliationRuns.id, runRow!.id));
+      throw err;
     }
-
-    return {
-      transactionsChecked: txCountRow?.n ?? 0,
-      unbalancedCount: balanceRes.rows.length,
-      orphanedRewardCount: orphaned.length,
-    };
   }
 }

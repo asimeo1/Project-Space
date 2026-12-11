@@ -100,6 +100,88 @@ export const VERIFICATION_OUTCOMES = [
 ] as const;
 export type VerificationOutcome = (typeof VERIFICATION_OUTCOMES)[number];
 
+/** Phase 10 Extension: Normalized 6-state Verification Engine Outcome */
+export const VERIFICATION_OUTCOMES_V2 = [
+  "verified",
+  "pending",
+  "rejected",
+  "ambiguous",
+  "temporarily_unavailable",
+  "manual_review_required",
+] as const;
+export type VerificationOutcomeV2 = (typeof VERIFICATION_OUTCOMES_V2)[number];
+
+export const VERIFICATION_ALGORITHM_VERSION = "p10-ver-engine-v2" as const;
+
+export const VERIFICATION_ADAPTER_VERSIONS = {
+  stripe: "stripe-ver-v2",
+  paypal: "paypal-ver-v2",
+  crypto_btc: "btc-ver-v2",
+  crypto_ltc: "ltc-ver-v2",
+  crypto_eth: "eth-ver-v2",
+  crypto_sol: "sol-ver-v2",
+} as const;
+
+/** Exact 14 mandatory sequential verification layers */
+export const VERIFICATION_LAYER_KEYS = [
+  "L01_invoice_existence_and_ownership",
+  "L02_environment_isolation",
+  "L03_payment_method_and_provider_identity",
+  "L04_authenticity_and_independent_evidence",
+  "L05_network_and_asset_identity",
+  "L06_recipient_and_destination_match",
+  "L07_transfer_validity_and_execution_status",
+  "L08_exact_amount_and_currency_math",
+  "L09_confirmation_and_finality_depth",
+  "L10_reorg_replacement_and_double_spend_check",
+  "L11_quote_expiry_and_pricing_validity",
+  "L12_payment_attribution_and_single_allocation",
+  "L13_independent_source_crosscheck",
+  "L14_deterministic_financial_security_evaluation",
+] as const;
+export type VerificationLayerKey = (typeof VERIFICATION_LAYER_KEYS)[number];
+
+export const CRYPTO_TRANSFER_KINDS = [
+  "native_direct",
+  "internal_contract",
+  "token_transfer",
+  "fee_or_rent_only",
+] as const;
+export type CryptoTransferKind = (typeof CRYPTO_TRANSFER_KINDS)[number];
+
+export const ETH_CHAIN_IDS = {
+  ethereum_mainnet: 1,
+  ethereum_sepolia: 11155111,
+} as const;
+
+/** All 11 deterministic financial security signal families */
+export const FINANCIAL_SECURITY_SIGNAL_FAMILIES = [
+  "webhook_replay_or_forgery",
+  "duplicate_allocation_conflict",
+  "invoice_tampering_attempt",
+  "destination_substitution_attempt",
+  "abnormal_attempt_frequency",
+  "repeated_invalid_evidence",
+  "suspicious_refund_activity",
+  "account_compromise_indicator",
+  "admin_misuse_pattern",
+  "high_value_manual_review",
+  "destination_config_change",
+] as const;
+export type FinancialSecuritySignalFamily = (typeof FINANCIAL_SECURITY_SIGNAL_FAMILIES)[number];
+
+/** Watch-only receiving destination lifecycle states */
+export const CRYPTO_DESTINATION_ACTIVATION_STATES = [
+  "draft",
+  "pending_second_approval",
+  "verified_inactive",
+  "active",
+  "rotated_retired",
+  "revoked",
+] as const;
+export type CryptoDestinationActivationState =
+  (typeof CRYPTO_DESTINATION_ACTIVATION_STATES)[number];
+
 /** Orthogonal Axis 3: Independent Reward & Entitlement Delivery Lifecycle */
 export const REWARD_DELIVERY_STATUSES = [
   "not_ready",
@@ -458,6 +540,19 @@ export const PROVISIONAL_SUPPORTER_MILESTONES: readonly ProvisionalSupporterMile
   },
 ] as const;
 
+export function resolveSupporterMilestone(
+  verifiedUsdCents: number,
+): ProvisionalSupporterMilestoneSpec | null {
+  if (!Number.isFinite(verifiedUsdCents) || verifiedUsdCents < 500) return null;
+  let highest: ProvisionalSupporterMilestoneSpec | null = null;
+  for (const m of PROVISIONAL_SUPPORTER_MILESTONES) {
+    if (verifiedUsdCents >= m.thresholdUsdCents) {
+      highest = m;
+    }
+  }
+  return highest;
+}
+
 /**
  * Exact integer/BigInt financial arithmetic — ZERO IEEE-754 floating point!
  *
@@ -570,8 +665,12 @@ const PRIVATE_KEY_PATTERNS: ReadonlyArray<{ code: string; re: RegExp }> = [
   { code: "RAW_HEX_PRIVATE_KEY", re: /\b(?:0x)?[0-9a-fA-F]{64}\b/ },
   { code: "WIF_PRIVATE_KEY", re: /\b[5KL9c][1-9A-HJ-NP-Za-km-z]{50,51}\b/ },
   {
+    code: "SOLANA_SECRET_KEY_ARRAY",
+    re: /\[\s*(?:\d{1,3}\s*,\s*){31,63}\d{1,3}\s*\]/,
+  },
+  {
     code: "SEED_PHRASE_HINT",
-    re: /\b(?:seed\s*phrase|recovery\s*phrase|mnemonic|private\s*key)\s*[:=]\s*\S+/i,
+    re: /\b(?:seed\s*phrase|recovery\s*phrase|mnemonic|private\s*key|spending\s*key|wallet\s*password|passphrase)\s*[:=]\s*\S+/i,
   },
 ];
 
@@ -592,6 +691,190 @@ export function detectForbiddenPrivateKeyMaterial(
     return "POSSIBLE_SEED_PHRASE_WORDS";
   }
   return null;
+}
+
+export interface ChainValidationResult {
+  valid: boolean;
+  reasonCode: string | null;
+  normalizedValue: string;
+  addressKind?: string;
+}
+
+/**
+ * Chain-specific public receiving address validator for BTC, LTC, ETH, and SOL.
+ * Strictly validates network prefix / format and rejects any private key or spending credential.
+ */
+export function validateChainPublicAddress(
+  asset: CryptoAsset,
+  network: string,
+  address: string,
+): ChainValidationResult {
+  const trimmed = address.trim();
+  const forbidden = detectForbiddenPrivateKeyMaterial(trimmed);
+  if (forbidden) {
+    return {
+      valid: false,
+      reasonCode: `FORBIDDEN_SECRET_MATERIAL:${forbidden}`,
+      normalizedValue: "",
+    };
+  }
+  if (!trimmed) {
+    return { valid: false, reasonCode: "EMPTY_ADDRESS", normalizedValue: "" };
+  }
+
+  if (asset === "BTC") {
+    const isMainnet = network === CRYPTO_NETWORKS.BTC.mainnet;
+    const isTestnet = network === CRYPTO_NETWORKS.BTC.testnet;
+    if (!isMainnet && !isTestnet) {
+      return { valid: false, reasonCode: "INVALID_BTC_NETWORK", normalizedValue: "" };
+    }
+    const lower = trimmed.toLowerCase();
+    const expectedHrp = isMainnet ? "bc1" : "tb1";
+    if (lower.startsWith(expectedHrp) && /^[a-z0-9]{26,90}$/.test(lower)) {
+      return { valid: true, reasonCode: null, normalizedValue: lower, addressKind: "bech32" };
+    }
+    if (isMainnet && /^[13][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "base58" };
+    }
+    if (isTestnet && /^[mn2][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "base58" };
+    }
+    return { valid: false, reasonCode: "INVALID_BTC_ADDRESS_FOR_NETWORK", normalizedValue: "" };
+  }
+
+  if (asset === "LTC") {
+    const isMainnet = network === CRYPTO_NETWORKS.LTC.mainnet;
+    const isTestnet = network === CRYPTO_NETWORKS.LTC.testnet;
+    if (!isMainnet && !isTestnet) {
+      return { valid: false, reasonCode: "INVALID_LTC_NETWORK", normalizedValue: "" };
+    }
+    const lower = trimmed.toLowerCase();
+    const expectedHrp = isMainnet ? "ltc1" : "tltc1";
+    if (lower.startsWith(expectedHrp) && /^[a-z0-9]{28,90}$/.test(lower)) {
+      return { valid: true, reasonCode: null, normalizedValue: lower, addressKind: "bech32" };
+    }
+    if (isMainnet && /^[LM3][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "base58" };
+    }
+    if (isTestnet && /^[mnQ2][1-9A-HJ-NP-Za-km-z]{25,34}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "base58" };
+    }
+    return { valid: false, reasonCode: "INVALID_LTC_ADDRESS_FOR_NETWORK", normalizedValue: "" };
+  }
+
+  if (asset === "ETH") {
+    if (network !== CRYPTO_NETWORKS.ETH.mainnet && network !== CRYPTO_NETWORKS.ETH.testnet) {
+      return { valid: false, reasonCode: "INVALID_ETH_NETWORK", normalizedValue: "" };
+    }
+    if (/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
+      return {
+        valid: true,
+        reasonCode: null,
+        normalizedValue: trimmed.toLowerCase(),
+        addressKind: "evm_hex_20b",
+      };
+    }
+    return { valid: false, reasonCode: "INVALID_ETH_ADDRESS_FORMAT", normalizedValue: "" };
+  }
+
+  // SOL: Base58 Ed25519 public key (32 bytes -> 32..44 base58 chars; never a 64-byte secret key)
+  if (network !== CRYPTO_NETWORKS.SOL.mainnet && network !== CRYPTO_NETWORKS.SOL.testnet) {
+    return { valid: false, reasonCode: "INVALID_SOL_NETWORK", normalizedValue: "" };
+  }
+  if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(trimmed)) {
+    return {
+      valid: true,
+      reasonCode: null,
+      normalizedValue: trimmed,
+      addressKind: "ed25519_base58_pubkey",
+    };
+  }
+  return { valid: false, reasonCode: "INVALID_SOL_PUBKEY_FORMAT", normalizedValue: "" };
+}
+
+/**
+ * Validates a watch-only public descriptor (extended public key, public address pool, or single watch-only address).
+ * Rejects private keys, seed phrases, and mismatched network descriptors.
+ */
+export function validateWatchOnlyDescriptor(
+  asset: CryptoAsset,
+  network: string,
+  descriptor: string,
+): ChainValidationResult {
+  const trimmed = descriptor.trim();
+  const forbidden = detectForbiddenPrivateKeyMaterial(trimmed);
+  if (forbidden) {
+    return {
+      valid: false,
+      reasonCode: `FORBIDDEN_SECRET_MATERIAL:${forbidden}`,
+      normalizedValue: "",
+    };
+  }
+  if (!trimmed || trimmed.length > 512) {
+    return { valid: false, reasonCode: "INVALID_DESCRIPTOR_LENGTH", normalizedValue: "" };
+  }
+
+  // Allow synthetic local watch-only markers explicitly prefixed with `watchonly:` or `xpub`/`zpub`/`tpub`/`Ltub`
+  if (trimmed.startsWith("watchonly:")) {
+    if (trimmed.length < 16) {
+      return { valid: false, reasonCode: "WATCHONLY_DESCRIPTOR_TOO_SHORT", normalizedValue: "" };
+    }
+    return {
+      valid: true,
+      reasonCode: null,
+      normalizedValue: trimmed,
+      addressKind: "watchonly_descriptor",
+    };
+  }
+
+  if (asset === "BTC") {
+    const isMainnet = network === CRYPTO_NETWORKS.BTC.mainnet;
+    const allowedPrefixes = isMainnet ? /^(?:xpub|ypub|zpub)/ : /^(?:tpub|upub|vpub)/;
+    if (allowedPrefixes.test(trimmed) && /^[1-9A-HJ-NP-Za-km-z]{80,120}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "bip32_xpub" };
+    }
+    return validateChainPublicAddress(asset, network, trimmed);
+  }
+
+  if (asset === "LTC") {
+    const isMainnet = network === CRYPTO_NETWORKS.LTC.mainnet;
+    const allowedPrefixes = isMainnet ? /^(?:Ltub|Mtub|xpub|zpub)/ : /^(?:ttub|tpub|vpub)/;
+    if (allowedPrefixes.test(trimmed) && /^[1-9A-HJ-NP-Za-km-z]{80,120}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "ltc_xpub" };
+    }
+    return validateChainPublicAddress(asset, network, trimmed);
+  }
+
+  if (asset === "ETH") {
+    if (/^(?:xpub|tpub)[1-9A-HJ-NP-Za-km-z]{80,120}$/.test(trimmed)) {
+      return { valid: true, reasonCode: null, normalizedValue: trimmed, addressKind: "evm_xpub" };
+    }
+    return validateChainPublicAddress(asset, network, trimmed);
+  }
+
+  // SOL: Ed25519 does not support non-hardened BIP32 public-key child derivation; require single watch-only
+  // public key or explicit `solpool:<pubkey1>,<pubkey2>,...` watch-only address pool.
+  if (trimmed.startsWith("solpool:")) {
+    const parts = trimmed
+      .slice("solpool:".length)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) {
+      return { valid: false, reasonCode: "EMPTY_SOL_ADDRESS_POOL", normalizedValue: "" };
+    }
+    for (const p of parts) {
+      const check = validateChainPublicAddress("SOL", network, p);
+      if (!check.valid) return check;
+    }
+    return {
+      valid: true,
+      reasonCode: null,
+      normalizedValue: trimmed,
+      addressKind: "sol_watchonly_pool",
+    };
+  }
+  return validateChainPublicAddress("SOL", network, trimmed);
 }
 
 /**

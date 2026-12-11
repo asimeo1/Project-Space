@@ -292,14 +292,34 @@ test.describe("Phase 10 Payments, Lifetime Pro, Watch-Only Crypto QR, Supporter 
     });
     expect(adminFont.toLowerCase()).toContain("verdana");
 
-    // Verify key operational views load cleanly
-    for (const viewId of ["transactions", "invoices", "refunds", "audit-exports"]) {
+    // Verify key operational views load cleanly including Views 23 & 24 (Verification Diagnostics & Reconciliation Health)
+    for (const viewId of [
+      "transactions",
+      "invoices",
+      "refunds",
+      "audit_exports",
+      "verification_diagnostics",
+      "reconciliation_health",
+    ]) {
       const navBtn = ownerPage.getByTestId(`finance-view-${viewId}`);
       if (await navBtn.isVisible()) {
         await navBtn.click();
-        await ownerPage.waitForTimeout(200);
+        await ownerPage.waitForTimeout(250);
       }
     }
+
+    await ownerPage.getByTestId("finance-view-verification_diagnostics").click();
+    await expect(ownerPage.getByTestId("finance-panel-verification-diagnostics")).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(ownerPage.getByTestId("finance-panel-verification-diagnostics")).toContainText(
+      "Force-Success Overrides: Disabled",
+    );
+
+    await ownerPage.getByTestId("finance-view-reconciliation_health").click();
+    await expect(ownerPage.getByTestId("finance-panel-reconciliation-health")).toBeVisible({
+      timeout: 10_000,
+    });
 
     await ownerCtx.close();
   });

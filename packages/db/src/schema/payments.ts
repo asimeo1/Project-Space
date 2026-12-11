@@ -357,6 +357,16 @@ export const cryptoBlockchainObservations = appSchema.table(
     isReorged: boolean("is_reorged").notNull().default(false),
     replacedByTxHash: text("replaced_by_tx_hash"),
     isSynthetic: boolean("is_synthetic").notNull().default(false),
+    chainId: integer("chain_id"),
+    slotNumber: bigint("slot_number", { mode: "number" }),
+    instructionIndex: integer("instruction_index").notNull().default(0),
+    transferKind: text("transfer_kind").notNull().default("native_direct"),
+    doubleSpendConflict: boolean("double_spend_conflict").notNull().default(false),
+    sourceProviderKey: text("source_provider_key").notNull().default("local_watcher_primary"),
+    upstreamOperatorId: text("upstream_operator_id")
+      .notNull()
+      .default("local_synthetic_operator_a"),
+    previousConfirmations: integer("previous_confirmations").notNull().default(0),
     observedAt: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -401,6 +411,31 @@ export const paymentVerificationRecords = appSchema.table(
       .notNull()
       .default({}),
     policyVersion: text("policy_version").notNull().default("p10-ver-v1"),
+    algorithmVersion: text("algorithm_version").notNull().default("p10-ver-engine-v2"),
+    adapterKey: text("adapter_key").notNull().default("legacy"),
+    adapterVersion: text("adapter_version").notNull().default("v1"),
+    verificationOutcomeV2: text("verification_outcome_v2").notNull().default("pending"),
+    expectedRecipient: text("expected_recipient"),
+    observedRecipient: text("observed_recipient"),
+    expectedAmount: text("expected_amount"),
+    observedAmount: text("observed_amount"),
+    expectedAsset: text("expected_asset"),
+    observedAsset: text("observed_asset"),
+    expectedNetwork: text("expected_network"),
+    observedNetwork: text("observed_network"),
+    confirmationEvidenceJson: jsonb("confirmation_evidence_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    layerResultsJson: jsonb("layer_results_json")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
+    securityEvalJson: jsonb("security_eval_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    evidenceRefsJson: jsonb("evidence_refs_json").$type<string[]>().notNull().default([]),
     verifiedFiatMinor: bigint("verified_fiat_minor", { mode: "number" }).notNull().default(0),
     verifiedCryptoAtomic: numeric("verified_crypto_atomic", { precision: 38, scale: 0 }),
     providerTxRef: text("provider_tx_ref"),
@@ -829,4 +864,91 @@ export const financialAuditEvents = appSchema.table(
       t.createdAt,
     ),
   ],
+);
+
+export const paymentProviderObservations = appSchema.table(
+  "payment_provider_observations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    invoiceId: uuid("invoice_id").references(() => paymentInvoices.id, { onDelete: "restrict" }),
+    adapterKey: text("adapter_key").notNull(),
+    adapterVersion: text("adapter_version").notNull(),
+    sourceProviderKey: text("source_provider_key").notNull(),
+    upstreamOperatorId: text("upstream_operator_id").notNull(),
+    environment: text("environment").notNull().default("local"),
+    isSynthetic: boolean("is_synthetic").notNull().default(false),
+    externalTxRef: text("external_tx_ref"),
+    observedStatus: text("observed_status").notNull(),
+    observedRecipient: text("observed_recipient"),
+    observedAmount: text("observed_amount"),
+    observedAsset: text("observed_asset"),
+    observedNetwork: text("observed_network"),
+    confirmations: integer("confirmations").notNull().default(0),
+    blockOrSlotRef: text("block_or_slot_ref"),
+    disagreementDetected: boolean("disagreement_detected").notNull().default(false),
+    evidenceHashSha256: text("evidence_hash_sha256").notNull(),
+    normalizedEvidenceJson: jsonb("normalized_evidence_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("pay_prov_obs_invoice_idx").on(t.invoiceId, t.observedAt),
+    index("pay_prov_obs_disagreement_idx").on(t.disagreementDetected, t.observedAt),
+  ],
+);
+
+export const paymentReconciliationRuns = appSchema.table(
+  "payment_reconciliation_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runType: text("run_type").notNull(),
+    workerName: text("worker_name").notNull(),
+    environment: text("environment").notNull().default("local"),
+    status: text("status").notNull().default("running"),
+    checkpointCursor: text("checkpoint_cursor"),
+    itemsScanned: integer("items_scanned").notNull().default(0),
+    discrepanciesFound: integer("discrepancies_found").notNull().default(0),
+    discrepanciesResolved: integer("discrepancies_resolved").notNull().default(0),
+    retryCount: integer("retry_count").notNull().default(0),
+    discrepancySummaryJson: jsonb("discrepancy_summary_json")
+      .$type<Array<Record<string, unknown>>>()
+      .notNull()
+      .default([]),
+    errorMessage: text("error_message"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [index("pay_recon_runs_started_idx").on(t.startedAt)],
+);
+
+export const cryptoDestinationActivations = appSchema.table(
+  "crypto_destination_activations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    destinationId: uuid("destination_id")
+      .notNull()
+      .references(() => cryptoReceivingDestinations.id, { onDelete: "restrict" }),
+    assetCode: text("asset_code").notNull(),
+    network: text("network").notNull(),
+    environment: text("environment").notNull(),
+    configVersion: integer("config_version").notNull().default(1),
+    activationState: text("activation_state").notNull(),
+    descriptorFingerprint: text("descriptor_fingerprint").notNull(),
+    chainValidationJson: jsonb("chain_validation_json")
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
+    independentVerificationRef: text("independent_verification_ref"),
+    proposedByUserId: uuid("proposed_by_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    approvedByUserId: uuid("approved_by_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("crypto_dest_act_dest_idx").on(t.destinationId, t.createdAt)],
 );

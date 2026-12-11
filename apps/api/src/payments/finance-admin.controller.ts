@@ -61,6 +61,15 @@ const configApproveSchema = z.object({
   rawWatchOnlyDescriptor: z.string().max(512).optional(),
 });
 
+const diagnosticsReverifySchema = z.object({
+  invoiceId: z.string().uuid(),
+  reason: z.string().min(6).max(400),
+});
+
+const diagnosticsReasonSchema = z.object({
+  reason: z.string().min(6).max(400),
+});
+
 @Controller("admin/finance")
 @UseGuards(AuthSessionGuard, RbacPermissionGuard)
 export class FinanceAdminController {
@@ -301,5 +310,63 @@ export class FinanceAdminController {
       providerKey,
       isSynthetic: isSynthetic === undefined ? undefined : isSynthetic === "true",
     });
+  }
+
+  @Get("diagnostics")
+  @Header("Cache-Control", "no-store")
+  @RequirePermission("finance.overview.read")
+  async getVerificationDiagnostics() {
+    return this.adminService.getVerificationDiagnostics();
+  }
+
+  @Post("diagnostics/reverify")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AuthCsrfGuard)
+  @RequirePermission("finance.reconcile.execute", { requireStepUp: true })
+  async safeRerunVerification(@Req() req: AuthRequest, @Body() body: unknown) {
+    const parsed = diagnosticsReverifySchema.safeParse(body);
+    if (!parsed.success) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_REVERIFY_INPUT",
+        message: "Provide valid invoiceId and documented reason.",
+      });
+    }
+    return this.adminService.safeRerunVerification(req.authSession!, parsed.data);
+  }
+
+  @Post("diagnostics/reconcile-check")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AuthCsrfGuard)
+  @RequirePermission("finance.reconcile.execute", { requireStepUp: true })
+  async runDiagnosticsReconciliation(@Req() req: AuthRequest, @Body() body: unknown) {
+    const parsed = diagnosticsReasonSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_DIAGNOSTICS_REASON",
+        message: "Provide a documented reason for running reconciliation check.",
+      });
+    }
+    return this.adminService.runDiagnosticsReconciliation(req.authSession!, parsed.data);
+  }
+
+  @Post("diagnostics/retry-dead-letter")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AuthCsrfGuard)
+  @RequirePermission("finance.reconcile.execute", { requireStepUp: true })
+  async retryDeadLetterDeliveries(@Req() req: AuthRequest, @Body() body: unknown) {
+    const parsed = diagnosticsReasonSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_DIAGNOSTICS_REASON",
+        message: "Provide a documented reason for retrying dead-letter deliveries.",
+      });
+    }
+    return this.adminService.retryDeadLetterDeliveries(req.authSession!, parsed.data);
   }
 }

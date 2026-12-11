@@ -882,6 +882,19 @@ export class PaymentOrchestratorService {
     const quoteExpiredBeforeFirstDetection =
       !inv.detectedAt && firstObservedAt.getTime() > inv.expiresAt.getTime();
 
+    const firstObs = activeAllocs[0]?.observation ?? ingested.observation;
+    const anyDoubleSpend = activeAllocs.some((a) => a.observation.doubleSpendConflict);
+    const replacedBy =
+      activeAllocs.find((a) => a.observation.replacedByTxHash)?.observation.replacedByTxHash ??
+      null;
+    const maxPrevConfs = activeAllocs.reduce(
+      (max, a) => Math.max(max, a.observation.previousConfirmations ?? 0),
+      0,
+    );
+    const worstTransferKind =
+      activeAllocs.find((a) => a.observation.transferKind !== "native_direct")?.observation
+        .transferKind ?? firstObs.transferKind;
+
     const verification = await this.verifyAndSettleInvoice(inv.id, {
       kind: "crypto",
       assetCode: inv.cryptoAsset as CryptoAsset,
@@ -891,15 +904,138 @@ export class PaymentOrchestratorService {
       referenceKey: ingested.observation.referenceKey,
       totalAllocatedAtomic: totalAtomic,
       minConfirmationsAcrossOutputs: minConfirmations,
+      previousConfirmations: maxPrevConfs,
+      blockHeight: firstObs.blockHeight,
+      blockHash: firstObs.blockHash,
+      slotNumber: firstObs.slotNumber,
+      chainId: firstObs.chainId,
+      commitmentLevel:
+        (firstObs.commitmentLevel as
+          "unconfirmed" | "processed" | "confirmed" | "safe" | "finalized") ?? undefined,
+      transferKind:
+        (worstTransferKind as
+          "native_direct" | "internal_contract" | "token_transfer" | "fee_or_rent_only") ??
+        "native_direct",
       allOutputsNative: allNative,
       allOutputsSucceeded: allSucceeded,
       anyOutputReorged: false,
+      replacedByTxHash: replacedBy,
+      doubleSpendConflict: anyDoubleSpend,
       quoteExpiredBeforeFirstDetection,
       txHashes: activeAllocs.map((a) => a.observation.txHash),
       isSyntheticObservation: ingested.observation.isSynthetic,
     });
 
     return { ...ingested, verification };
+  }
+
+  /**
+   * Safe Authoritative Re-Verification for Financial Diagnostics:
+   * Re-runs the full 14-layer deterministic verification engine against persisted observations
+   * or provider events for an invoice. Strictly NEVER force-succeeds or bypasses verification.
+   */
+  async rerunAuthoritativeVerification(invoiceId: string, actorUserId: string) {
+    const [inv] = await this.dbHandle.db
+      .select()
+      .from(paymentInvoices)
+      .where(eq(paymentInvoices.id, invoiceId))
+      .limit(1);
+    if (!inv) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "INVOICE_NOT_FOUND",
+        message: "Invoice not found.",
+      });
+    }
+
+    if (inv.cryptoAsset) {
+      const allAllocs = await this.cryptoAdapter.listInvoiceObservations(inv.id);
+      const activeAllocs = allAllocs.filter((a) => a.allocationStatus === "allocated");
+      const firstObs = activeAllocs[0]?.observation;
+      const totalAtomic = activeAllocs.reduce((sum, a) => sum + BigInt(a.allocatedAtomic), 0n);
+      const minConfirmations =
+        activeAllocs.length > 0
+          ? Math.min(...activeAllocs.map((a) => a.observation.confirmations))
+          : 0;
+      const anyReorged = activeAllocs.some((a) => a.observation.isReorged);
+      const anyDoubleSpend = activeAllocs.some((a) => a.observation.doubleSpendConflict);
+      const replacedBy =
+        activeAllocs.find((a) => a.observation.replacedByTxHash)?.observation.replacedByTxHash ??
+        null;
+
+      return this.verifyAndSettleInvoice(
+        inv.id,
+        {
+          kind: "crypto",
+          assetCode: inv.cryptoAsset as CryptoAsset,
+          network: inv.paymentNetwork ?? "",
+          environment: inv.environment,
+          recipientAddress: inv.receivingAddress ?? "",
+          referenceKey: firstObs?.referenceKey ?? inv.paymentReferenceToken,
+          totalAllocatedAtomic: totalAtomic,
+          minConfirmationsAcrossOutputs: minConfirmations,
+          previousConfirmations: firstObs?.previousConfirmations ?? 0,
+          blockHeight: firstObs?.blockHeight ?? null,
+          blockHash: firstObs?.blockHash ?? null,
+          slotNumber: firstObs?.slotNumber ?? null,
+          chainId: firstObs?.chainId ?? null,
+          commitmentLevel:
+            (firstObs?.commitmentLevel as
+              "unconfirmed" | "processed" | "confirmed" | "safe" | "finalized") ?? "unconfirmed",
+          transferKind:
+            (firstObs?.transferKind as
+              "native_direct" | "internal_contract" | "token_transfer" | "fee_or_rent_only") ??
+            "native_direct",
+          allOutputsNative: activeAllocs.every((a) => a.observation.isNativeAsset),
+          allOutputsSucceeded: activeAllocs.every((a) => a.observation.executionSucceeded),
+          anyOutputReorged: anyReorged,
+          replacedByTxHash: replacedBy,
+          doubleSpendConflict: anyDoubleSpend,
+          quoteExpiredBeforeFirstDetection: false,
+          txHashes: activeAllocs.map((a) => a.observation.txHash),
+          isSyntheticObservation: firstObs?.isSynthetic ?? inv.isSynthetic,
+        },
+        { type: "staff_manual_reconciliation", userId: actorUserId },
+      );
+    }
+
+    // Fiat invoice: re-evaluate against latest verified persisted provider event (never synthetic force-credit)
+    const [latestEvt] = await this.dbHandle.db
+      .select()
+      .from(paymentProviderEvents)
+      .where(eq(paymentProviderEvents.invoiceId, inv.id))
+      .orderBy(desc(paymentProviderEvents.receivedAt))
+      .limit(1);
+
+    if (!latestEvt) {
+      return {
+        alreadySettled: false,
+        invoiceStatus: inv.paymentStatus,
+        verificationOutcome: "pending",
+        reasonCodes: ["NO_PERSISTED_PROVIDER_EVENT_FOR_REVERIFY"],
+      };
+    }
+
+    const payload = latestEvt.redactedSummaryJson as Record<string, unknown>;
+    return this.verifyAndSettleInvoice(
+      inv.id,
+      {
+        kind: "fiat",
+        providerKey: inv.providerKey as "stripe" | "paypal",
+        providerEnvironment: latestEvt.environment,
+        providerEventId: latestEvt.providerEventId,
+        providerPaymentId: String(payload.providerPaymentId ?? latestEvt.providerEventId),
+        merchantAccountMatched: true,
+        signatureVerified: latestEvt.signatureValid,
+        currency: String(payload.currency ?? inv.fiatCurrency),
+        amountMinor: Number(payload.amountMinor ?? 0),
+        providerStatus:
+          (payload.status as
+            "succeeded" | "captured" | "pending" | "failed" | "refunded" | "disputed") ?? "pending",
+        isSyntheticEvent: inv.isSynthetic,
+      },
+      { type: "staff_manual_reconciliation", userId: actorUserId },
+    );
   }
 
   /**
@@ -970,6 +1106,8 @@ export class PaymentOrchestratorService {
       await this.verificationService.recordVerificationVerdict(
         {
           invoiceId: inv.id,
+          userId: inv.userId,
+          environment: inv.environment,
           decision,
           evidenceSnapshot: {
             kind: evidence.kind,

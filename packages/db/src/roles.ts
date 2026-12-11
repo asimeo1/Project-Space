@@ -242,6 +242,8 @@ const API_MUTABLE_TABLES = [
   "discord_account_links",
   "discord_sync_jobs",
   "payment_support_cases",
+  "payment_reconciliation_runs",
+  "crypto_destination_activations",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -258,6 +260,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "progression_admin_actions",
   "theme_admin_actions",
   "payment_verification_records",
+  "payment_provider_observations",
   "financial_ledger_transactions",
   "financial_ledger_postings",
   "financial_audit_events",
@@ -999,13 +1002,13 @@ export async function provisionDatabaseRoles(
     // Strict least-privilege: append-only ledger & audit tables get INSERT+SELECT ONLY (zero UPDATE/DELETE);
     // zero access to account credentials, sessions, MFA secrets, private messages, or drafts.
     await client.query(
-      `GRANT SELECT ON "app"."payment_products", "app"."payment_pricing_versions", "app"."financial_ledger_accounts", "app"."supporter_milestone_configs", "app"."crypto_receiving_destinations", "app"."crypto_address_allocations", "app"."exchange_rate_snapshots" TO ${workerIdent}`,
+      `GRANT SELECT ON "app"."payment_products", "app"."payment_pricing_versions", "app"."financial_ledger_accounts", "app"."supporter_milestone_configs", "app"."crypto_receiving_destinations", "app"."crypto_address_allocations", "app"."exchange_rate_snapshots", "app"."crypto_destination_activations" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT, INSERT ON "app"."payment_verification_records", "app"."financial_ledger_transactions", "app"."financial_ledger_postings", "app"."financial_audit_events" TO ${workerIdent}`,
+      `GRANT SELECT, INSERT ON "app"."payment_verification_records", "app"."payment_provider_observations", "app"."financial_ledger_transactions", "app"."financial_ledger_postings", "app"."financial_audit_events" TO ${workerIdent}`,
     );
     await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs" TO ${workerIdent}`,
+      `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs", "app"."payment_reconciliation_runs" TO ${workerIdent}`,
     );
     await client.query(`GRANT DELETE ON "app"."supporter_leaderboard_entries" TO ${workerIdent}`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);

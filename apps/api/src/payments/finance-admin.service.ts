@@ -1,5 +1,8 @@
 import { HttpStatus } from "@nestjs/common";
 import {
+  cryptoBlockchainObservations,
+  cryptoDestinationActivations,
+  cryptoTransactionAllocations,
   discordAccountLinks,
   discordSyncJobs,
   exchangeRateSnapshots,
@@ -7,6 +10,7 @@ import {
   financialConfigRevisions,
   financialLedgerTransactions,
   membershipEntitlementGrants,
+  outboxEvents,
   paymentDisputes,
   paymentExceptions,
   paymentInvoices,
@@ -14,6 +18,8 @@ import {
   paymentProducts,
   paymentProviderConfigs,
   paymentProviderEvents,
+  paymentProviderObservations,
+  paymentReconciliationRuns,
   paymentRefunds,
   paymentSecuritySignals,
   paymentSupportCases,
@@ -975,5 +981,252 @@ export class FinanceAdminService {
       csv: [header, ...lines].join("\n"),
       rowCount: rows.length,
     };
+  }
+
+  /**
+   * View 23 & 24: Financial Verification Diagnostics & Reconciliation Health
+   * Exposes structured 14-layer verification attempts, multi-source provider disagreements,
+   * duplicate allocation conflicts, unallocated receipts, deterministic security signals,
+   * watch-only destination activation history, reconciliation runs, and dead-letter outbox state.
+   */
+  async getVerificationDiagnostics() {
+    const [
+      verificationAttempts,
+      providerObservations,
+      unallocatedReceipts,
+      allocationConflicts,
+      securitySignals,
+      reconciliationRuns,
+      deadLetterOutbox,
+      destinationActivations,
+    ] = await Promise.all([
+      this.dbHandle.db
+        .select()
+        .from(paymentVerificationRecords)
+        .orderBy(desc(paymentVerificationRecords.createdAt))
+        .limit(40),
+      this.dbHandle.db
+        .select()
+        .from(paymentProviderObservations)
+        .orderBy(desc(paymentProviderObservations.observedAt))
+        .limit(40),
+      this.dbHandle.db
+        .select({
+          allocation: cryptoTransactionAllocations,
+          observation: cryptoBlockchainObservations,
+        })
+        .from(cryptoTransactionAllocations)
+        .innerJoin(
+          cryptoBlockchainObservations,
+          eq(cryptoTransactionAllocations.observationId, cryptoBlockchainObservations.id),
+        )
+        .where(eq(cryptoTransactionAllocations.allocationStatus, "unallocated_receipt"))
+        .orderBy(desc(cryptoTransactionAllocations.createdAt))
+        .limit(30),
+      this.dbHandle.db
+        .select()
+        .from(paymentExceptions)
+        .orderBy(desc(paymentExceptions.createdAt))
+        .limit(30),
+      this.dbHandle.db
+        .select()
+        .from(paymentSecuritySignals)
+        .orderBy(desc(paymentSecuritySignals.createdAt))
+        .limit(30),
+      this.dbHandle.db
+        .select()
+        .from(paymentReconciliationRuns)
+        .orderBy(desc(paymentReconciliationRuns.startedAt))
+        .limit(25),
+      this.dbHandle.db
+        .select()
+        .from(outboxEvents)
+        .where(
+          and(
+            eq(outboxEvents.eventType, "payment.rewards.deliver"),
+            eq(outboxEvents.status, "failed"),
+          ),
+        )
+        .orderBy(desc(outboxEvents.createdAt))
+        .limit(25),
+      this.dbHandle.db
+        .select()
+        .from(cryptoDestinationActivations)
+        .orderBy(desc(cryptoDestinationActivations.createdAt))
+        .limit(25),
+    ]);
+
+    const providerDisagreements = providerObservations.filter((o) => o.disagreementDetected);
+
+    return {
+      algorithmVersion: "p10-ver-engine-v2",
+      forceSuccessOverridesEnabled: false,
+      summary: {
+        totalRecentVerificationAttempts: verificationAttempts.length,
+        providerDisagreementsCount: providerDisagreements.length,
+        unallocatedReceiptsCount: unallocatedReceipts.length,
+        openExceptionsCount: allocationConflicts.filter((e) => e.status === "open").length,
+        openSecuritySignalsCount: securitySignals.filter((s) => s.status === "open").length,
+        deadLetterOutboxCount: deadLetterOutbox.length,
+        recentReconciliationRunsCount: reconciliationRuns.length,
+      },
+      verificationAttempts,
+      providerDisagreements,
+      providerObservations,
+      unallocatedReceipts,
+      allocationConflicts,
+      securitySignals,
+      reconciliationRuns,
+      deadLetterOutbox,
+      destinationActivations,
+    };
+  }
+
+  /**
+   * Safe Diagnostics Action: Re-run authoritative 14-layer verification for an invoice.
+   * Strictly NEVER force-succeeds or bypasses verification.
+   */
+  async safeRerunVerification(
+    actor: ValidatedSessionContext,
+    input: { invoiceId: string; reason: string },
+  ) {
+    const result = await this.orchestrator.rerunAuthoritativeVerification(
+      input.invoiceId,
+      actor.userId,
+    );
+    await this.logFinanceAudit({
+      actorUserId: actor.userId,
+      actionType: "diagnostics.safe_reverify_executed",
+      targetEntityType: "payment_invoice",
+      targetEntityId: input.invoiceId,
+      reason: input.reason,
+      after: result as Record<string, unknown>,
+    });
+    return result;
+  }
+
+  /**
+   * Safe Diagnostics Action: Trigger an audited post-settlement reconciliation check.
+   */
+  async runDiagnosticsReconciliation(actor: ValidatedSessionContext, input: { reason: string }) {
+    const startedAt = new Date();
+    const [runRow] = await this.dbHandle.db
+      .insert(paymentReconciliationRuns)
+      .values({
+        runType: "manual_diagnostics_run",
+        workerName: "FinanceAdminDiagnostics",
+        environment: "local",
+        status: "running",
+        startedAt,
+      })
+      .returning({ id: paymentReconciliationRuns.id });
+
+    const balanceRes = await this.dbHandle.db.execute(sql`
+      SELECT p.transaction_id, p.asset_code
+      FROM app.financial_ledger_postings p
+      GROUP BY p.transaction_id, p.asset_code
+      HAVING SUM(CASE WHEN p.direction = 'debit' THEN p.amount_units ELSE 0 END)
+          <> SUM(CASE WHEN p.direction = 'credit' THEN p.amount_units ELSE 0 END)
+      LIMIT 50
+    `);
+
+    const [txCountRow] = await this.dbHandle.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(financialLedgerTransactions);
+
+    const orphaned = await this.dbHandle.db
+      .select({ id: paymentInvoices.id })
+      .from(paymentInvoices)
+      .where(
+        and(
+          eq(paymentInvoices.paymentStatus, "settled"),
+          eq(paymentInvoices.rewardStatus, "not_ready"),
+        ),
+      )
+      .limit(50);
+
+    const disagreements = await this.dbHandle.db
+      .select({ id: paymentProviderObservations.id })
+      .from(paymentProviderObservations)
+      .where(eq(paymentProviderObservations.disagreementDetected, true))
+      .limit(50);
+
+    const discrepancies: Array<Record<string, unknown>> = [];
+    if (balanceRes.rows.length > 0) {
+      discrepancies.push({ kind: "unbalanced_ledger_groups", count: balanceRes.rows.length });
+    }
+    if (orphaned.length > 0) {
+      discrepancies.push({ kind: "orphaned_settled_rewards", count: orphaned.length });
+    }
+    if (disagreements.length > 0) {
+      discrepancies.push({ kind: "provider_disagreements", count: disagreements.length });
+    }
+
+    const totalFound = balanceRes.rows.length + orphaned.length + disagreements.length;
+    await this.dbHandle.db
+      .update(paymentReconciliationRuns)
+      .set({
+        status: totalFound > 0 ? "completed_with_discrepancies" : "completed",
+        checkpointCursor: startedAt.toISOString(),
+        itemsScanned: txCountRow?.n ?? 0,
+        discrepanciesFound: totalFound,
+        discrepancySummaryJson: discrepancies,
+        completedAt: new Date(),
+      })
+      .where(eq(paymentReconciliationRuns.id, runRow!.id));
+
+    await this.logFinanceAudit({
+      actorUserId: actor.userId,
+      actionType: "diagnostics.reconciliation_run_executed",
+      targetEntityType: "payment_reconciliation_run",
+      targetEntityId: runRow!.id,
+      reason: input.reason,
+      after: { totalFound, discrepancies },
+    });
+
+    return {
+      runId: runRow!.id,
+      transactionsChecked: txCountRow?.n ?? 0,
+      discrepanciesFound: totalFound,
+      discrepancies,
+    };
+  }
+
+  /**
+   * Safe Diagnostics Action: Retry dead-letter reward outbox deliveries without force-crediting money.
+   */
+  async retryDeadLetterDeliveries(actor: ValidatedSessionContext, input: { reason: string }) {
+    const now = new Date();
+    const deadLetters = await this.dbHandle.db
+      .select({ id: outboxEvents.id })
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.eventType, "payment.rewards.deliver"),
+          eq(outboxEvents.status, "failed"),
+        ),
+      )
+      .limit(25);
+
+    for (const evt of deadLetters) {
+      await this.dbHandle.db
+        .update(outboxEvents)
+        .set({
+          status: "pending",
+          nextAttemptAt: now,
+          lastError: null,
+        })
+        .where(eq(outboxEvents.id, evt.id));
+    }
+
+    await this.logFinanceAudit({
+      actorUserId: actor.userId,
+      actionType: "diagnostics.dead_letter_retry_requeued",
+      targetEntityType: "outbox_events",
+      reason: input.reason,
+      after: { requeuedCount: deadLetters.length },
+    });
+
+    return { requeuedCount: deadLetters.length };
   }
 }

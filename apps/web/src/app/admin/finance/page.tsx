@@ -26,7 +26,9 @@ type FinanceAdminViewKey =
   | "providers"
   | "products_pricing"
   | "security_alerts"
-  | "audit_exports";
+  | "audit_exports"
+  | "verification_diagnostics"
+  | "reconciliation_health";
 
 const FINANCE_VIEWS: ReadonlyArray<{ id: FinanceAdminViewKey; label: string }> = [
   { id: "overview", label: "1. Financial Overview" },
@@ -51,6 +53,8 @@ const FINANCE_VIEWS: ReadonlyArray<{ id: FinanceAdminViewKey; label: string }> =
   { id: "products_pricing", label: "20. Products & Pricing" },
   { id: "security_alerts", label: "21. Security Alerts" },
   { id: "audit_exports", label: "22. Audit Logs & CSV" },
+  { id: "verification_diagnostics", label: "23. Verification Diagnostics" },
+  { id: "reconciliation_health", label: "24. Reconciliation & Health" },
 ];
 
 function FinanceAdminWorkspace() {
@@ -74,6 +78,9 @@ function FinanceAdminWorkspace() {
   const [configData, setConfigData] = useState<Record<string, unknown> | null>(null);
   const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
   const [exportedCsv, setExportedCsv] = useState<string | null>(null);
+  const [diagnosticsData, setDiagnosticsData] = useState<Record<string, unknown> | null>(null);
+  const [diagInvoiceId, setDiagInvoiceId] = useState("");
+  const [diagReason, setDiagReason] = useState("");
 
   // Forms for privileged step-up actions
   const [compUserId, setCompUserId] = useState("");
@@ -140,6 +147,10 @@ function FinanceAdminWorkspace() {
       );
       if (res.ok) setAuditLogs(res.data.items);
       else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "verification_diagnostics" || view === "reconciliation_health") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/diagnostics");
+      if (res.ok) setDiagnosticsData(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
     }
 
     setLoading(false);
@@ -160,6 +171,64 @@ function FinanceAdminWorkspace() {
     );
     if (res.ok) setInspectedInvoice(res.data);
     else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+  }
+
+  async function handleSafeReverify(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest("/diagnostics/reverify", {
+      method: "POST",
+      csrfToken: rbac.csrfToken,
+      body: { invoiceId: diagInvoiceId.trim(), reason: diagReason.trim() },
+    });
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg("Authoritative 14-layer verification re-executed (no force-success override).");
+      void loadViewData("verification_diagnostics");
+    }
+  }
+
+  async function handleRunReconciliationCheck() {
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest("/diagnostics/reconcile-check", {
+      method: "POST",
+      csrfToken: rbac.csrfToken,
+      body: { reason: "Staff-initiated diagnostics reconciliation health scan" },
+    });
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg("Post-settlement reconciliation check completed and persisted.");
+      void loadViewData("reconciliation_health");
+    }
+  }
+
+  async function handleRetryDeadLetters() {
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest<{ requeuedCount: number }>(
+      "/diagnostics/retry-dead-letter",
+      {
+        method: "POST",
+        csrfToken: rbac.csrfToken,
+        body: { reason: "Staff-initiated safe dead-letter outbox retry" },
+      },
+    );
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg(`Requeued ${res.data.requeuedCount} dead-letter reward outbox event(s).`);
+      void loadViewData("reconciliation_health");
+    }
   }
 
   async function handleGrantCompPro(e: React.FormEvent) {
@@ -768,6 +837,159 @@ function FinanceAdminWorkspace() {
               }}
             >
               {JSON.stringify(auditLogs, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {!loading && activeView === "verification_diagnostics" && diagnosticsData && (
+        <div className="admin-panel" data-testid="finance-panel-verification-diagnostics">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              14-Layer Payment Verification Diagnostics ({String(diagnosticsData.algorithmVersion)})
+            </h3>
+            <span className="admin-badge">Force-Success Overrides: Disabled</span>
+          </div>
+          <div className="admin-panel-body">
+            <p style={{ marginTop: 0, fontSize: "12px", color: "#334155" }}>
+              Inspect structured 14-layer verification attempts, adapter versions, independent
+              multi-source provider disagreements, duplicate allocation conflicts, unallocated
+              receipts, and deterministic security signals. Safe Re-Verification executes the
+              authoritative engine and never force-credits an invoice.
+            </p>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                gap: "8px",
+                marginBottom: "14px",
+              }}
+            >
+              {Object.entries((diagnosticsData.summary as Record<string, number>) ?? {}).map(
+                ([k, v]) => (
+                  <div
+                    key={k}
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #cbd5e1",
+                      padding: "8px",
+                    }}
+                  >
+                    <div style={{ fontSize: "11px", color: "#475569" }}>{k}</div>
+                    <div style={{ fontSize: "16px", fontWeight: 700 }}>{v}</div>
+                  </div>
+                ),
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSafeReverify(e)}
+              style={{
+                display: "flex",
+                gap: "8px",
+                flexWrap: "wrap",
+                alignItems: "center",
+                padding: "10px",
+                background: "#f8fafc",
+                border: "1px solid #cbd5e1",
+                marginBottom: "14px",
+              }}
+            >
+              <strong style={{ fontSize: "12px" }}>Safe Re-run Verification (Step-Up MFA):</strong>
+              <input
+                type="text"
+                placeholder="Invoice UUID"
+                value={diagInvoiceId}
+                onChange={(e) => setDiagInvoiceId(e.target.value)}
+                required
+                style={{ padding: "4px 6px", fontSize: "12px", minWidth: "240px" }}
+              />
+              <input
+                type="text"
+                placeholder="Documented reason (min 6 chars)"
+                value={diagReason}
+                onChange={(e) => setDiagReason(e.target.value)}
+                required
+                style={{ padding: "4px 6px", fontSize: "12px", minWidth: "240px" }}
+              />
+              <button type="submit" className="admin-btn" data-testid="finance-safe-reverify-btn">
+                Re-run 14-Layer Verification
+              </button>
+            </form>
+
+            <h4 style={{ margin: "10px 0 6px" }}>Recent 14-Layer Verification Records</h4>
+            <pre
+              className="admin-mono"
+              style={{
+                background: "#f4f7fb",
+                padding: "10px",
+                border: "1px solid #cbd5e1",
+                overflowX: "auto",
+                fontSize: "11px",
+                maxHeight: "340px",
+              }}
+            >
+              {JSON.stringify(
+                {
+                  verificationAttempts: diagnosticsData.verificationAttempts,
+                  providerDisagreements: diagnosticsData.providerDisagreements,
+                  unallocatedReceipts: diagnosticsData.unallocatedReceipts,
+                },
+                null,
+                2,
+              )}
+            </pre>
+          </div>
+        </div>
+      )}
+
+      {!loading && activeView === "reconciliation_health" && diagnosticsData && (
+        <div className="admin-panel" data-testid="finance-panel-reconciliation-health">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              Continuous Reconciliation Checkpoints, Worker Health &amp; Watch-Only Activations
+            </h3>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => void handleRunReconciliationCheck()}
+                data-testid="finance-run-reconcile-check-btn"
+              >
+                Run Reconciliation Check (Step-Up MFA)
+              </button>
+              <button
+                type="button"
+                className="admin-btn"
+                onClick={() => void handleRetryDeadLetters()}
+                data-testid="finance-retry-dead-letter-btn"
+              >
+                Retry Dead-Letter Delivery (Step-Up MFA)
+              </button>
+            </div>
+          </div>
+          <div className="admin-panel-body">
+            <pre
+              className="admin-mono"
+              style={{
+                background: "#f4f7fb",
+                padding: "10px",
+                border: "1px solid #cbd5e1",
+                overflowX: "auto",
+                fontSize: "11px",
+                maxHeight: "420px",
+              }}
+            >
+              {JSON.stringify(
+                {
+                  reconciliationRuns: diagnosticsData.reconciliationRuns,
+                  deadLetterOutbox: diagnosticsData.deadLetterOutbox,
+                  destinationActivations: diagnosticsData.destinationActivations,
+                  securitySignals: diagnosticsData.securitySignals,
+                },
+                null,
+                2,
+              )}
             </pre>
           </div>
         </div>

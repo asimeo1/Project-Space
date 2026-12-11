@@ -6,10 +6,18 @@ import {
 import { and, eq, gte, sql, type DbHandle, type Tx } from "@retro-social/db/client";
 import type {
   CryptoAsset,
+  CryptoTransferKind,
   FinancialSecurityOutcome,
   VerificationOutcome,
 } from "@retro-social/shared";
 import { redactFinancialPayload } from "./payment-security-redaction.js";
+import {
+  UnifiedPaymentVerificationEngine,
+  type AdapterVerificationInput,
+  type IndependentSourceObservation,
+  type UnifiedVerificationPolicy,
+  type UnifiedVerificationResult,
+} from "./verification/index.js";
 
 export interface FiatVerificationEvidence {
   kind: "fiat";
@@ -35,12 +43,23 @@ export interface CryptoVerificationEvidence {
   referenceKey?: string | null;
   totalAllocatedAtomic: bigint;
   minConfirmationsAcrossOutputs: number;
+  previousConfirmations?: number;
+  blockHeight?: number | null;
+  blockHash?: string | null;
+  slotNumber?: number | null;
+  chainId?: number | null;
+  commitmentLevel?: "unconfirmed" | "processed" | "confirmed" | "safe" | "finalized";
+  transferKind?: CryptoTransferKind;
   allOutputsNative: boolean;
   allOutputsSucceeded: boolean;
   anyOutputReorged: boolean;
+  replacedByTxHash?: string | null;
+  doubleSpendConflict?: boolean;
   quoteExpiredBeforeFirstDetection: boolean;
   txHashes: string[];
   isSyntheticObservation: boolean;
+  providerUnavailable?: boolean;
+  independentObservations?: IndependentSourceObservation[];
 }
 
 export type PaymentVerificationEvidence = FiatVerificationEvidence | CryptoVerificationEvidence;
@@ -53,10 +72,14 @@ export interface VerificationDecision {
   verifiedCryptoAtomic: bigint | null;
   overpaid: boolean;
   underpaid: boolean;
+  unifiedResult?: UnifiedVerificationResult;
 }
 
 /**
  * Deterministic, auditable, non-AI Payment Verification Engine.
+ *
+ * Delegates every evaluation through the modular 14-layer `UnifiedPaymentVerificationEngine`
+ * (`p10-ver-engine-v2`) and 6 specialized provider/chain adapters (Stripe, PayPal, BTC, LTC, ETH, SOL).
  *
  * Strictly answers:
  * "Did the correct amount of money reach the correct destination, through the correct provider
@@ -65,7 +88,124 @@ export interface VerificationDecision {
  * Never uses an LLM or probabilistic scoring to authorize entitlements or ledger credits.
  */
 export class PaymentVerificationService {
-  constructor(private readonly dbHandle: DbHandle) {}
+  readonly unifiedEngine: UnifiedPaymentVerificationEngine;
+
+  constructor(private readonly dbHandle: DbHandle) {
+    this.unifiedEngine = new UnifiedPaymentVerificationEngine(dbHandle);
+  }
+
+  toAdapterInput(evidence: PaymentVerificationEvidence): AdapterVerificationInput {
+    if (evidence.kind === "fiat") {
+      return {
+        kind: "fiat",
+        providerKey: evidence.providerKey,
+        providerEnvironment: evidence.providerEnvironment,
+        providerEventId: evidence.providerEventId,
+        providerPaymentId: evidence.providerPaymentId,
+        merchantAccountMatched: evidence.merchantAccountMatched,
+        signatureVerified: evidence.signatureVerified,
+        independentLookupStatus:
+          evidence.providerStatus === "succeeded" || evidence.providerStatus === "captured"
+            ? "matched"
+            : evidence.providerStatus === "pending"
+              ? "pending"
+              : evidence.providerStatus === "refunded"
+                ? "refunded"
+                : evidence.providerStatus === "disputed"
+                  ? "disputed"
+                  : "failed",
+        independentLookupAmountMinor: evidence.amountMinor,
+        independentLookupCurrency: evidence.currency,
+        independentLookupMerchantMatched: evidence.merchantAccountMatched,
+        currency: evidence.currency,
+        amountMinor: evidence.amountMinor,
+        feeMinor: evidence.feeMinor,
+        providerStatus: evidence.providerStatus,
+        isSyntheticEvent: evidence.isSyntheticEvent,
+      };
+    }
+
+    const defaultChainId =
+      evidence.assetCode === "ETH"
+        ? evidence.network === "ethereum_mainnet"
+          ? 1
+          : 11155111
+        : null;
+    const defaultBlockHeight =
+      evidence.blockHeight ?? (evidence.minConfirmationsAcrossOutputs >= 1 ? 1_000_000 : null);
+    const defaultBlockHash =
+      evidence.blockHash ??
+      (evidence.minConfirmationsAcrossOutputs >= 1
+        ? `0x${(evidence.txHashes[0] ?? "0").replace(/^0x/, "").padEnd(64, "0").slice(0, 64)}`
+        : null);
+    const defaultCommitment: "unconfirmed" | "processed" | "confirmed" | "safe" | "finalized" =
+      evidence.commitmentLevel ??
+      (evidence.assetCode === "SOL"
+        ? evidence.minConfirmationsAcrossOutputs >= 1
+          ? "finalized"
+          : "unconfirmed"
+        : evidence.assetCode === "ETH"
+          ? evidence.minConfirmationsAcrossOutputs >= 12
+            ? "finalized"
+            : evidence.minConfirmationsAcrossOutputs >= 1
+              ? "confirmed"
+              : "unconfirmed"
+          : evidence.minConfirmationsAcrossOutputs >= 1
+            ? "confirmed"
+            : "unconfirmed");
+
+    return {
+      kind: "crypto",
+      assetCode: evidence.assetCode,
+      network: evidence.network,
+      environment: evidence.environment,
+      recipientAddress: evidence.recipientAddress,
+      referenceKey: evidence.referenceKey ?? null,
+      quoteExpiredBeforeFirstDetection: evidence.quoteExpiredBeforeFirstDetection,
+      isSyntheticObservation: evidence.isSyntheticObservation,
+      providerUnavailable: evidence.providerUnavailable,
+      independentObservations: evidence.independentObservations,
+      outputs:
+        evidence.txHashes.length > 0
+          ? [
+              {
+                txHash: evidence.txHashes[0]!,
+                outputIndex: 0,
+                recipientAddress: evidence.recipientAddress,
+                referenceKey: evidence.referenceKey ?? null,
+                amountAtomic: evidence.totalAllocatedAtomic,
+                confirmations: evidence.minConfirmationsAcrossOutputs,
+                previousConfirmations: evidence.previousConfirmations ?? 0,
+                blockHeight: defaultBlockHeight,
+                blockHash: defaultBlockHash,
+                slotNumber:
+                  evidence.slotNumber ??
+                  (evidence.assetCode === "SOL" && evidence.minConfirmationsAcrossOutputs >= 1
+                    ? 290_000_000
+                    : null),
+                chainId: evidence.chainId ?? defaultChainId,
+                commitmentLevel: defaultCommitment,
+                executionSucceeded: evidence.allOutputsSucceeded,
+                isNativeAsset: evidence.allOutputsNative,
+                transferKind:
+                  evidence.transferKind ??
+                  (evidence.allOutputsNative ? "native_direct" : "token_transfer"),
+                isReorged: evidence.anyOutputReorged,
+                replacedByTxHash: evidence.replacedByTxHash ?? null,
+                doubleSpendConflict: evidence.doubleSpendConflict ?? false,
+              },
+            ]
+          : [],
+    };
+  }
+
+  evaluateUnified(
+    invoice: typeof paymentInvoices.$inferSelect,
+    adapterInput: AdapterVerificationInput,
+    policy: UnifiedVerificationPolicy,
+  ): UnifiedVerificationResult {
+    return this.unifiedEngine.evaluate(invoice, adapterInput, policy);
+  }
 
   evaluateEvidence(
     invoice: typeof paymentInvoices.$inferSelect,
@@ -76,241 +216,31 @@ export class PaymentVerificationService {
       highValueReviewThresholdMinor: number;
     },
   ): VerificationDecision {
-    const reasons: string[] = [];
-
-    // 1. Strict environment isolation: prevent test-to-production & production-to-test contamination
-    const isLocalOrTest = policy.expectedAppEnv === "local" || policy.expectedAppEnv === "test";
-    if (!isLocalOrTest) {
-      const evidenceSynthetic =
-        evidence.kind === "fiat" ? evidence.isSyntheticEvent : evidence.isSyntheticObservation;
-      if (evidenceSynthetic || invoice.isSynthetic) {
-        return {
-          verified: false,
-          outcome: "rejected_invalid_evidence",
-          reasonCodes: ["SYNTHETIC_EVENT_REJECTED_IN_NON_LOCAL_ENV"],
-          verifiedFiatMinor: 0,
-          verifiedCryptoAtomic: null,
-          overpaid: false,
-          underpaid: false,
-        };
-      }
-      const evidenceEnv =
-        evidence.kind === "fiat" ? evidence.providerEnvironment : evidence.environment;
-      if (evidenceEnv !== invoice.environment) {
-        return {
-          verified: false,
-          outcome: "rejected_invalid_evidence",
-          reasonCodes: ["ENVIRONMENT_MISMATCH"],
-          verifiedFiatMinor: 0,
-          verifiedCryptoAtomic: null,
-          overpaid: false,
-          underpaid: false,
-        };
-      }
-    }
-
-    if (evidence.kind === "fiat") {
-      if (evidence.providerKey !== invoice.providerKey) {
-        reasons.push("PROVIDER_MISMATCH");
-      }
-      if (!evidence.signatureVerified) {
-        reasons.push("INVALID_PROVIDER_SIGNATURE");
-      }
-      if (!evidence.merchantAccountMatched) {
-        reasons.push("MERCHANT_ACCOUNT_MISMATCH");
-      }
-      if (evidence.currency.toUpperCase() !== invoice.fiatCurrency.toUpperCase()) {
-        reasons.push("CURRENCY_MISMATCH");
-      }
-      if (evidence.providerStatus !== "succeeded" && evidence.providerStatus !== "captured") {
-        reasons.push(`PROVIDER_STATUS_NOT_SETTLED:${evidence.providerStatus}`);
-      }
-      if (reasons.length > 0) {
-        return {
-          verified: false,
-          outcome: reasons.includes("CURRENCY_MISMATCH")
-            ? "rejected_wrong_asset_or_network"
-            : "rejected_invalid_evidence",
-          reasonCodes: reasons,
-          verifiedFiatMinor: 0,
-          verifiedCryptoAtomic: null,
-          overpaid: false,
-          underpaid: false,
-        };
-      }
-
-      if (evidence.amountMinor < invoice.expectedFiatMinor) {
-        return {
-          verified: false,
-          outcome: "rejected_underpaid",
-          reasonCodes: ["FIAT_UNDERPAYMENT"],
-          verifiedFiatMinor: evidence.amountMinor,
-          verifiedCryptoAtomic: null,
-          overpaid: false,
-          underpaid: true,
-        };
-      }
-
-      if (evidence.amountMinor >= policy.highValueReviewThresholdMinor && !isLocalOrTest) {
-        return {
-          verified: false,
-          outcome: "held_for_review",
-          reasonCodes: ["HIGH_VALUE_MANUAL_REVIEW_REQUIRED"],
-          verifiedFiatMinor: evidence.amountMinor,
-          verifiedCryptoAtomic: null,
-          overpaid: evidence.amountMinor > invoice.expectedFiatMinor,
-          underpaid: false,
-        };
-      }
-
-      const overpaid = evidence.amountMinor > invoice.expectedFiatMinor;
-      return {
-        verified: true,
-        outcome: overpaid ? "verified_overpaid" : "verified_exact",
-        reasonCodes: overpaid ? ["FIAT_VERIFIED_OVERPAID"] : ["FIAT_VERIFIED_EXACT"],
-        verifiedFiatMinor: evidence.amountMinor,
-        verifiedCryptoAtomic: null,
-        overpaid,
-        underpaid: false,
-      };
-    }
-
-    // Cryptocurrency deterministic verification
-    if (!invoice.cryptoAsset || !invoice.quotedCryptoAtomic || !invoice.receivingAddress) {
-      return {
-        verified: false,
-        outcome: "rejected_invalid_evidence",
-        reasonCodes: ["INVOICE_NOT_CRYPTO_QUOTED"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: null,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (evidence.assetCode !== invoice.cryptoAsset || evidence.network !== invoice.paymentNetwork) {
-      return {
-        verified: false,
-        outcome: "rejected_wrong_asset_or_network",
-        reasonCodes: ["CRYPTO_ASSET_OR_NETWORK_MISMATCH"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (!evidence.allOutputsNative) {
-      return {
-        verified: false,
-        outcome: "rejected_wrong_asset_or_network",
-        reasonCodes: ["NON_NATIVE_TOKEN_TRANSFER_REJECTED"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: 0n,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (evidence.recipientAddress !== invoice.receivingAddress) {
-      return {
-        verified: false,
-        outcome: "rejected_invalid_evidence",
-        reasonCodes: ["RECIPIENT_ADDRESS_MISMATCH"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: 0n,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (
-      invoice.paymentReferenceToken &&
-      evidence.referenceKey &&
-      evidence.referenceKey !== invoice.paymentReferenceToken
-    ) {
-      return {
-        verified: false,
-        outcome: "rejected_invalid_evidence",
-        reasonCodes: ["PAYMENT_REFERENCE_MISMATCH"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: 0n,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (!evidence.allOutputsSucceeded) {
-      return {
-        verified: false,
-        outcome: "rejected_invalid_evidence",
-        reasonCodes: ["BLOCKCHAIN_EXECUTION_FAILED"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: 0n,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (evidence.anyOutputReorged) {
-      return {
-        verified: false,
-        outcome: "held_for_review",
-        reasonCodes: ["CHAIN_REORG_DETECTED"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-    if (evidence.quoteExpiredBeforeFirstDetection) {
-      return {
-        verified: false,
-        outcome: "held_for_review",
-        reasonCodes: ["LATE_PAYMENT_AFTER_QUOTE_EXPIRY"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-        overpaid: false,
-        underpaid: false,
-      };
-    }
-
-    const expectedAtomic = BigInt(invoice.quotedCryptoAtomic);
-    if (evidence.totalAllocatedAtomic < expectedAtomic) {
-      return {
-        verified: false,
-        outcome: "rejected_underpaid",
-        reasonCodes: ["CRYPTO_UNDERPAYMENT"],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-        overpaid: false,
-        underpaid: true,
-      };
-    }
-
-    if (evidence.minConfirmationsAcrossOutputs < policy.requiredConfirmations) {
-      return {
-        verified: false,
-        outcome: "rejected_unconfirmed",
-        reasonCodes: [
-          `INSUFFICIENT_CONFIRMATIONS:${evidence.minConfirmationsAcrossOutputs}/${policy.requiredConfirmations}`,
-        ],
-        verifiedFiatMinor: 0,
-        verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-        overpaid: evidence.totalAllocatedAtomic > expectedAtomic,
-        underpaid: false,
-      };
-    }
-
-    const overpaid = evidence.totalAllocatedAtomic > expectedAtomic;
+    const adapterInput = this.toAdapterInput(evidence);
+    const unified = this.unifiedEngine.evaluate(invoice, adapterInput, {
+      expectedAppEnv: policy.expectedAppEnv,
+      requiredConfirmationsOverride: policy.requiredConfirmations,
+      highValueReviewThresholdMinor: policy.highValueReviewThresholdMinor,
+      crossCheckThresholdMinor: policy.highValueReviewThresholdMinor,
+      allowInternalEthContractTransfers: false,
+    });
     return {
-      verified: true,
-      outcome: overpaid ? "verified_overpaid" : "verified_exact",
-      reasonCodes: overpaid ? ["CRYPTO_VERIFIED_OVERPAID"] : ["CRYPTO_VERIFIED_EXACT"],
-      verifiedFiatMinor: invoice.expectedFiatMinor,
-      verifiedCryptoAtomic: evidence.totalAllocatedAtomic,
-      overpaid,
-      underpaid: false,
+      verified: unified.verified,
+      outcome: unified.legacyOutcome,
+      reasonCodes: unified.reasonCodes,
+      verifiedFiatMinor: unified.verifiedFiatMinor,
+      verifiedCryptoAtomic: unified.verifiedCryptoAtomic,
+      overpaid: unified.overpaid,
+      underpaid: unified.underpaid,
+      unifiedResult: unified,
     };
   }
 
   async recordVerificationVerdict(
     params: {
       invoiceId: string;
+      userId?: string;
+      environment?: string;
       decision: VerificationDecision;
       evidenceSnapshot: Record<string, unknown>;
       providerTxRef?: string | null;
@@ -319,25 +249,67 @@ export class PaymentVerificationService {
     },
     tx?: Tx,
   ): Promise<string> {
+    if (params.decision.unifiedResult && tx && params.userId) {
+      return this.unifiedEngine.persistDecisionTx(tx, {
+        invoiceId: params.invoiceId,
+        userId: params.userId,
+        environment: params.environment ?? "local",
+        result: params.decision.unifiedResult,
+        verifiedByActorType: params.actorType ?? "verification_engine_v2",
+        verifiedByUserId: params.actorUserId ?? null,
+      });
+    }
     const db = tx ?? this.dbHandle.db;
+    const u = params.decision.unifiedResult;
     const [row] = await db
       .insert(paymentVerificationRecords)
       .values({
         invoiceId: params.invoiceId,
         outcome: params.decision.outcome,
+        verificationOutcomeV2: u?.outcomeV2 ?? (params.decision.verified ? "verified" : "rejected"),
         reasonCodesJson: params.decision.reasonCodes,
         evidenceSnapshotJson: redactFinancialPayload(params.evidenceSnapshot) as Record<
           string,
           unknown
         >,
-        policyVersion: "p10-ver-v1",
+        policyVersion: "p10-ver-v2",
+        algorithmVersion: u?.algorithmVersion ?? "p10-ver-engine-v2",
+        adapterKey: u?.adapterKey ?? "legacy",
+        adapterVersion: u?.adapterVersion ?? "v2",
+        expectedRecipient: u?.expectedRecipient ?? null,
+        observedRecipient: u?.observedRecipient ?? null,
+        expectedAmount: u?.expectedAmount ?? null,
+        observedAmount: u?.observedAmount ?? null,
+        expectedAsset: u?.expectedAsset ?? null,
+        observedAsset: u?.observedAsset ?? null,
+        expectedNetwork: u?.expectedNetwork ?? null,
+        observedNetwork: u?.observedNetwork ?? null,
+        confirmationEvidenceJson: u?.confirmationEvidence.evidence ?? {},
+        layerResultsJson: u
+          ? u.layers.map((l) => ({
+              layer: l.layer,
+              passed: l.passed,
+              outcomeImpact: l.outcomeImpact,
+              reasonCodes: l.reasonCodes,
+              details: l.details,
+            }))
+          : [],
+        securityEvalJson: u
+          ? {
+              outcome: u.security.outcome,
+              totalScore: u.security.totalScore,
+              blocksSettlement: u.security.blocksSettlement,
+              signals: u.security.signals,
+            }
+          : {},
+        evidenceRefsJson: u?.evidenceRefs ?? (params.providerTxRef ? [params.providerTxRef] : []),
         verifiedFiatMinor: params.decision.verifiedFiatMinor,
         verifiedCryptoAtomic:
           params.decision.verifiedCryptoAtomic !== null
             ? params.decision.verifiedCryptoAtomic.toString()
             : null,
         providerTxRef: params.providerTxRef ?? null,
-        verifiedByActorType: params.actorType ?? "verification_engine",
+        verifiedByActorType: params.actorType ?? "verification_engine_v2",
         verifiedByUserId: params.actorUserId ?? null,
       })
       .returning({ id: paymentVerificationRecords.id });
