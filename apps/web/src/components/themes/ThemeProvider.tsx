@@ -5,10 +5,12 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import {
   getDefaultAppearancePreferences,
   playOptionalThemeSound,
@@ -21,12 +23,19 @@ import {
   type ThemeKey,
   type ThemeManifestV1,
 } from "@retro-social/themes";
+import {
+  buildSuspendedProfilePreferences,
+  isPersonalProfilePathname,
+} from "../../lib/profile-theme-suspension";
 import { themesApi, writeClientAppearanceCookie } from "../../lib/themes-api";
+
+const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export interface ThemeContextValue {
   preferences: AppearancePreferences;
   previewPreferences: AppearancePreferences | null;
   effectivePreferences: AppearancePreferences;
+  isProfileRouteSuspended: boolean;
   activeManifest: ThemeManifestV1 | null;
   availabilityMap: Partial<Record<ThemeKey, AvailabilityStatus>>;
   fallbackNotice: string | null;
@@ -54,6 +63,7 @@ const ThemeContext = createContext<ThemeContextValue>({
   preferences: defaultPrefs,
   previewPreferences: null,
   effectivePreferences: defaultPrefs,
+  isProfileRouteSuspended: false,
   activeManifest: null,
   availabilityMap: {},
   fallbackNotice: null,
@@ -69,7 +79,10 @@ const ThemeContext = createContext<ThemeContextValue>({
   getSlotAsset: () => null,
 });
 
-export function applyPreferencesToDocumentRoot(prefs: AppearancePreferences): void {
+export function applyPreferencesToDocumentRoot(
+  prefs: AppearancePreferences,
+  isProfileRouteSuspended = false,
+): void {
   if (typeof document === "undefined") return;
   const el = document.documentElement;
   el.setAttribute("data-theme", prefs.themeKey);
@@ -86,6 +99,11 @@ export function applyPreferencesToDocumentRoot(prefs: AppearancePreferences): vo
   el.setAttribute("data-interaction-motion", prefs.interactionAnimationsEnabled ? "on" : "off");
   el.setAttribute("data-cursor", prefs.customCursorEnabled ? "custom" : "system");
   el.setAttribute("data-contrast", prefs.highContrastMode);
+  if (isProfileRouteSuspended) {
+    el.setAttribute("data-profile-route", "true");
+  } else {
+    el.removeAttribute("data-profile-route");
+  }
   el.style.setProperty(
     "--ps-font-body",
     THEME_FONTS_BY_KEY[prefs.bodyFontKey]?.cssFamily ??
@@ -116,19 +134,28 @@ export function ThemeProvider({
   const [authenticated, setAuthenticated] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
-  const effectivePreferences = previewPreferences ?? preferences;
+  const pathname = usePathname();
+  const isProfileRouteSuspended = isPersonalProfilePathname(pathname);
+  const basePreferences = previewPreferences ?? preferences;
+  const effectivePreferences = useMemo(
+    () =>
+      isProfileRouteSuspended ? buildSuspendedProfilePreferences(basePreferences) : basePreferences,
+    [isProfileRouteSuspended, basePreferences],
+  );
 
   const playSound = useCallback(
     (cue: SoundCueType) => {
+      if (isProfileRouteSuspended) return;
       playOptionalThemeSound(effectivePreferences.themeKey, cue, effectivePreferences);
     },
-    [effectivePreferences],
+    [effectivePreferences, isProfileRouteSuspended],
   );
 
-  // Apply DOM attributes immediately whenever effective preferences change
-  useEffect(() => {
-    applyPreferencesToDocumentRoot(effectivePreferences);
-  }, [effectivePreferences]);
+  // Apply DOM attributes synchronously before paint so navigating into or out of
+  // `/u/[username]` never flashes the visitor's global theme and immediately restores it.
+  useIsomorphicLayoutEffect(() => {
+    applyPreferencesToDocumentRoot(effectivePreferences, isProfileRouteSuspended);
+  }, [effectivePreferences, isProfileRouteSuspended]);
 
   // Hydrate live theme availability + server appearance preferences without blocking first paint
   useEffect(() => {
@@ -137,14 +164,14 @@ export function ThemeProvider({
     void Promise.all([themesApi.getCatalog(), themesApi.getAppearancePreferences()]).then(
       ([catRes, prefRes]) => {
         if (!active) return;
-        if (catRes.ok) {
+        if (catRes.ok && Array.isArray(catRes.data?.themes)) {
           const map: Partial<Record<ThemeKey, AvailabilityStatus>> = {};
           for (const t of catRes.data.themes) {
             map[t.key] = t.availabilityStatus;
           }
           setAvailabilityMap(map);
         }
-        if (prefRes.ok) {
+        if (prefRes.ok && prefRes.data?.preferences) {
           setAuthenticated(prefRes.data.authenticated);
           setPreferences(prefRes.data.preferences);
           writeClientAppearanceCookie(prefRes.data.preferences);
@@ -174,7 +201,7 @@ export function ThemeProvider({
     let active = true;
     void themesApi.getManifest(effectivePreferences.themeKey).then((res) => {
       if (!active) return;
-      if (res.ok) {
+      if (res.ok && res.data && typeof res.data.availabilityStatus === "string") {
         if (
           res.data.availabilityStatus !== "active" &&
           effectivePreferences.themeKey !== "classic"
@@ -304,6 +331,7 @@ export function ThemeProvider({
       preferences,
       previewPreferences,
       effectivePreferences,
+      isProfileRouteSuspended,
       activeManifest,
       availabilityMap,
       fallbackNotice,
@@ -322,6 +350,7 @@ export function ThemeProvider({
       preferences,
       previewPreferences,
       effectivePreferences,
+      isProfileRouteSuspended,
       activeManifest,
       availabilityMap,
       fallbackNotice,

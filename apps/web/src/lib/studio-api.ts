@@ -134,6 +134,12 @@ export interface PublicUserLayoutResponse {
   securityPolicyVersion: string;
   contentHash?: string;
   expiresAt?: string;
+  canvasBackground?: {
+    pageBackgroundColor: string;
+    pageBackgroundGradient: string | null;
+    pageBackgroundRepeat: "repeat" | "no-repeat" | "repeat-x" | "repeat-y";
+    pageBackgroundSize: "auto" | "cover" | "contain";
+  } | null;
 }
 
 export function fetchStudioState(): Promise<PublicApiResult<StudioStateResponse>> {

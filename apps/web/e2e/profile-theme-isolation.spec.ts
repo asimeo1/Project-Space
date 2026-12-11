@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { OFFICIAL_ENVIRONMENTS, OFFICIAL_THEMES } from "@retro-social/themes";
+import {
+  APPEARANCE_COOKIE_NAME,
+  getDefaultAppearancePreferences,
+  OFFICIAL_ENVIRONMENTS,
+  OFFICIAL_THEMES,
+  serializeAppearanceCookie,
+  type ThemeKey,
+} from "@retro-social/themes";
 
 const BASE_URL = process.env.E2E_BASE_URL || "http://127.0.0.1:3100";
 
@@ -78,6 +85,30 @@ const MOCK_PROFILE = {
   progression: null,
 };
 
+async function setVisitorThemeCookie(
+  page: Page,
+  themeKey: ThemeKey,
+  environmentKey: string,
+  extra: { highContrastMode?: "standard" | "enhanced" } = {},
+) {
+  const prefs = {
+    ...getDefaultAppearancePreferences(themeKey),
+    environmentKey,
+    ...(extra.highContrastMode ? { highContrastMode: extra.highContrastMode } : {}),
+  };
+  const cookieVal = serializeAppearanceCookie(prefs);
+  const parsedUrl = new URL(BASE_URL);
+  await page.context().addCookies([
+    {
+      name: APPEARANCE_COOKIE_NAME,
+      value: cookieVal,
+      domain: parsedUrl.hostname,
+      path: "/",
+    },
+  ]);
+  return cookieVal;
+}
+
 async function installProfileRoutes(
   page: Page,
   options: { withCustomLayout?: boolean; failLayoutFetch?: boolean } = {},
@@ -123,6 +154,12 @@ async function installProfileRoutes(
             revisionNumber: 7,
             securityPolicyVersion: "v1-strict-sandbox",
             sandboxRenderUrl: "about:blank",
+            canvasBackground: {
+              pageBackgroundColor: "#241338",
+              pageBackgroundGradient: "linear-gradient(180deg, #241338 0%, #3e1f5e 100%)",
+              pageBackgroundRepeat: "no-repeat",
+              pageBackgroundSize: "cover",
+            },
           }),
         });
       }
@@ -137,6 +174,13 @@ async function installProfileRoutes(
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(MOCK_PROFILE),
+      });
+    }
+    if (url.includes("/api/themes")) {
+      return route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "not_mocked" }),
       });
     }
     if (url.includes("/api/messages/unread-counts") || url.includes("/api/notifications")) {
@@ -164,165 +208,160 @@ async function installProfileRoutes(
   return () => profileMutationCount;
 }
 
-async function readProfileCanvasSignature(page: Page) {
+async function readFullPageSignature(page: Page) {
   return page.evaluate(() => {
+    const html = document.documentElement;
+    const topbar = document.querySelector(".retro-topbar-account");
+    const header = document.querySelector("header.retro-header");
+    const nav = document.querySelector("nav.retro-nav-classic");
+    const fullArea = document.querySelector('[data-testid="profile-fullwidth-area"]');
     const canvas = document.querySelector('[data-testid="personal-profile-canvas"]');
     const panel = canvas?.querySelector(".retro-panel");
-    const header = canvas?.querySelector(".retro-panel-header:not(.retro-panel-header-warm)");
-    const warmHeader = canvas?.querySelector(".retro-panel-header-warm");
-    const th = canvas?.querySelector(".retro-interests-table th");
-    const td = canvas?.querySelector(".retro-interests-table td");
-    const link = canvas?.querySelector(".retro-panel-body a:not(.retro-btn)");
-    const btn = canvas?.querySelector(".retro-btn:not(.retro-btn-primary):not(.retro-btn-danger)");
-    const online = canvas?.querySelector(".retro-online-pill");
-    const badge = canvas?.querySelector(".retro-badge");
-    const hostHeader = document.querySelector("header.retro-header");
-
+    const panelHeader = canvas?.querySelector(".retro-panel-header:not(.retro-panel-header-warm)");
+    const footer = document.querySelector("footer.retro-footer");
+    const stage = document.querySelector(".ps-theme-stage");
     const cs = (el: Element | null | undefined) => (el ? getComputedStyle(el) : null);
+
     return {
-      canvasBg: cs(canvas)?.backgroundColor,
-      canvasColor: cs(canvas)?.color,
-      canvasFont: cs(canvas)?.fontFamily,
+      dataTheme: html.getAttribute("data-theme"),
+      dataEnv: html.getAttribute("data-env"),
+      dataProfileRoute: html.getAttribute("data-profile-route"),
+      dataDeco: html.getAttribute("data-deco"),
+      dataAmbientMotion: html.getAttribute("data-ambient-motion"),
+      hasVisitorStage: Boolean(stage),
+      bodyBg: cs(document.body)?.backgroundColor,
+      topbarBg: cs(topbar)?.backgroundColor,
+      headerBg: cs(header)?.backgroundImage || cs(header)?.backgroundColor,
+      navBg: cs(nav)?.backgroundImage || cs(nav)?.backgroundColor,
+      fullAreaBg: cs(fullArea)?.backgroundColor,
+      fullAreaBgImg: cs(fullArea)?.backgroundImage,
       panelBg: cs(panel)?.backgroundColor,
-      panelBorder: cs(panel)?.borderTopColor,
       panelRadius: cs(panel)?.borderRadius,
-      headerBgImg: cs(header)?.backgroundImage,
-      headerColor: cs(header)?.color,
-      warmHeaderBgImg: cs(warmHeader)?.backgroundImage,
-      thBg: cs(th)?.backgroundColor,
-      thColor: cs(th)?.color,
-      tdBg: cs(td)?.backgroundColor,
-      linkColor: cs(link)?.color,
-      btnBg: cs(btn)?.backgroundColor,
-      btnColor: cs(btn)?.color,
-      onlineBg: cs(online)?.backgroundColor,
-      onlineColor: cs(online)?.color,
-      badgeBg: cs(badge)?.backgroundColor,
-      badgeColor: cs(badge)?.color,
-      hostHeaderBg: cs(hostHeader)?.backgroundImage || cs(hostHeader)?.backgroundColor,
+      panelHeaderBg: cs(panelHeader)?.backgroundImage || cs(panelHeader)?.backgroundColor,
+      footerBg: cs(footer)?.backgroundColor,
     };
   });
 }
 
-test.describe("Phase 9.5 — Mandatory Personal Profile Theme Isolation", () => {
-  test("uncustomized personal profile renders identically across ALL 12 global themes and ALL 49 environments", async ({
+test.describe("Phase 9.5 — Full-Page Personal Profile Appearance Isolation", () => {
+  test("suspends visitor global theme across ALL 12 themes & ALL 49 environments on /u/[username], never overwrites cookie, and restores immediately on leaving", async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const getMutationCount = await installProfileRoutes(page);
 
+    // Baseline under canonical Classic
+    await setVisitorThemeCookie(page, "classic", "portal-daylight");
     await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
     await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    const classicSig = await readFullPageSignature(page);
 
-    // Baseline under canonical Classic
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-theme", "classic");
-      document.documentElement.setAttribute("data-env", "portal-daylight");
-      document.documentElement.setAttribute("data-contrast", "standard");
-    });
-    const classicSig = await readProfileCanvasSignature(page);
-    expect(classicSig.canvasBg).toBe("rgb(229, 233, 239)");
-    expect(classicSig.panelBg).toBe("rgb(255, 255, 255)");
+    expect(classicSig.dataTheme).toBe("classic");
+    expect(classicSig.dataEnv).toBe("portal-daylight");
+    expect(classicSig.dataProfileRoute).toBe("true");
+    expect(classicSig.dataDeco).toBe("off");
+    expect(classicSig.dataAmbientMotion).toBe("off");
+    expect(classicSig.hasVisitorStage).toBe(false);
+    expect(classicSig.fullAreaBg).toBe("rgb(229, 233, 239)");
     expect(classicSig.panelRadius).toBe("0px");
-    expect(classicSig.linkColor).toBe("rgb(0, 51, 153)");
 
-    const seenHostHeaderBgs = new Set<string>();
+    // Verify EVERY SINGLE ONE of the 12 global themes and 49 environments
     const driftViolations: string[] = [];
-
     for (const env of OFFICIAL_ENVIRONMENTS) {
-      await page.evaluate(
-        ({ themeKey, envKey }) => {
-          document.documentElement.setAttribute("data-theme", themeKey);
-          document.documentElement.setAttribute("data-env", envKey);
-        },
-        { themeKey: env.themeKey, envKey: env.key },
-      );
+      const savedCookie = await setVisitorThemeCookie(page, env.themeKey, env.key);
+      await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
+      await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
 
-      const sig = await readProfileCanvasSignature(page);
-      if (sig.hostHeaderBg) seenHostHeaderBgs.add(sig.hostHeaderBg);
-
-      const keysToMatch: Array<keyof typeof classicSig> = [
-        "canvasBg",
-        "canvasColor",
-        "canvasFont",
-        "panelBg",
-        "panelBorder",
-        "panelRadius",
-        "headerBgImg",
-        "headerColor",
-        "warmHeaderBgImg",
-        "thBg",
-        "thColor",
-        "tdBg",
-        "linkColor",
-        "btnBg",
-        "btnColor",
-        "onlineBg",
-        "onlineColor",
-        "badgeBg",
-        "badgeColor",
-      ];
-
-      for (const k of keysToMatch) {
-        if (sig[k] !== classicSig[k]) {
+      const sig = await readFullPageSignature(page);
+      for (const key of Object.keys(classicSig) as Array<keyof typeof classicSig>) {
+        if (sig[key] !== classicSig[key]) {
           driftViolations.push(
-            `${env.themeKey}/${env.key} drifted on ${k}: expected "${classicSig[k]}", got "${sig[k]}"`,
+            `${env.themeKey}/${env.key} drifted on ${key}: expected "${String(classicSig[key])}", got "${String(sig[key])}"`,
           );
         }
+      }
+
+      // Visitor saved appearance cookie must NEVER be overwritten
+      const cookies = await page.context().cookies(BASE_URL);
+      const currentCookie = cookies.find((c) => c.name === APPEARANCE_COOKIE_NAME)?.value;
+      if (currentCookie !== savedCookie) {
+        driftViolations.push(`${env.themeKey}/${env.key} mutated visitor ps_appearance cookie`);
       }
     }
 
     expect(driftViolations).toEqual([]);
-    // Confirm the surrounding trusted host navigation genuinely changed across global themes
-    expect(seenHostHeaderBgs.size).toBeGreaterThanOrEqual(6);
     expect(OFFICIAL_THEMES).toHaveLength(12);
     expect(OFFICIAL_ENVIRONMENTS).toHaveLength(49);
-    // Changing visitor theme must never mutate the profile
     expect(getMutationCount()).toBe(0);
+
+    // Navigate away from /u/alex_2004 back to / and verify visitor's selected theme is IMMEDIATELY restored!
+    await setVisitorThemeCookie(page, "metro-pulse", "nocturne-flourish-damask");
+    await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    expect(await page.evaluate(() => document.documentElement.getAttribute("data-theme"))).toBe(
+      "classic",
+    );
+
+    await page.getByRole("link", { name: /^Home$/i }).click();
+    await page.waitForURL(`${BASE_URL}/`);
+    await page.waitForFunction(
+      () => document.documentElement.getAttribute("data-theme") === "metro-pulse",
+    );
+    const restoredAttrs = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute("data-theme"),
+      env: document.documentElement.getAttribute("data-env"),
+      profileRoute: document.documentElement.getAttribute("data-profile-route"),
+    }));
+    expect(restoredAttrs).toEqual({
+      theme: "metro-pulse",
+      env: "nocturne-flourish-damask",
+      profileRoute: null,
+    });
   });
 
-  test("preserves sandboxed custom profile toggle, auto fallback, protected safety controls, enhanced contrast & mobile layout", async ({
+  test("customized profile renders owner's full-width background with Classic host chrome, toggles to Standard Profile, and preserves accessibility overrides", async ({
     page,
   }) => {
     await installProfileRoutes(page, { withCustomLayout: true });
 
+    // Visitor is on Terminal 86 — must still see Classic host chrome + owner's full-width custom background!
+    await setVisitorThemeCookie(page, "terminal-86", "phosphor-5151");
     await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
     await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
 
-    // Switch visitor global theme to Metro Pulse while viewing customized profile
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-theme", "metro-pulse");
-      document.documentElement.setAttribute("data-env", "nocturne-flourish-damask");
-    });
+    const customSig = await readFullPageSignature(page);
+    expect(customSig.dataTheme).toBe("classic");
+    expect(customSig.dataProfileRoute).toBe("true");
+    expect(customSig.hasVisitorStage).toBe(false);
+    // Owner's published full-width background spans the entire personal profile area
+    expect(customSig.fullAreaBg).toBe("rgb(36, 19, 56)");
+    expect(customSig.fullAreaBgImg).toContain("linear-gradient");
 
     const iframe = page.locator('[data-testid="public-custom-layout-iframe"]');
     await expect(iframe).toBeVisible();
     await expect(iframe).toHaveAttribute("sandbox", "");
 
-    // Protected host safety controls remain visible outside sandbox iframe
+    // Protected host safety controls remain outside user-controlled sandbox
     await expect(page.getByRole("button", { name: /Block User/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Report User/i })).toBeVisible();
 
-    // Toggle to Standard Profile (Canonical Classic) and verify isolation holds
+    // Toggle to Standard Profile — full-width background reverts immediately to canonical Classic
     await page.locator('[data-testid="toggle-standard-profile"]').click();
     await expect(iframe).toBeHidden();
-    await expect(page.locator('[data-testid="personal-profile-canvas"]')).toHaveAttribute(
-      "data-profile-theme-owner",
-      "canonical-classic",
-    );
+    const stdSig = await readFullPageSignature(page);
+    expect(stdSig.fullAreaBg).toBe("rgb(229, 233, 239)");
 
-    const stdSig = await readProfileCanvasSignature(page);
-    expect(stdSig.panelBg).toBe("rgb(255, 255, 255)");
-    expect(stdSig.canvasBg).toBe("rgb(229, 233, 239)");
-
-    // Explicit enhanced-contrast accessibility override still works inside isolated canvas
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-contrast", "enhanced");
+    // Explicit visitor enhanced-contrast accessibility override is preserved on /u/[username]
+    await setVisitorThemeCookie(page, "midnight-scene", "crimson-velvet", {
+      highContrastMode: "enhanced",
     });
-    const highContrastCanvasBg = await page
-      .locator('[data-testid="personal-profile-canvas"]')
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
-    expect(highContrastCanvasBg).toBe("rgb(255, 255, 255)");
+    await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
+    await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    const contrastAttrs = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute("data-theme"),
+      contrast: document.documentElement.getAttribute("data-contrast"),
+    }));
+    expect(contrastAttrs).toEqual({ theme: "classic", contrast: "enhanced" });
 
     // Mobile 390px overflow check
     await page.setViewportSize({ width: 390, height: 844 });
@@ -332,22 +371,19 @@ test.describe("Phase 9.5 — Mandatory Personal Profile Theme Isolation", () => 
     expect(overflow).toBe(false);
   });
 
-  test("automatic fallback renders canonical Classic Standard Profile when custom layout fetch fails", async ({
+  test("automatic fallback renders full-page canonical Classic Standard Profile when custom layout fetch fails", async ({
     page,
   }) => {
     await installProfileRoutes(page, { failLayoutFetch: true });
+    await setVisitorThemeCookie(page, "midnight-scene", "crimson-velvet");
 
     await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
     await page.locator('[data-testid="layout-auto-fallback"]').waitFor({ state: "visible" });
 
-    await page.evaluate(() => {
-      document.documentElement.setAttribute("data-theme", "terminal-86");
-      document.documentElement.setAttribute("data-env", "phosphor-5151");
-    });
-
-    const sig = await readProfileCanvasSignature(page);
-    expect(sig.canvasBg).toBe("rgb(229, 233, 239)");
+    const sig = await readFullPageSignature(page);
+    expect(sig.dataTheme).toBe("classic");
+    expect(sig.dataProfileRoute).toBe("true");
+    expect(sig.fullAreaBg).toBe("rgb(229, 233, 239)");
     expect(sig.panelBg).toBe("rgb(255, 255, 255)");
-    expect(sig.linkColor).toBe("rgb(0, 51, 153)");
   });
 });

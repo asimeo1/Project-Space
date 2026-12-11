@@ -14,8 +14,11 @@ import { useTheme } from "./ThemeProvider";
  * - Gracefully degrades to pure CSS tokens if any image asset is revoked or unavailable.
  */
 export function ThemeBackdropStage({ department = "home" }: { department?: DepartmentKey }) {
-  const { effectivePreferences, getSlotAsset } = useTheme();
+  const { effectivePreferences, isProfileRouteSuspended, getSlotAsset } = useTheme();
   const [failedAssets, setFailedAssets] = useState<Record<string, boolean>>({});
+  if (isProfileRouteSuspended) {
+    return null;
+  }
   const rule = DEPARTMENT_COMPOSITION_RULES[department];
 
   const showOrnaments =

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Phase 9.5 — Captures native-resolution screenshots proving Mandatory Personal
- * Profile Theme Isolation across radically different visitor global themes:
- *   - Project Space Classic (portal-daylight)
- *   - Metro Pulse (nocturne-flourish-damask — black/dark-green/light-green)
- *   - Midnight Scene (crimson-velvet)
- *   - Terminal 86 (phosphor-5151)
+ * Phase 9.5 — Captures native-resolution screenshots proving FULL-PAGE
+ * Personal Profile Appearance Isolation:
+ *   1. Uncustomized /u/alex_2004 viewed by a visitor on Metro Pulse (full page = canonical Classic)
+ *   2. Uncustomized /u/alex_2004 viewed by a visitor on Terminal 86 (full page = canonical Classic)
+ *   3. Customized /u/alex_2004 viewed by a visitor on Terminal 86 (Classic host chrome + owner full-width custom background)
+ *   4. Same visitor clicks Home (/) — visitor's Metro Pulse global theme is IMMEDIATELY restored!
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -128,16 +128,18 @@ const MOCK_PROFILE = {
   progression: null,
 };
 
-const VISITOR_THEMES = [
-  { themeKey: "classic", envKey: "portal-daylight", file: "01-visitor-classic.png" },
-  {
-    themeKey: "metro-pulse",
-    envKey: "nocturne-flourish-damask",
-    file: "02-visitor-metro-pulse.png",
-  },
-  { themeKey: "midnight-scene", envKey: "crimson-velvet", file: "03-visitor-midnight-scene.png" },
-  { themeKey: "terminal-86", envKey: "phosphor-5151", file: "04-visitor-terminal-86.png" },
-];
+async function activateVisitorTheme(page, themeKey) {
+  const cookieVal = encodeURIComponent(JSON.stringify({ v: 1, t: themeKey }));
+  const parsedUrl = new URL(BASE_URL);
+  await page.context().addCookies([
+    {
+      name: "ps_appearance",
+      value: cookieVal,
+      domain: parsedUrl.hostname,
+      path: "/",
+    },
+  ]);
+}
 
 async function main() {
   const browser = await chromium.launch({
@@ -148,8 +150,16 @@ async function main() {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await context.newPage();
 
+    let customLayoutMode = false;
     await page.route("**/api/**", async (route) => {
       const url = route.request().url();
+      if (url.includes("/api/themes")) {
+        return route.fulfill({
+          status: 404,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "not_mocked" }),
+        });
+      }
       if (url.includes("/api/auth/session")) {
         return route.fulfill({
           status: 200,
@@ -161,6 +171,24 @@ async function main() {
         url.includes("/api/users/alex_2004/layout") ||
         url.includes("/api/layouts/public/alex_2004")
       ) {
+        if (customLayoutMode) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              hasCustomLayout: true,
+              revisionNumber: 7,
+              securityPolicyVersion: "v1-strict-sandbox",
+              sandboxRenderUrl: "about:blank",
+              canvasBackground: {
+                pageBackgroundColor: "#241338",
+                pageBackgroundGradient: "linear-gradient(180deg, #241338 0%, #3e1f5e 100%)",
+                pageBackgroundRepeat: "no-repeat",
+                pageBackgroundSize: "cover",
+              },
+            }),
+          });
+        }
         return route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -178,34 +206,64 @@ async function main() {
           body: JSON.stringify(MOCK_PROFILE),
         });
       }
+      if (url.includes("/api/messages/unread-counts") || url.includes("/api/notifications")) {
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            privateMailUnread: 0,
+            instantMessageUnread: 0,
+            messageRequestsCount: 0,
+            pendingGroupInvites: 0,
+            totalUnread: 0,
+            unreadCount: 0,
+            items: [],
+          }),
+        });
+      }
       return route.fulfill({
-        status: 200,
+        status: 404,
         contentType: "application/json",
-        body: JSON.stringify({
-          privateMailUnread: 0,
-          instantMessageUnread: 0,
-          messageRequestsCount: 0,
-          pendingGroupInvites: 0,
-          totalUnread: 0,
-          unreadCount: 0,
-          items: [],
-        }),
+        body: JSON.stringify({ error: "not_mocked" }),
       });
     });
 
+    // 1. Visitor selects Metro Pulse -> visits uncustomized /u/alex_2004 -> FULL PAGE is canonical Classic!
+    await activateVisitorTheme(page, "metro-pulse");
+    customLayoutMode = false;
     await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "networkidle" });
     await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    await page.screenshot({
+      path: path.join(OUT_DIR, "01-fullpage-uncustomized-visitor-metro-pulse.png"),
+    });
 
-    for (const v of VISITOR_THEMES) {
-      await page.evaluate(({ themeKey, envKey }) => {
-        document.documentElement.setAttribute("data-theme", themeKey);
-        document.documentElement.setAttribute("data-env", envKey);
-      }, v);
-      await page.waitForTimeout(150);
-      const outPath = path.join(OUT_DIR, v.file);
-      await page.screenshot({ path: outPath });
-      console.log(`Captured ${outPath}`);
-    }
+    // 2. Visitor clicks Home -> Metro Pulse is IMMEDIATELY restored!
+    await page.getByRole("link", { name: /^Home$/i }).click();
+    await page.waitForURL(`${BASE_URL}/`);
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "metro-pulse");
+    await page.waitForTimeout(200);
+    await page.screenshot({
+      path: path.join(OUT_DIR, "02-visitor-metro-pulse-restored-on-home.png"),
+    });
+
+    // 3. Visitor selects Terminal 86 -> visits uncustomized /u/alex_2004 -> IDENTICAL full-page canonical Classic!
+    await activateVisitorTheme(page, "terminal-86");
+    customLayoutMode = false;
+    await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "networkidle" });
+    await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    await page.screenshot({
+      path: path.join(OUT_DIR, "03-fullpage-uncustomized-visitor-terminal-86.png"),
+    });
+
+    // 4. Same visitor on Terminal 86 visits CUSTOMIZED /u/alex_2004 -> Classic host chrome + owner's full-width custom background!
+    customLayoutMode = true;
+    await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "networkidle" });
+    await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    await page.screenshot({
+      path: path.join(OUT_DIR, "04-fullpage-customized-owner-bg-visitor-terminal-86.png"),
+    });
+
+    console.log("Captured all 4 full-page profile isolation proof screenshots.");
   } finally {
     await browser.close();
   }

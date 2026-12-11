@@ -115,6 +115,7 @@ interface PublicShellProps {
   activeNav: PublicNavKey;
   sessionOverride?: AuthSessionResponse | null;
   onSessionChange?: (session: AuthSessionResponse | null) => void;
+  profileAreaStyle?: React.CSSProperties;
   children: React.ReactNode;
 }
 
@@ -122,6 +123,7 @@ export function PublicShell({
   activeNav,
   sessionOverride,
   onSessionChange,
+  profileAreaStyle,
   children,
 }: PublicShellProps) {
   const router = useRouter();
@@ -311,10 +313,23 @@ export function PublicShell({
         </ul>
       </nav>
 
-      <main id="main-content" className="retro-container">
-        <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
-        {children}
-      </main>
+      {profileAreaStyle ? (
+        <div
+          className="ps-profile-fullwidth-area"
+          data-testid="profile-fullwidth-area"
+          style={profileAreaStyle}
+        >
+          <main id="main-content" className="retro-container">
+            <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
+            {children}
+          </main>
+        </div>
+      ) : (
+        <main id="main-content" className="retro-container">
+          <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
+          {children}
+        </main>
+      )}
 
       <ThemeSectionDivider />
 

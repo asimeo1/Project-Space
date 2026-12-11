@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ContactPanel } from "../../../components/ContactPanel";
 import { ProfileAvatar } from "../../../components/ProfileAvatar";
 import { PublicShell } from "../../../components/PublicShell";
+import { useTheme } from "../../../components/themes/ThemeProvider";
 import { progressionArtworkSrc } from "../../../lib/phase9-api";
 import { RetroIcon } from "../../../components/RetroIcon";
 import { authApiRequest, type AuthSessionResponse } from "../../../lib/auth-api";
@@ -38,6 +39,31 @@ export default function StandardProfilePage() {
   const [bannerUrl, setBannerUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
+  const { effectivePreferences } = useTheme();
+
+  const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  const SAFE_GRADIENT_RE = /^(?:linear|radial)-gradient\([0-9a-zA-Z#%,.\s()-]+\)$/;
+  const isCustomActive = Boolean(
+    customLayout?.hasCustomLayout && customLayout.sandboxRenderUrl && !forceStandardView,
+  );
+  const ownerBg = isCustomActive ? customLayout?.canvasBackground : null;
+  const profileAreaStyle: React.CSSProperties =
+    effectivePreferences.highContrastMode === "enhanced"
+      ? { backgroundColor: "#ffffff" }
+      : ownerBg
+        ? {
+            backgroundColor: SAFE_HEX_RE.test(ownerBg.pageBackgroundColor)
+              ? ownerBg.pageBackgroundColor
+              : "#e5e9ef",
+            backgroundImage:
+              ownerBg.pageBackgroundGradient &&
+              SAFE_GRADIENT_RE.test(ownerBg.pageBackgroundGradient)
+                ? ownerBg.pageBackgroundGradient
+                : undefined,
+            backgroundRepeat: ownerBg.pageBackgroundRepeat,
+            backgroundSize: ownerBg.pageBackgroundSize,
+          }
+        : { backgroundColor: "#e5e9ef" };
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -88,7 +114,12 @@ export default function StandardProfilePage() {
   }, [username, loadData]);
 
   return (
-    <PublicShell activeNav="profile" sessionOverride={session} onSessionChange={setSession}>
+    <PublicShell
+      activeNav="profile"
+      sessionOverride={session}
+      onSessionChange={setSession}
+      profileAreaStyle={profileAreaStyle}
+    >
       {loading ? (
         <section className="retro-panel">
           <div className="retro-panel-body" role="status" aria-live="polite">

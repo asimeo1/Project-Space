@@ -1138,10 +1138,26 @@ export class StudioService {
       now,
     });
 
+    const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+    const SAFE_GRADIENT_RE = /^(?:linear|radial)-gradient\([0-9a-zA-Z#%,.\s()-]+\)$/;
+    const canvasBackground = {
+      pageBackgroundColor: SAFE_HEX_RE.test(revDoc.theme.pageBackgroundColor)
+        ? revDoc.theme.pageBackgroundColor
+        : "#e8ecf2",
+      pageBackgroundGradient:
+        revDoc.theme.pageBackgroundGradient &&
+        SAFE_GRADIENT_RE.test(revDoc.theme.pageBackgroundGradient)
+          ? revDoc.theme.pageBackgroundGradient
+          : null,
+      pageBackgroundRepeat: revDoc.theme.pageBackgroundRepeat,
+      pageBackgroundSize: revDoc.theme.pageBackgroundSize,
+    };
+
     return {
       hasCustomLayout: true,
       ...minted,
       revisionNumber: rev.revisionNumber,
+      canvasBackground,
     };
   }
 
