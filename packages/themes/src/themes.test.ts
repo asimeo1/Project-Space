@@ -229,8 +229,21 @@ describe("@retro-social/themes registry & contracts", () => {
       ThemeAssetRecordSchema,
     } = await import("./schemas.js");
 
-    expect(NineSliceSpecSchema.safeParse({ top: 24, right: 24, bottom: 24, left: 24, repeat: "stretch" }).success).toBe(true);
-    expect(SpriteSheetSpecSchema.safeParse({ frameWidth: 16, frameHeight: 16, frameCount: 6, columns: 6, fps: 6, pixelArt: true, staticFallbackFrame: 0 }).success).toBe(true);
+    expect(
+      NineSliceSpecSchema.safeParse({ top: 24, right: 24, bottom: 24, left: 24, repeat: "stretch" })
+        .success,
+    ).toBe(true);
+    expect(
+      SpriteSheetSpecSchema.safeParse({
+        frameWidth: 16,
+        frameHeight: 16,
+        frameCount: 6,
+        columns: 6,
+        fps: 6,
+        pixelArt: true,
+        staticFallbackFrame: 0,
+      }).success,
+    ).toBe(true);
     expect(OrnamentAnchorSchema.safeParse("panel_crest_overflow").success).toBe(true);
     expect(OrnamentAnchorSchema.safeParse("hanging_charm").success).toBe(true);
 

@@ -24,6 +24,7 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
     !effectivePreferences.ornamentPackKey.endsWith("-none");
 
   const bgAsset = getSlotAsset("environment_backdrop");
+  const patternAsset = getSlotAsset("surface_pattern");
   const ornamentLeft = showOrnaments ? getSlotAsset("ornament_margin_left") : null;
   const ornamentRight = showOrnaments ? getSlotAsset("ornament_margin_right") : null;
   const mascotAsset =
@@ -57,7 +58,14 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
         )}
 
       {/* L4: Seamless Pattern Layer */}
-      <div className="ps-stage-layer ps-stage-pattern" />
+      <div
+        className="ps-stage-layer ps-stage-pattern"
+        style={
+          patternAsset && effectivePreferences.decorationIntensity !== "off"
+            ? { backgroundImage: `url("${patternAsset.publicUrl}")`, backgroundRepeat: "repeat" }
+            : undefined
+        }
+      />
 
       {/* L5: Surface Texture Grain / Brushed Metal / Lace Layer */}
       <div className="ps-stage-layer ps-stage-texture" />

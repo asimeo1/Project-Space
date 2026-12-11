@@ -2185,11 +2185,7 @@ html[data-theme="cyberwave"] .retro-panel-header {
   letter-spacing: 0.06em;
   border-bottom: 1px solid rgba(94, 200, 255, 0.55);
   background-image:
-    repeating-linear-gradient(
-      90deg,
-      rgba(94, 200, 255, 0.08) 0 1px,
-      transparent 1px 8px
-    ),
+    repeating-linear-gradient(90deg, rgba(94, 200, 255, 0.08) 0 1px, transparent 1px 8px),
     var(--ps-panel-head-bg);
 }
 
@@ -2246,13 +2242,7 @@ html[data-theme="aero-paradise"] .retro-btn-primary,
 html[data-theme="aero-paradise"] .ps-btn-primary {
   border: 1px solid #003e73;
   color: #ffffff;
-  background: linear-gradient(
-    180deg,
-    #3fa2e8 0%,
-    #1b7dc7 49%,
-    #0a5fa3 50%,
-    #0e74b8 100%
-  );
+  background: linear-gradient(180deg, #3fa2e8 0%, #1b7dc7 49%, #0a5fa3 50%, #0e74b8 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.65),
     0 2px 5px rgba(8, 78, 128, 0.26);
@@ -2269,9 +2259,10 @@ html[data-theme="metro-pulse"] .retro-panel-header {
   letter-spacing: 0.05em;
   border-bottom: 2px solid #2dff7f;
   background-image:
-    radial-gradient(rgba(45, 255, 127, 0.22) 1px, transparent 1px),
-    var(--ps-panel-head-bg);
-  background-size: 6px 6px, 100% 100%;
+    radial-gradient(rgba(45, 255, 127, 0.22) 1px, transparent 1px), var(--ps-panel-head-bg);
+  background-size:
+    6px 6px,
+    100% 100%;
 }
 
 html[data-theme="metro-pulse"] .retro-btn,
@@ -2293,11 +2284,7 @@ html[data-theme="sugar-exe"] .retro-panel {
 html[data-theme="sugar-exe"] .retro-panel-header {
   border-bottom: 2px dotted #f09bc6;
   background-image:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0.35) 0 6px,
-      transparent 6px 12px
-    ),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 6px, transparent 6px 12px),
     var(--ps-panel-head-bg);
 }
 
@@ -2898,7 +2885,9 @@ html[data-ambient-motion="off"] .ps-stage-overlay {
 
 /* 1. CLASSIC (2002 Early-Web Portal) */
 html[data-theme="classic"] .retro-brand-title a {
-  text-shadow: 1px 1px 0 #0a1f47, 0 0 8px rgba(130, 185, 255, 0.35);
+  text-shadow:
+    1px 1px 0 #0a1f47,
+    0 0 8px rgba(130, 185, 255, 0.35);
   letter-spacing: 0.01em;
 }
 html[data-theme="classic"] .retro-nav-classic-link {
@@ -2940,12 +2929,16 @@ html[data-theme="classic"] .retro-input {
 html[data-theme="cyberwave"] .retro-brand-title a {
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  text-shadow: 0 0 10px rgba(104, 212, 255, 0.85), 1px 1px 0 #072240;
+  text-shadow:
+    0 0 10px rgba(104, 212, 255, 0.85),
+    1px 1px 0 #072240;
 }
 html[data-theme="cyberwave"] .retro-panel {
   background: linear-gradient(180deg, rgba(14, 34, 58, 0.94) 0%, rgba(9, 24, 42, 0.96) 100%);
   border: 1px solid #68d4ff;
-  box-shadow: inset 0 0 0 1px rgba(150, 232, 255, 0.25), 0 4px 16px rgba(6, 22, 42, 0.5);
+  box-shadow:
+    inset 0 0 0 1px rgba(150, 232, 255, 0.25),
+    0 4px 16px rgba(6, 22, 42, 0.5);
 }
 html[data-theme="cyberwave"] .retro-panel-header,
 html[data-theme="cyberwave"] .retro-panel-header-warm {
@@ -3015,22 +3008,20 @@ html[data-theme="cyberwave"] .retro-input {
 
 /* 3. AERO PARADISE (2006 Frutiger Aero Specular Glass & Aquatic) */
 html[data-theme="aero-paradise"] .retro-brand-title a {
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 10px rgba(0, 88, 128, 0.6);
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 10px rgba(0, 88, 128, 0.6);
 }
 html[data-theme="aero-paradise"] .retro-panel {
   background: linear-gradient(180deg, rgba(246, 253, 255, 0.94) 0%, rgba(230, 248, 252, 0.92) 100%);
   border: 1px solid #5bc0de;
-  box-shadow: inset 0 1px 0 #ffffff, 0 4px 16px rgba(10, 118, 150, 0.18);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 4px 16px rgba(10, 118, 150, 0.18);
 }
 html[data-theme="aero-paradise"] .retro-panel-header,
 html[data-theme="aero-paradise"] .retro-panel-header-warm {
-  background: linear-gradient(
-    180deg,
-    #6de0f7 0%,
-    #24b4dc 48%,
-    #0e96c2 50%,
-    #2bc2e3 100%
-  );
+  background: linear-gradient(180deg, #6de0f7 0%, #24b4dc 48%, #0e96c2 50%, #2bc2e3 100%);
   border-bottom: 1px solid #0b7599;
   color: #ffffff;
   text-shadow: 0 1px 1px rgba(0, 56, 82, 0.65);
@@ -3066,73 +3057,105 @@ html[data-theme="aero-paradise"] .retro-btn-primary {
   text-shadow: 0 1px 1px rgba(10, 66, 6, 0.65);
 }
 
-/* 4. METRO PULSE (2008 Frutiger Metro Bold Vector & Halftone) */
+/* 4. METRO PULSE (Approved Black, Dark-Green & Light-Green Frutiger Metro Vector) */
 html[data-theme="metro-pulse"] .retro-brand-title a {
   font-weight: 900;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   text-transform: uppercase;
-  text-shadow: 2px 2px 0 #ff3e8a;
+  color: #e8ffed;
+  text-shadow:
+    2px 2px 0 #143d1f,
+    0 0 10px rgba(82, 224, 110, 0.45);
 }
 html[data-theme="metro-pulse"] .retro-panel {
-  background: #ffffff;
-  border: 2px solid #141824;
-  box-shadow: 4px 4px 0 #00b4d8;
+  background: linear-gradient(180deg, rgba(10, 18, 13, 0.95) 0%, rgba(7, 13, 9, 0.97) 100%);
+  border: 2px solid #2e8a44;
+  box-shadow:
+    3px 3px 0 #0e2b16,
+    inset 0 1px 0 rgba(128, 255, 150, 0.2);
+  color: #e3f7e8;
 }
 html[data-theme="metro-pulse"] .retro-panel-header {
   background:
-    radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px) 0 0 / 6px 6px,
-    linear-gradient(90deg, #141824 0%, #008fb3 78%, #ff3e8a 100%);
-  border-bottom: 2px solid #141824;
-  color: #ffffff;
+    radial-gradient(rgba(128, 255, 150, 0.16) 1px, transparent 1px) 0 0 / 6px 6px,
+    linear-gradient(90deg, #0b1c10 0%, #154222 65%, #236e38 100%);
+  border-bottom: 2px solid #52e06e;
+  color: #ecfff0;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 html[data-theme="metro-pulse"] .retro-panel-header-warm {
   background:
-    radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px) 0 0 / 6px 6px,
-    linear-gradient(90deg, #ff2a7a 0%, #ff7a00 100%);
-  border-bottom: 2px solid #141824;
-  color: #ffffff;
+    radial-gradient(rgba(128, 255, 150, 0.18) 1px, transparent 1px) 0 0 / 6px 6px,
+    linear-gradient(90deg, #12381d 0%, #1f6132 70%, #2f8a48 100%);
+  border-bottom: 2px solid #6ef289;
+  color: #f0fff3;
+}
+html[data-theme="metro-pulse"] .retro-panel-header a,
+html[data-theme="metro-pulse"] .retro-panel-header-warm a {
+  color: #9cffad;
 }
 html[data-theme="metro-pulse"] .retro-nav-classic {
-  background: #141824;
-  border-bottom: 3px solid #00d4ff;
+  background: linear-gradient(180deg, #0e2414 0%, #07120a 100%);
+  border-top: 1px solid #3ca654;
+  border-bottom: 2px solid #52e06e;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic-link {
+  color: #d7f5de;
+  border-right: 1px solid rgba(82, 224, 110, 0.22);
 }
 html[data-theme="metro-pulse"] .retro-nav-classic-link[aria-current="page"] {
-  background: #ff3e8a;
-  color: #ffffff;
+  background: #236e38;
+  color: #f2fff5;
+  box-shadow: inset 0 -2px 0 #7dff97;
 }
 html[data-theme="metro-pulse"] .retro-supporter-slot {
-  background: #f7fbff;
-  border: 2px solid #141824;
-  box-shadow: 2px 2px 0 #ff3e8a;
+  background: linear-gradient(180deg, #102416 0%, #0a170e 100%);
+  border: 1px solid #2e8a44;
+  box-shadow: 2px 2px 0 #07120a;
+  color: #dcf7e2;
 }
 html[data-theme="metro-pulse"] .retro-supporter-slot-1 {
-  background: #fffbe0;
-  border: 2px solid #141824;
-  box-shadow: 3px 3px 0 #00b4d8;
+  background: linear-gradient(180deg, #173820 0%, #0e2414 100%);
+  border: 2px solid #6ef289;
+  box-shadow: 3px 3px 0 #133b1e;
 }
 html[data-theme="metro-pulse"] .retro-rank-pill {
-  background: #141824;
-  color: #00e5ff;
+  background: #143d1f;
+  color: #9cffad;
+  border: 1px solid #52e06e;
   font-weight: 800;
   text-transform: uppercase;
 }
+html[data-theme="metro-pulse"] .retro-btn {
+  background: #112b18;
+  border: 1px solid #3ca654;
+  color: #e3f7e8;
+}
 html[data-theme="metro-pulse"] .retro-btn-primary {
-  background: #ff2a7a;
-  border: 2px solid #141824;
-  color: #ffffff;
-  box-shadow: 2px 2px 0 #141824;
+  background: linear-gradient(180deg, #2b8541 0%, #175227 100%);
+  border: 1px solid #7dff97;
+  color: #f5fff7;
+  box-shadow: 2px 2px 0 #061209;
+}
+html[data-theme="metro-pulse"] .retro-input {
+  background: #07120a;
+  border: 1px solid #3ca654;
+  color: #e8ffed;
 }
 
 /* 5. SUGAR.EXE (2000s Kawaii Lace, Pearls & Strawberry Purikura) */
 html[data-theme="sugar-exe"] .retro-brand-title a {
-  text-shadow: 0 2px 0 #b83b7a, 0 0 10px rgba(255, 190, 224, 0.9);
+  text-shadow:
+    0 2px 0 #b83b7a,
+    0 0 10px rgba(255, 190, 224, 0.9);
 }
 html[data-theme="sugar-exe"] .retro-panel {
   background: linear-gradient(180deg, #fffafd 0%, #fff0f7 100%);
   border: 2px solid #e88bb8;
-  box-shadow: inset 0 0 0 2px #ffffff, 0 3px 12px rgba(214, 92, 152, 0.16);
+  box-shadow:
+    inset 0 0 0 2px #ffffff,
+    0 3px 12px rgba(214, 92, 152, 0.16);
 }
 html[data-theme="sugar-exe"] .retro-panel-header,
 html[data-theme="sugar-exe"] .retro-panel-header-warm {
@@ -3264,7 +3287,9 @@ html[data-theme="midnight-scene"] .retro-brand-title a {
   font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  text-shadow: 2px 2px 0 #e11d48, -1px -1px 0 #000000;
+  text-shadow:
+    2px 2px 0 #e11d48,
+    -1px -1px 0 #000000;
 }
 html[data-theme="midnight-scene"] .retro-panel {
   background: #101015;
@@ -3274,11 +3299,12 @@ html[data-theme="midnight-scene"] .retro-panel {
 }
 html[data-theme="midnight-scene"] .retro-panel-header,
 html[data-theme="midnight-scene"] .retro-panel-header-warm {
-  background:
-    linear-gradient(180deg, #0d0d12 0%, #16161f 100%);
+  background: linear-gradient(180deg, #0d0d12 0%, #16161f 100%);
   border-top: 4px solid #e11d48;
   border-bottom: 2px solid #f4f4f8;
-  box-shadow: inset 0 -4px 0 0 #0d0d12, inset 0 4px 0 0 rgba(225, 29, 72, 0.25);
+  box-shadow:
+    inset 0 -4px 0 0 #0d0d12,
+    inset 0 4px 0 0 rgba(225, 29, 72, 0.25);
   color: #ffffff;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -3353,12 +3379,16 @@ html[data-theme="midnight-scene"] .retro-input {
 html[data-theme="liquid-chrome"] .retro-brand-title a {
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  text-shadow: 0 1px 0 #ffffff, 0 2px 6px rgba(0, 0, 0, 0.85);
+  text-shadow:
+    0 1px 0 #ffffff,
+    0 2px 6px rgba(0, 0, 0, 0.85);
 }
 html[data-theme="liquid-chrome"] .retro-panel {
   background: linear-gradient(180deg, rgba(22, 29, 38, 0.95) 0%, rgba(12, 17, 24, 0.97) 100%);
   border: 1px solid #b5c6da;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 18px rgba(0, 0, 0, 0.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 18px rgba(0, 0, 0, 0.7);
 }
 html[data-theme="liquid-chrome"] .retro-panel-header,
 html[data-theme="liquid-chrome"] .retro-panel-header-warm {
@@ -3401,7 +3431,9 @@ html[data-theme="virtual-sunset"] .retro-panel {
   border-left: 2px solid #ffffff;
   border-right: 2px solid #404040;
   border-bottom: 2px solid #404040;
-  box-shadow: inset 1px 1px 0 #dfdfdf, inset -1px -1px 0 #808080;
+  box-shadow:
+    inset 1px 1px 0 #dfdfdf,
+    inset -1px -1px 0 #808080;
   color: #111111;
 }
 html[data-theme="virtual-sunset"] .retro-panel-header,
@@ -3479,73 +3511,86 @@ html[data-theme="virtual-sunset"] .retro-input {
   border-bottom: 2px solid #ffffff;
 }
 
-/* 10. TERMINAL 86 (1986 Phosphor Green CRT & CP437 Box Framing) */
+/* 10. TERMINAL 86 (Calibrated IBM 5151 P39 Muted Phosphor CRT & CP437 Framing) */
 html[data-theme="terminal-86"] .retro-brand-title a {
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  text-shadow: 0 0 8px rgba(51, 255, 102, 0.85);
+  color: #7ee896;
+  text-shadow: 0 0 6px rgba(90, 200, 115, 0.45);
 }
 html[data-theme="terminal-86"] .retro-panel {
-  background: rgba(3, 16, 6, 0.96);
-  border: 1px solid #33ff66;
-  box-shadow: inset 0 0 0 2px #031006, inset 0 0 0 3px #186b2e, 0 0 14px rgba(51, 255, 102, 0.14);
+  background: rgba(6, 16, 9, 0.96);
+  border: 1px solid #3c9e53;
+  box-shadow:
+    inset 0 0 0 2px #061009,
+    inset 0 0 0 3px #1b4d27,
+    0 0 10px rgba(60, 158, 83, 0.12);
+  color: #9be8ac;
 }
 html[data-theme="terminal-86"] .retro-panel-header,
 html[data-theme="terminal-86"] .retro-panel-header-warm {
-  background: #33ff66;
-  color: #021205;
-  border-bottom: 1px solid #33ff66;
+  background: linear-gradient(180deg, #102b17 0%, #091c0e 100%);
+  color: #7ee896;
+  border-bottom: 1px solid #3c9e53;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 html[data-theme="terminal-86"] .retro-panel-header a,
 html[data-theme="terminal-86"] .retro-panel-header-warm a {
-  color: #021205;
+  color: #a6f2b6;
 }
 html[data-theme="terminal-86"] .retro-nav-classic {
-  background: #021005;
-  border-top: 1px solid #33ff66;
-  border-bottom: 1px solid #33ff66;
+  background: #061209;
+  border-top: 1px solid #2e7d40;
+  border-bottom: 1px solid #3c9e53;
+}
+html[data-theme="terminal-86"] .retro-nav-classic-link {
+  color: #82d996;
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link::before {
   content: "[";
-  opacity: 0.65;
+  opacity: 0.55;
   margin-right: 2px;
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link::after {
   content: "]";
-  opacity: 0.65;
+  opacity: 0.55;
   margin-left: 2px;
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link[aria-current="page"] {
-  background: #33ff66;
-  color: #021205;
+  background: #1b592b;
+  color: #d6ffe0;
+  box-shadow: inset 0 -2px 0 #6ad982;
 }
 html[data-theme="terminal-86"] .retro-supporter-slot {
-  background: #041708;
-  border: 1px dashed #33ff66;
-  color: #33ff66;
+  background: #08170c;
+  border: 1px dashed #2e7d40;
+  color: #8fe0a1;
+}
+html[data-theme="terminal-86"] .retro-supporter-slot-1 {
+  border: 1px solid #59c973;
+  background: #0c2112;
 }
 html[data-theme="terminal-86"] .retro-rank-pill {
-  background: #021005;
-  color: #33ff66;
-  border: 1px solid #33ff66;
+  background: #0d2614;
+  color: #7ee896;
+  border: 1px solid #3c9e53;
 }
 html[data-theme="terminal-86"] .retro-btn,
 html[data-theme="terminal-86"] .retro-btn-primary {
-  background: #041a09;
-  border: 1px solid #33ff66;
-  color: #33ff66;
+  background: #0b2111;
+  border: 1px solid #3c9e53;
+  color: #8fe0a1;
   text-transform: uppercase;
 }
 html[data-theme="terminal-86"] .retro-btn-primary:hover:not(:disabled) {
-  background: #33ff66;
-  color: #021205;
+  background: #1f6330;
+  color: #e3ffea;
 }
 html[data-theme="terminal-86"] .retro-input {
-  background: #020e04;
-  border: 1px solid #33ff66;
-  color: #33ff66;
+  background: #040d06;
+  border: 1px solid #2e7d40;
+  color: #9be8ac;
 }
 
 /* 11. TOKYO POCKET (V5: 2004 Japanese Keitai Pixel LCD & Shibuya Mini-UI) */
@@ -3622,7 +3667,9 @@ html[data-theme="tokyo-pocket"] .retro-input {
 
 /* 12. JELLY HARDWARE (V5: 1999 Translucent Bondi Blue & Atomic Purple Electronics) */
 html[data-theme="jelly-hardware"] .retro-brand-title a {
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 8px rgba(48, 18, 128, 0.65);
+  text-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(48, 18, 128, 0.65);
 }
 html[data-theme="jelly-hardware"] .retro-panel {
   background:
@@ -3663,7 +3710,9 @@ html[data-theme="jelly-hardware"] .retro-nav-classic-link[aria-current="page"] {
 html[data-theme="jelly-hardware"] .retro-supporter-slot {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(224, 247, 252, 0.92) 100%);
   border: 2px solid #0097ad;
-  box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 rgba(108, 66, 217, 0.25);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 0 rgba(108, 66, 217, 0.25);
 }
 html[data-theme="jelly-hardware"] .retro-supporter-slot-1 {
   border: 2px solid #6c42d9;

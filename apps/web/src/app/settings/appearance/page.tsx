@@ -581,9 +581,7 @@ export default function AppearanceSettingsPage() {
               >
                 Test Theme Sound Cue
               </ThemedButton>
-              <span className="ps-muted-note">
-                Active theme: {activeThemeDef.workingName}
-              </span>
+              <span className="ps-muted-note">Active theme: {activeThemeDef.workingName}</span>
             </div>
           </ThemedWindow>
         </div>

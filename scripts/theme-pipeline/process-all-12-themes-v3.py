@@ -147,7 +147,7 @@ def process_backdrop(src_name: str, theme: str, dst_name: str) -> dict:
     dst = out_dir / dst_name
     run([MAGICK, str(src), "-resize", "1440x810^", "-gravity", "center", "-extent", "1440x810", "-quality", "84", str(dst)])
     im = Image.open(dst)
-    return make_record(f"{theme}-backdrop-v3", theme, "backdrop", "environment_backdrop", f"/theme-assets/{theme}/{dst_name}", dst, im.width, im.height, "generate_image_reference_guided")
+    return make_record(f"{theme}-backdrop-v3", theme, "background", "environment_backdrop", f"/theme-assets/{theme}/{dst_name}", dst, im.width, im.height, "lane_b_reference_ai")
 
 
 def process_header(src_name: str, theme: str, dst_name: str) -> dict:
@@ -185,28 +185,51 @@ def process_ornament_alpha(src_name: str, theme: str, slot: str, dst_name: str, 
         str(dst),
     ])
     im = Image.open(dst)
-    return make_record(f"{theme}-{slot}-v3", theme, "ornament", slot, f"/theme-assets/{theme}/{dst_name}", dst, im.width, im.height, "generate_image_imagemagick_alpha")
+    return make_record(f"{theme}-{slot.replace('_', '-')}-v3", theme, "ornament", slot, f"/theme-assets/{theme}/{dst_name}", dst, im.width, im.height, "lane_b_reference_ai")
 
 
-def make_record(asset_key: str, theme: str, category: str, slot: str, public_url: str, path: Path, w: int, h: int, lane: str) -> dict:
+def make_record(
+    asset_key: str,
+    theme: str,
+    category: str,
+    slot: str,
+    public_url: str,
+    path: Path,
+    w: int,
+    h: int,
+    lane: str,
+    environment_key: str | None = None,
+    provenance_summary: str | None = None,
+) -> dict:
+    rel = public_url.removeprefix("/theme-assets/")
+    valid_lane = (
+        lane
+        if lane in {"lane_a_3d_pbr", "lane_b_reference_ai", "lane_c_vector", "lane_d_pixel_sprite"}
+        else ("lane_d_pixel_sprite" if "pixel" in lane else "lane_b_reference_ai")
+    )
     return {
         "assetKey": asset_key,
         "themeKey": theme,
-        "environmentKey": None,
+        "environmentKey": environment_key,
         "category": category,
         "department": "global",
         "slot": slot,
-        "mimeType": "image/webp",
+        "relativePath": rel,
         "publicUrl": public_url,
-        "sha256Hash": sha256_file(path),
+        "mimeType": "image/webp",
+        "sha256": sha256_file(path),
         "byteLength": path.stat().st_size,
         "width": w,
         "height": h,
-        "licenseSpdx": "LicenseRef-ProjectSpace-Original",
-        "productionLane": lane,
+        "altText": "",
+        "decorative": True,
+        "licenseSpdx": "Project-Space-Original",
+        "provenanceSummary": provenance_summary or f"Original Phase 9.5 theme asset ({lane})",
+        "productionLane": valid_lane,
         "countsAsDistinctOriginal": True,
+        "visualReviewStatus": "pending_owner_review",
         "availabilityStatus": "active",
-        "cachePolicy": "immutable-public",
+        "cachePolicy": "revalidated_short",
     }
 
 

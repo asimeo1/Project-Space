@@ -185,7 +185,9 @@ test.describe("Phase 9.5 Global Theme Engine, 5-Theme Feasibility, Accessibility
     await page.getByRole("tab", { name: "State-Truthful Celebrations" }).click();
     await page.getByRole("button", { name: "Test Pending State (Hidden)" }).click();
     await expect(page.locator(".ps-celebration-card")).toHaveCount(0);
-    await expect(page.getByText(/do not display celebration banners until confirmed/i)).toBeVisible();
+    await expect(
+      page.getByText(/do not display celebration banners until confirmed/i),
+    ).toBeVisible();
 
     await page.getByRole("button", { name: "Preview Achievement Banner" }).click();
     await expect(page.locator(".ps-celebration-card")).toBeVisible();

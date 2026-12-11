@@ -33,10 +33,7 @@ export function ThemedWindow({
   const frameStyle = buildNineSliceStyle(getSlotAsset("panel_frame_9slice"));
 
   return (
-    <section
-      className={`ps-themed-window retro-panel ${className}`}
-      style={frameStyle}
-    >
+    <section className={`ps-themed-window retro-panel ${className}`} style={frameStyle}>
       <ThemePanelOrnaments />
       <header className="ps-themed-window-titlebar retro-panel-header">
         <div className="ps-themed-window-title">

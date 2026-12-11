@@ -37,13 +37,11 @@ export function FutureFeatureNotice({
           <span className="retro-badge">Coming Soon</span>
         </div>
         <div className="retro-panel-body">
-          <h2 style={{ margin: "0 0 8px", fontSize: "15px" }}>
-            {title} — Coming Soon
-          </h2>
+          <h2 style={{ margin: "0 0 8px", fontSize: "15px" }}>{title} — Coming Soon</h2>
           <p style={{ margin: "0 0 12px" }}>{summary}</p>
           <div className="retro-alert retro-alert-info">
-            <strong>Not Open Yet:</strong> This feature is not available yet. No placeholder
-            content or simulated activity is shown here.
+            <strong>Not Open Yet:</strong> This feature is not available yet. No placeholder content
+            or simulated activity is shown here.
           </div>
           <p style={{ margin: "0 0 6px", fontWeight: 700, fontSize: "12px" }}>
             Available right now:

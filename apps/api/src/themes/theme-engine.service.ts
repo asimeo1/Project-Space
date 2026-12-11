@@ -51,7 +51,8 @@ interface DiskAssetManifestEntry {
   category: ThemeAssetRecord["category"];
   department: ThemeAssetRecord["department"];
   slot: string;
-  relativePath: string;
+  relativePath?: string;
+  publicUrl?: string;
   mimeType: AllowedThemeAssetMime;
   sha256: string;
   byteLength: number;
@@ -135,6 +136,12 @@ export class ThemeEngineService {
 
     const diskAssets = loadDiskFeasibilityAssets();
     for (const asset of diskAssets) {
+      const storageKey =
+        asset.relativePath ||
+        (asset.publicUrl ? asset.publicUrl.replace(/^\/theme-assets\//, "") : "");
+      if (!storageKey) {
+        continue;
+      }
       await this.dbHandle.db
         .insert(globalThemeAssets)
         .values({
@@ -144,7 +151,7 @@ export class ThemeEngineService {
           category: asset.category,
           department: asset.department,
           slot: asset.slot,
-          storageKey: asset.relativePath,
+          storageKey,
           mimeType: asset.mimeType,
           sha256Hash: asset.sha256,
           byteLength: asset.byteLength,

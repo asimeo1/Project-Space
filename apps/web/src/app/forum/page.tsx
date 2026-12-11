@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PublicShell } from "@/components/PublicShell";
+import { RetroIcon } from "@/components/RetroIcon";
+import { ThemePanelOrnaments } from "@/components/themes/ThemeStage";
 import { forumsApi, type ForumIndexGroup } from "@/lib/forums-api";
 
 export default function ForumIndexPage() {
@@ -13,101 +16,129 @@ export default function ForumIndexPage() {
     forumsApi
       .getIndex()
       .then((res) => setGroups(res.groups))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load forums"))
+      .catch(() =>
+        setError("Forum boards are temporarily unavailable. Please try refreshing in a moment."),
+      )
       .finally(() => setLoading(false));
   }, []);
 
   return (
-    <main className="mx-auto max-w-5xl px-3 py-4 font-mono text-xs text-[#111]">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-2 border-[#1d3a6d] bg-[#1d3a6d] px-3 py-2 text-white">
-        <div>
-          <h1 className="text-base font-bold tracking-wide">CLASSIC FORUMS</h1>
-          <p className="text-[11px] text-[#dbe7ff]">
-            Community discussion boards — clean early-2000s Courier New bulletin board
-          </p>
+    <PublicShell activeNav="forum">
+      <section className="retro-panel" aria-labelledby="heading-classic-forums">
+        <ThemePanelOrnaments />
+        <div className="retro-panel-header retro-panel-header-flex">
+          <h1 id="heading-classic-forums" style={{ margin: 0, fontSize: "13px" }}>
+            <RetroIcon name="forum" size={15} /> Classic Forums
+          </h1>
+          <nav
+            aria-label="Forum quick links"
+            style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}
+          >
+            <Link href="/forum/recent" className="retro-btn retro-btn-compact">
+              Recent Topics
+            </Link>
+            <Link href="/forum/unanswered" className="retro-btn retro-btn-compact">
+              Unanswered
+            </Link>
+            <Link href="/forum/search" className="retro-btn retro-btn-compact">
+              Search Forums
+            </Link>
+            <Link href="/forum/my-topics" className="retro-btn retro-btn-compact">
+              My Topics &amp; Signature
+            </Link>
+          </nav>
         </div>
-        <nav className="flex flex-wrap gap-2 text-[11px]">
-          <Link
-            href="/forum/recent"
-            className="border border-white/60 bg-white/10 px-2 py-1 hover:bg-white/20"
-          >
-            Recent Topics
-          </Link>
-          <Link
-            href="/forum/unanswered"
-            className="border border-white/60 bg-white/10 px-2 py-1 hover:bg-white/20"
-          >
-            Unanswered
-          </Link>
-          <Link
-            href="/forum/search"
-            className="border border-white/60 bg-white/10 px-2 py-1 hover:bg-white/20"
-          >
-            Search Forums
-          </Link>
-          <Link
-            href="/forum/my-topics"
-            className="border border-white/60 bg-white/10 px-2 py-1 hover:bg-white/20"
-          >
-            My Topics &amp; Signature
-          </Link>
-        </nav>
-      </div>
+        <div className="retro-panel-body">
+          <p className="retro-help" style={{ marginTop: 0 }}>
+            Community discussion boards — chronological early-2000s bulletin board with full
+            moderation and safety protections.
+          </p>
 
-      {loading && (
-        <div className="border border-[#7f9db9] bg-white p-4">Loading forum boards...</div>
-      )}
-      {error && (
-        <div className="border border-[#b91c1c] bg-[#fef2f2] p-3 text-[#991b1b]">{error}</div>
-      )}
+          {loading && (
+            <div className="retro-notice" role="status" aria-live="polite">
+              Loading forum boards...
+            </div>
+          )}
+
+          {error && (
+            <div className="retro-notice retro-notice-error" role="alert">
+              <RetroIcon name="alert" size={14} /> {error}
+            </div>
+          )}
+
+          {!loading && !error && groups.length === 0 && (
+            <div className="retro-notice">No public forum boards are currently available.</div>
+          )}
+        </div>
+      </section>
 
       {!loading &&
+        !error &&
         groups.map((group) => (
-          <section key={group.id} className="mb-4 border-2 border-[#7f9db9] bg-white">
-            <header className="border-b-2 border-[#7f9db9] bg-[#d9e5f5] px-3 py-1.5">
-              <h2 className="text-sm font-bold uppercase text-[#1d3a6d]">{group.name}</h2>
+          <section key={group.id} className="retro-panel" style={{ marginTop: "12px" }}>
+            <div className="retro-panel-header">
+              <h2 style={{ margin: 0, fontSize: "12.5px" }}>{group.name}</h2>
               {group.description && (
-                <p className="text-[11px] text-[#3b557a]">{group.description}</p>
+                <p style={{ margin: "2px 0 0", fontSize: "11px", opacity: 0.9 }}>
+                  {group.description}
+                </p>
               )}
-            </header>
-            <div className="divide-y divide-[#d8e2ee]">
-              {group.forums.map((board) => (
-                <div
-                  key={board.id}
-                  className="grid grid-cols-1 gap-2 px-3 py-2 hover:bg-[#f4f8ff] sm:grid-cols-12 sm:items-center"
-                >
-                  <div className="sm:col-span-7">
-                    <Link
-                      href={`/forum/${board.slug}`}
-                      className="text-sm font-bold text-[#1d3a6d] underline hover:text-[#b45309]"
-                    >
-                      {board.name}
-                    </Link>
-                    {board.isStaffOnlyTopics && (
-                      <span className="ml-2 border border-[#1d3a6d] bg-[#e5eef9] px-1 text-[10px] font-bold uppercase text-[#1d3a6d]">
-                        Staff Topics
-                      </span>
-                    )}
-                    <p className="mt-0.5 text-[11px] text-[#444]">{board.description}</p>
-                  </div>
-                  <div className="flex gap-4 text-[11px] text-[#333] sm:col-span-2 sm:justify-center">
-                    <span>
-                      <strong>{board.topicsCount}</strong> topics
-                    </span>
-                    <span>
-                      <strong>{board.repliesCount}</strong> replies
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#555] sm:col-span-3 sm:text-right">
-                    {board.lastActivityAt
-                      ? `Last post: ${new Date(board.lastActivityAt).toLocaleDateString()}`
-                      : "No topics yet"}
-                  </div>
-                </div>
-              ))}
+            </div>
+            <div className="retro-panel-body" style={{ padding: 0 }}>
+              <table className="retro-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left", padding: "6px 10px" }}>Board</th>
+                    <th style={{ textAlign: "center", padding: "6px 10px", width: "90px" }}>
+                      Topics
+                    </th>
+                    <th style={{ textAlign: "center", padding: "6px 10px", width: "90px" }}>
+                      Replies
+                    </th>
+                    <th style={{ textAlign: "right", padding: "6px 10px", width: "150px" }}>
+                      Last Activity
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {group.forums.map((board) => (
+                    <tr key={board.id}>
+                      <td style={{ padding: "8px 10px" }}>
+                        <Link
+                          href={`/forum/${board.slug}`}
+                          style={{ fontWeight: 700, fontSize: "12.5px" }}
+                        >
+                          {board.name}
+                        </Link>
+                        {board.isStaffOnlyTopics && (
+                          <span className="retro-badge" style={{ marginLeft: "6px" }}>
+                            Staff Topics
+                          </span>
+                        )}
+                        {board.description && (
+                          <div className="retro-help" style={{ marginTop: "2px" }}>
+                            {board.description}
+                          </div>
+                        )}
+                      </td>
+                      <td style={{ textAlign: "center", padding: "8px 10px", fontWeight: 700 }}>
+                        {board.topicsCount}
+                      </td>
+                      <td style={{ textAlign: "center", padding: "8px 10px", fontWeight: 700 }}>
+                        {board.repliesCount}
+                      </td>
+                      <td style={{ textAlign: "right", padding: "8px 10px", fontSize: "11px" }}>
+                        {board.lastActivityAt
+                          ? new Date(board.lastActivityAt).toLocaleDateString()
+                          : "No topics yet"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </section>
         ))}
-    </main>
+    </PublicShell>
   );
 }
