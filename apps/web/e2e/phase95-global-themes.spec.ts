@@ -183,11 +183,11 @@ test.describe("Phase 9.5 Global Theme Engine, 5-Theme Feasibility, Accessibility
 
     // State-Truthful Celebrations tab: verified fires, unverified HTTP 200 strictly suppressed!
     await page.getByRole("tab", { name: "State-Truthful Celebrations" }).click();
-    await page.getByRole("button", { name: "Test Unverified HTTP 200 (Must Suppress)" }).click();
+    await page.getByRole("button", { name: "Test Pending State (Hidden)" }).click();
     await expect(page.locator(".ps-celebration-card")).toHaveCount(0);
-    await expect(page.getByText(/celebration blocked by contract/i)).toBeVisible();
+    await expect(page.getByText(/do not display celebration banners until confirmed/i)).toBeVisible();
 
-    await page.getByRole("button", { name: "Trigger Verified Achievement" }).click();
+    await page.getByRole("button", { name: "Preview Achievement Banner" }).click();
     await expect(page.locator(".ps-celebration-card")).toBeVisible();
     await maybeShot(page, "sugar-exe-celebration-desktop");
 

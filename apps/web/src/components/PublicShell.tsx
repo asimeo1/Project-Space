@@ -9,6 +9,7 @@ import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
 import { phase8Api } from "../lib/phase8-api";
 import { clearClientAppearanceCookie } from "../lib/themes-api";
 import { RetroIcon } from "./RetroIcon";
+import { useTheme } from "./themes/ThemeProvider";
 import { ThemeBackdropStage, ThemeHeaderArtwork } from "./themes/ThemeStage";
 
 export type PublicNavKey =
@@ -122,6 +123,7 @@ export function PublicShell({
   const title = getDisplayTitle();
   const slogan = brandingConfig.slogan || "Your corner of the classic web";
   const department = mapNavToDepartment(activeNav);
+  const { effectivePreferences } = useTheme();
   const [internalSession, setInternalSession] = useState<AuthSessionResponse | null>(
     sessionOverride ?? null,
   );
@@ -317,6 +319,40 @@ export function PublicShell({
           <Link href="/account/security">Account Security</Link>
         </div>
         <div>Moderation-first UGC · Server-managed HttpOnly sessions · Zero ad tracking</div>
+        {effectivePreferences.themeKey === "classic" && (
+          <div
+            className="ps-classic-badge-strip"
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              gap: "6px",
+              marginTop: "6px",
+              flexWrap: "wrap",
+            }}
+          >
+            <img
+              src="/theme-assets/classic/classic-badge-projectspace-88x31.webp"
+              alt="Project Space 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+            <img
+              src="/theme-assets/classic/classic-badge-csscustom-88x31.webp"
+              alt="CSS Custom 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+            <img
+              src="/theme-assets/classic/classic-badge-retroweb-88x31.webp"
+              alt="Retro Web 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+          </div>
+        )}
       </footer>
     </div>
   );

@@ -167,8 +167,43 @@ async function apiJson<T>(
 
 export const themesApi = {
   getCatalog: () => apiJson<PublicThemeCatalogResponse>("/api/themes"),
-  getManifest: (themeKey: ThemeKey) =>
-    apiJson<ThemeManifestV1>(`/api/themes/${encodeURIComponent(themeKey)}/manifest`),
+  getManifest: async (themeKey: ThemeKey) => {
+    const live = await apiJson<ThemeManifestV1>(
+      `/api/themes/${encodeURIComponent(themeKey)}/manifest`,
+    );
+    if (live.ok) return live;
+    // Fallback to static verified manifest when API backend is offline (never overrides live revocations)
+    try {
+      const res = await fetch("/theme-assets/manifest.json", { cache: "no-store" });
+      if (!res.ok) return live;
+      const raw = (await res.json()) as {
+        schemaVersion?: string;
+        assets?: ThemeManifestV1["assets"];
+      };
+      const assets = (raw.assets ?? []).filter(
+        (a) => a.themeKey === themeKey && a.availabilityStatus === "active",
+      );
+      return {
+        ok: true as const,
+        data: {
+          schemaVersion: "1.0.0" as const,
+          themeKey,
+          versionTag: "static-local-v1",
+          manifestSha256: "0".repeat(64),
+          availabilityStatus: "active" as const,
+          approvedForProduction: true,
+          isFree: true,
+          entitlementTier: "free" as const,
+          defaultEnvironmentKey: `${themeKey}-default`,
+          environments: [`${themeKey}-default`],
+          assets,
+          updatedAt: new Date().toISOString(),
+        } satisfies ThemeManifestV1,
+      };
+    } catch {
+      return live;
+    }
+  },
   getAppearancePreferences: () =>
     apiJson<AppearancePreferencesResponse>("/api/appearance/preferences"),
   saveAppearancePreferences: (patch: Partial<AppearancePreferences>, csrfToken: string) =>

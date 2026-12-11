@@ -194,7 +194,7 @@ export function ThemePanelOrnaments() {
           alt=""
           aria-hidden="true"
           className={`ps-panel-ornament ps-ornament-${anchor.replaceAll("_", "-")}`}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           onError={() => setFailed((prev) => ({ ...prev, [asset.assetKey]: true }))}
         />
@@ -212,6 +212,8 @@ export function buildNineSliceStyle(
   if (!asset?.nineSlice) return undefined;
   const { top, right, bottom, left, fill, repeat } = asset.nineSlice;
   return {
+    borderWidth: "8px",
+    borderStyle: "solid",
     borderImageSource: `url("${asset.publicUrl}")`,
     borderImageSlice: `${top} ${right} ${bottom} ${left}${fill ? " fill" : ""}`,
     borderImageRepeat: repeat ?? "stretch",

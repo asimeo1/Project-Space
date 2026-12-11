@@ -7,6 +7,8 @@ import { LoginForm } from "../components/LoginForm";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { PublicShell } from "../components/PublicShell";
 import { RetroIcon } from "../components/RetroIcon";
+import { useTheme } from "../components/themes/ThemeProvider";
+import { ThemePanelOrnaments, buildNineSliceStyle } from "../components/themes/ThemeStage";
 import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
 import { publicApiRequest, type LandingShowcasesResponse } from "../lib/public-api";
 
@@ -45,6 +47,8 @@ const SUPPORTER_SLOT_LABELS = [
  */
 export default function HomePage() {
   const title = getDisplayTitle();
+  const { getSlotAsset } = useTheme();
+  const panelFrameStyle = buildNineSliceStyle(getSlotAsset("panel_frame_9slice"));
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [showcases, setShowcases] = useState<LandingShowcasesResponse | null>(null);
@@ -87,7 +91,9 @@ export default function HomePage() {
         className="retro-panel"
         aria-labelledby="heading-top-supporters"
         data-section="top-pro-supporters"
+        style={panelFrameStyle}
       >
+        <ThemePanelOrnaments />
         <div className="retro-panel-header retro-panel-header-flex">
           <h2 id="heading-top-supporters" style={{ margin: 0, fontSize: "12.5px" }}>
             <RetroIcon name="crown" size={15} /> Top Pro Supporters
@@ -151,7 +157,7 @@ export default function HomePage() {
         data-section="welcome-and-auth"
       >
         <aside>
-          <div className="retro-panel">
+          <div className="retro-panel" style={panelFrameStyle}>
             <div className="retro-panel-header">
               <RetroIcon name="lock" size={14} />{" "}
               {session?.authenticated ? "Signed-In Member" : "Member Sign In"}
@@ -222,7 +228,7 @@ export default function HomePage() {
         </aside>
 
         <div>
-          <div className="retro-panel">
+          <div className="retro-panel" style={panelFrameStyle}>
             <div className="retro-panel-header retro-panel-header-warm">
               <RetroIcon name="sparkle" size={14} /> Welcome to {title}
             </div>

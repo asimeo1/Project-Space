@@ -2810,38 +2810,47 @@ html[data-ambient-motion="off"] .ps-stage-overlay {
   z-index: 1;
 }
 
+.retro-panel {
+  position: relative;
+}
+
 .ps-panel-ornament {
   position: absolute;
   pointer-events: none;
   user-select: none;
   z-index: 3;
-  max-width: 160px;
+  max-width: 112px;
+  max-height: 76px;
+  width: auto;
   height: auto;
+  object-fit: contain;
 }
 
 .ps-ornament-panel-top-left {
-  top: -12px;
-  left: -12px;
+  top: -22px;
+  left: -18px;
+  max-height: 52px;
 }
 
 .ps-ornament-panel-top-right {
-  top: -12px;
-  right: -12px;
+  top: -26px;
+  right: 110px;
+  max-height: 52px;
 }
 
 .ps-ornament-panel-bottom-corner {
-  bottom: -12px;
-  right: -12px;
+  bottom: -10px;
+  right: -10px;
 }
 
 .ps-ornament-panel-crest-overflow {
-  top: -28px;
-  right: 16px;
+  top: -32px;
+  right: 110px;
 }
 
 .ps-ornament-hanging-charm {
-  top: 24px;
-  left: -26px;
+  top: 28px;
+  left: -36px;
 }
 
 @media (max-width: 768px) {
