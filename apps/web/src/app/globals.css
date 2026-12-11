@@ -219,10 +219,19 @@ summary:focus-visible {
   width: 100%;
   padding: 5px 6px;
   font: inherit;
-  border: 1px solid var(--ps-input-border, #7f9db9);
+  border: 2px solid var(--ps-input-border, #5b799e);
+  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.22);
   border-radius: var(--ps-btn-radius, 0px);
   background: var(--ps-input-bg, #ffffff);
   color: var(--ps-input-text, #111111);
+}
+
+html[data-theme="classic"] .retro-input {
+  border-top: 2px solid #4a6583;
+  border-left: 2px solid #4a6583;
+  border-right: 2px solid #b5c7dd;
+  border-bottom: 2px solid #b5c7dd;
+  box-shadow: inset 1px 1px 0 #8aa4c2;
 }
 
 .retro-help {
@@ -1977,15 +1986,15 @@ html[data-theme="sugar-exe"] .retro-brand-tagline {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.32;
+  opacity: 0.85;
 }
 
 html[data-deco="minimal"] .ps-stage-backdrop-img {
-  opacity: 0.16;
+  opacity: 0.42;
 }
 
 html[data-deco="full"] .ps-stage-backdrop-img {
-  opacity: 0.44;
+  opacity: 0.96;
 }
 
 .ps-stage-pattern {
@@ -2032,27 +2041,33 @@ html[data-deco="off"] .ps-stage-overlay {
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(8, 14, 24, 0.72) 0%,
-    rgba(8, 14, 24, 0.35) 55%,
-    rgba(8, 14, 24, 0.58) 100%
+    rgba(6, 12, 22, 0.56) 0%,
+    rgba(6, 12, 22, 0.14) 50%,
+    rgba(6, 12, 22, 0.22) 100%
   );
 }
 
 html[data-theme="sugar-exe"] .ps-header-artwork::after {
   background: linear-gradient(
     90deg,
-    rgba(255, 240, 248, 0.84) 0%,
-    rgba(255, 240, 248, 0.45) 55%,
-    rgba(255, 240, 248, 0.72) 100%
+    rgba(116, 14, 62, 0.48) 0%,
+    rgba(116, 14, 62, 0.12) 52%,
+    rgba(116, 14, 62, 0.16) 100%
   );
+}
+
+html[data-theme="sugar-exe"] .retro-brand-title a,
+html[data-theme="sugar-exe"] .retro-brand-slogan {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(78, 8, 42, 0.85);
 }
 
 html[data-theme="aero-paradise"] .ps-header-artwork::after {
   background: linear-gradient(
     90deg,
-    rgba(6, 56, 98, 0.68) 0%,
-    rgba(6, 56, 98, 0.28) 55%,
-    rgba(6, 56, 98, 0.52) 100%
+    rgba(4, 42, 86, 0.52) 0%,
+    rgba(4, 42, 86, 0.12) 50%,
+    rgba(4, 42, 86, 0.18) 100%
   );
 }
 

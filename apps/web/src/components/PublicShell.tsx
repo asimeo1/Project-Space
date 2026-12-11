@@ -351,6 +351,13 @@ export function PublicShell({
               height={31}
               style={{ imageRendering: "pixelated" }}
             />
+            <img
+              src="/theme-assets/classic/classic-badge-guestbook-88x31.webp"
+              alt="Guestbook 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
           </div>
         )}
       </footer>
