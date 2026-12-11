@@ -64,7 +64,6 @@ export default function AppearanceSettingsPage() {
     preferences,
     previewPreferences,
     effectivePreferences,
-    activeManifest,
     availabilityMap,
     fallbackNotice,
     conflictNotice,

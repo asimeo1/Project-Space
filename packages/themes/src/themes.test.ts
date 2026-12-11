@@ -220,4 +220,46 @@ describe("@retro-social/themes registry & contracts", () => {
     });
     expect(invalid.success).toBe(false);
   });
+
+  it("supports 9-slice frames, sprite sheets, transparent artwork, and 11-anchor integrated ornaments", async () => {
+    const {
+      NineSliceSpecSchema,
+      OrnamentAnchorSchema,
+      SpriteSheetSpecSchema,
+      ThemeAssetRecordSchema,
+    } = await import("./schemas.js");
+
+    expect(NineSliceSpecSchema.safeParse({ top: 24, right: 24, bottom: 24, left: 24, repeat: "stretch" }).success).toBe(true);
+    expect(SpriteSheetSpecSchema.safeParse({ frameWidth: 16, frameHeight: 16, frameCount: 6, columns: 6, fps: 6, pixelArt: true, staticFallbackFrame: 0 }).success).toBe(true);
+    expect(OrnamentAnchorSchema.safeParse("panel_crest_overflow").success).toBe(true);
+    expect(OrnamentAnchorSchema.safeParse("hanging_charm").success).toBe(true);
+
+    const parsed = ThemeAssetRecordSchema.safeParse({
+      assetKey: "cyberwave-steel-frame",
+      themeKey: "cyberwave",
+      environmentKey: null,
+      category: "frame",
+      department: "global",
+      slot: "panel_frame_9slice",
+      mimeType: "image/webp",
+      sha256: "a".repeat(64),
+      byteLength: 14200,
+      width: 96,
+      height: 96,
+      altText: "",
+      decorative: true,
+      licenseSpdx: "Project-Space-Original",
+      provenanceSummary: "Blender bpy PBR steel render",
+      productionLane: "lane_a_3d_pbr",
+      countsAsDistinctOriginal: true,
+      visualReviewStatus: "pending_owner_review",
+      availabilityStatus: "active",
+      cachePolicy: "content_addressed_manifest",
+      publicUrl: "/theme-assets/cyberwave/steel-frame.webp",
+      transparencyMode: "alpha_8bit",
+      ornamentAnchor: "frame_wrap",
+      nineSlice: { top: 24, right: 24, bottom: 24, left: 24, fill: false, repeat: "stretch" },
+    });
+    expect(parsed.success).toBe(true);
+  });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import { DEPARTMENT_COMPOSITION_RULES, type DepartmentKey } from "@retro-social/themes";
 import { useTheme } from "./ThemeProvider";
 
@@ -108,27 +108,112 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
 }
 
 /**
- * L7 Header Artwork Strip — renders verified theme header banner art cleanly behind the brand header.
+ * L7 Header Artwork Strip — renders verified theme header banner + integrated header overlay art
+ * cleanly behind the brand header without intercepting pointer events.
  */
 export function ThemeHeaderArtwork() {
   const { effectivePreferences, getSlotAsset } = useTheme();
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
   const banner = getSlotAsset("header_banner");
+  const integrated = getSlotAsset("header_integrated");
 
-  if (!banner || failed === banner.assetKey || effectivePreferences.decorationIntensity === "off") {
+  if (effectivePreferences.decorationIntensity === "off") {
+    return null;
+  }
+
+  const hasBanner = banner && !failed[banner.assetKey];
+  const hasIntegrated = integrated && !failed[integrated.assetKey];
+  if (!hasBanner && !hasIntegrated) {
     return null;
   }
 
   return (
     <div className="ps-header-artwork" aria-hidden="true">
-      <img
-        src={banner.publicUrl}
-        alt=""
-        className="ps-header-artwork-img"
-        loading="eager"
-        decoding="async"
-        onError={() => setFailed(banner.assetKey)}
-      />
+      {hasBanner && (
+        <img
+          src={banner.publicUrl}
+          alt=""
+          className="ps-header-artwork-img"
+          loading="eager"
+          decoding="async"
+          onError={() => setFailed((prev) => ({ ...prev, [banner.assetKey]: true }))}
+        />
+      )}
+      {hasIntegrated && (
+        <img
+          src={integrated.publicUrl}
+          alt=""
+          className="ps-header-integrated-img"
+          loading="eager"
+          decoding="async"
+          onError={() => setFailed((prev) => ({ ...prev, [integrated.assetKey]: true }))}
+        />
+      )}
     </div>
   );
+}
+
+/**
+ * Multi-anchor integrated panel ornaments (panel_top_left, panel_top_right, panel_bottom_corner,
+ * panel_crest_overflow, hanging_charm). Strictly pointer-events: none and aria-hidden.
+ */
+export function ThemePanelOrnaments() {
+  const { effectivePreferences, getSlotAsset } = useTheme();
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+
+  if (
+    effectivePreferences.decorationIntensity === "off" ||
+    effectivePreferences.ornamentPackKey.endsWith("-none")
+  ) {
+    return null;
+  }
+
+  const anchors = [
+    "panel_top_left",
+    "panel_top_right",
+    "panel_bottom_corner",
+    "panel_crest_overflow",
+    "hanging_charm",
+  ] as const;
+
+  const active = anchors
+    .map((anchor) => ({ anchor, asset: getSlotAsset(anchor) }))
+    .filter(
+      (item): item is { anchor: (typeof anchors)[number]; asset: NonNullable<typeof item.asset> } =>
+        Boolean(item.asset && !failed[item.asset.assetKey]),
+    );
+
+  if (active.length === 0) return null;
+
+  return (
+    <>
+      {active.map(({ anchor, asset }) => (
+        <img
+          key={anchor}
+          src={asset.publicUrl}
+          alt=""
+          aria-hidden="true"
+          className={`ps-panel-ornament ps-ornament-${anchor.replaceAll("_", "-")}`}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed((prev) => ({ ...prev, [asset.assetKey]: true }))}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Computes inline CSS border-image properties from a verified 9-slice ThemeAssetRecord.
+ */
+export function buildNineSliceStyle(
+  asset: ReturnType<ReturnType<typeof useTheme>["getSlotAsset"]>,
+): CSSProperties | undefined {
+  if (!asset?.nineSlice) return undefined;
+  const { top, right, bottom, left, fill, repeat } = asset.nineSlice;
+  return {
+    borderImageSource: `url("${asset.publicUrl}")`,
+    borderImageSlice: `${top} ${right} ${bottom} ${left}${fill ? " fill" : ""}`,
+    borderImageRepeat: repeat ?? "stretch",
+  };
 }

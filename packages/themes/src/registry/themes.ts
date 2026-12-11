@@ -16,8 +16,8 @@ export const OFFICIAL_THEMES: readonly ThemeDefinition[] = [
     summary:
       "Opaque matte panels, steel-blue portal headers, fixed 45° Win32 DrawEdge bevels, crisp pixel icons, and Courier New typography preserving the approved Project Space visual baseline.",
     defaultEnvironmentKey: "portal-daylight",
-    defaultBodyFontKey: "courier-new",
-    defaultHeadingFontKey: "courier-new",
+    defaultBodyFontKey: "system-verdana",
+    defaultHeadingFontKey: "system-verdana",
     polarity: "light",
     provisionalAssetCapacity: 200,
     isFree: true,

@@ -14,6 +14,7 @@ import {
   type AuthoritativeConfirmationReceipt,
 } from "@retro-social/themes";
 import { useTheme } from "./ThemeProvider";
+import { ThemePanelOrnaments, buildNineSliceStyle } from "./ThemeStage";
 
 export function ThemedWindow({
   title,
@@ -28,8 +29,15 @@ export function ThemedWindow({
   children: ReactNode;
   className?: string;
 }) {
+  const { getSlotAsset } = useTheme();
+  const frameStyle = buildNineSliceStyle(getSlotAsset("panel_frame_9slice"));
+
   return (
-    <section className={`ps-themed-window retro-panel ${className}`}>
+    <section
+      className={`ps-themed-window retro-panel ${className}`}
+      style={frameStyle}
+    >
+      <ThemePanelOrnaments />
       <header className="ps-themed-window-titlebar retro-panel-header">
         <div className="ps-themed-window-title">
           <span className="ps-window-chrome-dots" aria-hidden="true">

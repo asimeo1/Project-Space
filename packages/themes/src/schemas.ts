@@ -1,10 +1,36 @@
 import { z } from "zod";
-import { ASSET_CATEGORIES, DEPARTMENT_KEYS, PRODUCTION_LANES, THEME_KEYS } from "./types.js";
+import {
+  ASSET_CATEGORIES,
+  DEPARTMENT_KEYS,
+  ORNAMENT_ANCHORS,
+  PRODUCTION_LANES,
+  THEME_KEYS,
+} from "./types.js";
 
 export const ThemeKeySchema = z.enum(THEME_KEYS);
 export const DepartmentKeySchema = z.enum(DEPARTMENT_KEYS);
 export const AssetCategorySchema = z.enum(ASSET_CATEGORIES);
 export const ProductionLaneSchema = z.enum(PRODUCTION_LANES);
+export const OrnamentAnchorSchema = z.enum(ORNAMENT_ANCHORS);
+
+export const NineSliceSpecSchema = z.object({
+  top: z.number().int().min(1).max(256),
+  right: z.number().int().min(1).max(256),
+  bottom: z.number().int().min(1).max(256),
+  left: z.number().int().min(1).max(256),
+  fill: z.boolean().optional(),
+  repeat: z.enum(["stretch", "repeat", "round"]).optional(),
+});
+
+export const SpriteSheetSpecSchema = z.object({
+  frameWidth: z.number().int().min(8).max(512),
+  frameHeight: z.number().int().min(8).max(512),
+  frameCount: z.number().int().min(1).max(64),
+  columns: z.number().int().min(1).max(64),
+  fps: z.number().min(0).max(30),
+  pixelArt: z.boolean().optional(),
+  staticFallbackFrame: z.number().int().min(0).max(63).optional(),
+});
 
 export const VisualReviewStatusSchema = z.enum([
   "draft",
@@ -192,6 +218,10 @@ export const ThemeAssetRecordSchema = z.object({
   availabilityStatus: AvailabilityStatusSchema,
   cachePolicy: z.enum(["revalidated_short", "content_addressed_manifest"]),
   publicUrl: z.string().min(1).max(512),
+  transparencyMode: z.enum(["opaque", "alpha_8bit", "alpha_1bit", "vector_transparent"]).optional(),
+  ornamentAnchor: OrnamentAnchorSchema.optional(),
+  nineSlice: NineSliceSpecSchema.optional(),
+  spriteSheet: SpriteSheetSpecSchema.optional(),
 });
 
 export type ThemeAssetRecord = z.infer<typeof ThemeAssetRecordSchema>;

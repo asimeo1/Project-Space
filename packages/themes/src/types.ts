@@ -73,6 +73,43 @@ export const PRODUCTION_LANES = [
 
 export type ProductionLane = (typeof PRODUCTION_LANES)[number];
 
+export const ORNAMENT_ANCHORS = [
+  "header_integrated",
+  "panel_top_left",
+  "panel_top_right",
+  "panel_bottom_corner",
+  "hanging_charm",
+  "panel_crest_overflow",
+  "frame_wrap",
+  "cross_section_backdrop",
+  "section_divider",
+  "panel_edge_repeat",
+  "foreground_micro_detail",
+] as const;
+
+export type OrnamentAnchor = (typeof ORNAMENT_ANCHORS)[number];
+
+export type TransparencyMode = "opaque" | "alpha_8bit" | "alpha_1bit" | "vector_transparent";
+
+export interface NineSliceSpec {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  fill?: boolean;
+  repeat?: "stretch" | "repeat" | "round";
+}
+
+export interface SpriteSheetSpec {
+  frameWidth: number;
+  frameHeight: number;
+  frameCount: number;
+  columns: number;
+  fps: number;
+  pixelArt?: boolean;
+  staticFallbackFrame?: number;
+}
+
 export type SurfacePolarity = "light" | "dark" | "neutral";
 
 export type VisualReviewStatus =
