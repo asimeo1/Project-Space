@@ -4090,18 +4090,141 @@ html[data-theme="jelly-hardware"][data-env="crystal-smoke"] .retro-pillar-box {
    zero layout shift, zero mascots or 3D primitives.
    ============================================================================ */
 
-/* 1. CLASSIC (1999-2005): phpBB 2.0 subSilver section header + 16x16 pixel folder + Win98 beveled button */
-html[data-theme="classic"] .retro-header a,
+/* ============================================================================
+   1. PROJECT SPACE CLASSIC (1999-2005) — Complete Historical Component System
+   References: phpBB 2.0 subSilver, early-2000s social networks, Win98/2000 controls.
+   Strict invariants: 0px structural border-radius, zero layout shift, WCAG 2.2 AA.
+   ============================================================================ */
+
+/* Authentic early-2000s solid portal canvas (no blurry photographic horizon wallpaper) */
+html[data-theme="classic"] .ps-stage-backdrop-art,
+html[data-theme="classic"] .ps-stage-pattern,
+html[data-theme="classic"] .ps-stage-texture,
+html[data-theme="classic"] .ps-stage-overlay {
+  display: none !important;
+}
+html[data-theme="classic"],
+html[data-theme="classic"] body {
+  background: #dfe7f0;
+  color: #111111;
+}
+html[data-theme="classic"][data-env="steel-forum"] body {
+  background: #dee3e7;
+}
+html[data-theme="classic"][data-env="homestead-desk"] body {
+  background: #3a6ea5;
+}
+html[data-theme="classic"][data-env="luna-afternoon"] body {
+  background: #ece9d8;
+}
+
+/* Header & Utility Bar */
+html[data-theme="classic"] .retro-topbar,
+html[data-theme="classic"] .retro-topbar-account,
+html[data-theme="classic"] .retro-utility-bar {
+  background: #0b3d66;
+  color: #ffffff;
+  border-bottom: 1px solid #062540;
+}
+html[data-theme="classic"] .retro-header {
+  background: linear-gradient(180deg, #1b5c8c 0%, #0f4470 100%);
+  border-bottom: 2px solid #062540;
+  box-shadow: inset 0 1px 0 #4d90c4;
+  color: #ffffff;
+}
+html[data-theme="classic"] .retro-topbar a,
+html[data-theme="classic"] .retro-topbar a:visited,
+html[data-theme="classic"] .retro-topbar-account a,
+html[data-theme="classic"] .retro-topbar-account a:visited,
+html[data-theme="classic"] .retro-topbar-links a,
+html[data-theme="classic"] .retro-topbar-links a:visited,
+html[data-theme="classic"] .retro-topbar-signout,
 html[data-theme="classic"] .retro-utility-bar a,
+html[data-theme="classic"] .retro-utility-bar a:visited,
+html[data-theme="classic"] .retro-header a,
+html[data-theme="classic"] .retro-header a:visited,
+html[data-theme="classic"] .retro-brand-title a,
+html[data-theme="classic"] .retro-brand-title a:visited,
+html[data-theme="classic"] main .retro-panel-header a:not(.retro-btn),
+html[data-theme="classic"] main .retro-panel-header a:not(.retro-btn):visited,
 html[data-theme="classic"] .retro-panel-header a:not(.retro-btn),
+html[data-theme="classic"] .retro-panel-header a:not(.retro-btn):visited,
 html[data-theme="aero-paradise"] .retro-header a,
 html[data-theme="aero-paradise"] .retro-utility-bar a,
 html[data-theme="aero-paradise"] .retro-panel-header a:not(.retro-btn),
 html[data-theme="sugar-exe"] .retro-header a,
 html[data-theme="sugar-exe"] .retro-utility-bar a,
 html[data-theme="sugar-exe"] .retro-panel-header a:not(.retro-btn) {
-  color: #ffffff;
+  color: #ffffff !important;
 }
+html[data-theme="classic"] .retro-topbar a:hover,
+html[data-theme="classic"] .retro-topbar-account a:hover,
+html[data-theme="classic"] .retro-utility-bar a:hover,
+html[data-theme="classic"] main .retro-panel-header a:not(.retro-btn):hover {
+  color: #e6f4ff !important;
+  text-decoration: underline;
+}
+html[data-theme="classic"] .retro-brand-title a {
+  text-shadow: 1px 1px 0 #062540;
+  text-decoration: none;
+}
+html[data-theme="classic"] .retro-brand-slogan {
+  color: #dcebf8;
+}
+
+/* Primary Navigation Rail — beveled early-2000s portal bar with etched cell dividers */
+html[data-theme="classic"] .retro-nav-classic {
+  background: linear-gradient(180deg, #ebf2f9 0%, #c8d9ec 100%);
+  border-top: 1px solid #ffffff;
+  border-bottom: 1px solid #006699;
+  box-shadow: inset 0 -1px 0 #9bb5d0;
+}
+html[data-theme="classic"] .retro-nav-classic-link {
+  border-radius: 0;
+  color: #0f3a60;
+  border-right: 1px solid #9bb5d0;
+  box-shadow: inset 1px 0 0 #ffffff;
+  text-decoration: none;
+  padding-left: 7px;
+  padding-right: 7px;
+}
+html[data-theme="classic"] .retro-nav-classic-link:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #dce8f5 100%);
+  color: #003399;
+  text-decoration: underline;
+}
+html[data-theme="classic"] .retro-nav-classic-link[aria-current="page"] {
+  background: linear-gradient(180deg, #0f4d7a 0%, #196294 100%);
+  color: #ffffff;
+  border-right-color: #062540;
+  box-shadow: inset 1px 1px 2px rgba(0, 0, 0, 0.35);
+  text-decoration: none;
+}
+html[data-theme="classic"] .retro-nav-classic-link[href="/forum"]::before,
+html[data-theme="classic"] .retro-nav-classic-link[href="/messages"]::before,
+html[data-theme="classic"] .retro-nav-classic-link[href="/search"]::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  vertical-align: -2px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 14px 14px;
+  image-rendering: pixelated;
+}
+html[data-theme="classic"] .retro-nav-classic-link[href="/forum"]::before {
+  background-image: url("/theme-assets/classic/classic-icon-forum-16px.webp");
+}
+html[data-theme="classic"] .retro-nav-classic-link[href="/messages"]::before {
+  background-image: url("/theme-assets/classic/classic-icon-mail-16px.webp");
+}
+html[data-theme="classic"] .retro-nav-classic-link[href="/search"]::before {
+  background-image: url("/theme-assets/classic/classic-icon-search-16px.webp");
+}
+
+/* Panels & Window Headers — phpBB 2.0 subSilver blue bevel + contextual 16x16 pixel icons */
 html[data-theme="classic"] .retro-panel-header:not(.retro-panel-header-flex),
 html[data-theme="cyberwave"] .retro-panel-header:not(.retro-panel-header-flex),
 html[data-theme="aero-paradise"] .retro-panel-header:not(.retro-panel-header-flex),
@@ -4114,15 +4237,45 @@ html[data-theme="sugar-exe"] .retro-panel-header:not(.retro-panel-header-flex) {
 }
 html[data-theme="classic"] .retro-panel {
   border-radius: 0;
-  border-color: #006699;
+  border: 1px solid #006699;
+  background: #ffffff;
+  box-shadow: none;
 }
-html[data-theme="classic"] .retro-panel-header,
-html[data-theme="classic"] .retro-panel-header-warm {
+html[data-theme="classic"] .retro-panel-header {
   border-radius: 0;
   background: linear-gradient(180deg, #1e6ea1 0%, #0f4d7a 100%);
   border-bottom: 1px solid #006699;
   box-shadow: inset 0 1px 0 #5ca6d1;
   color: #ffffff;
+}
+html[data-theme="classic"] .retro-panel-header-warm {
+  border-radius: 0;
+  background: linear-gradient(180deg, #c65300 0%, #993d00 100%);
+  border-bottom: 1px solid #7a3000;
+  box-shadow: inset 0 1px 0 #f29d52;
+  color: #ffffff;
+}
+html[data-theme="classic"] .retro-panel-header,
+html[data-theme="classic"] .retro-panel-header-flex {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+}
+html[data-theme="classic"] .retro-panel-header > :last-child:not(:first-child),
+html[data-theme="classic"] .retro-panel-header-flex > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+html[data-theme="classic"] .retro-panel-header svg,
+html[data-theme="classic"] .retro-panel-header .retro-icon,
+html[data-theme="classic"] .retro-panel-header .ps-title-icon,
+html[data-theme="classic"] .retro-panel-header .ps-window-dots,
+html[data-theme="classic"] .retro-panel-header .ps-themed-window-dots,
+html[data-theme="classic"] .retro-panel-header-warm svg,
+html[data-theme="classic"] .retro-panel-header-warm .retro-icon,
+html[data-theme="classic"] .ps-themed-window-titlebar .ps-window-dots,
+html[data-theme="classic"] .ps-themed-window-titlebar .ps-themed-window-dots {
+  display: none !important;
 }
 html[data-theme="classic"] .retro-panel-header::before,
 html[data-theme="classic"] .retro-panel-header-warm::before {
@@ -4130,19 +4283,106 @@ html[data-theme="classic"] .retro-panel-header-warm::before {
   display: inline-block;
   width: 16px;
   height: 16px;
-  margin-right: 6px;
+  margin-right: 4px;
   vertical-align: -3px;
   background: url("/theme-assets/classic/classic-proof-folder-16px.webp") no-repeat center / 16px
     16px;
   image-rendering: pixelated;
   flex-shrink: 0;
 }
+html[data-theme="classic"]
+  [aria-labelledby="heading-classic-forums"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/classic/classic-icon-forum-16px.webp");
+}
+html[data-theme="classic"] [aria-labelledby="heading-classic-mail"] > .retro-panel-header::before {
+  background-image: url("/theme-assets/classic/classic-icon-mail-16px.webp");
+}
+html[data-theme="classic"] [aria-label="Member Summary"] > .retro-panel-header::before,
+html[data-theme="classic"] [aria-labelledby="heading-top-friends"] > .retro-panel-header::before {
+  background-image: url("/theme-assets/classic/classic-icon-profile-16px.webp");
+}
+
+/* Underlined Early-2000s Links in Body Content */
+html[data-theme="classic"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
+  color: #003399;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+html[data-theme="classic"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab):visited {
+  color: #551a8b;
+}
+html[data-theme="classic"]
+  main
+  a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab):hover {
+  color: #b32400;
+}
+
+/* Tables — phpBB 2.0 subSilver 1px #006699 outer border, crisp grid & alternating rows */
+html[data-theme="classic"] .retro-table-wrap {
+  border-radius: 0;
+  border: 1px solid #006699;
+}
+html[data-theme="classic"] .retro-table {
+  border-collapse: collapse;
+  border: 1px solid #006699;
+  background: #ffffff;
+}
+html[data-theme="classic"] .retro-table th {
+  background: linear-gradient(180deg, #1e6ea1 0%, #0f4d7a 100%);
+  color: #ffffff;
+  border: 1px solid #005580;
+  box-shadow: inset 0 1px 0 #5ca6d1;
+  font-weight: 700;
+  text-align: left;
+}
+html[data-theme="classic"] .retro-table td {
+  border: 1px solid #c8d4e0;
+  color: #111111;
+  background: #ffffff;
+}
+html[data-theme="classic"] .retro-table tbody tr:nth-child(even) td {
+  background: #eff3f8;
+}
+html[data-theme="classic"] .retro-table tbody tr:hover td {
+  background: #e2edf8;
+}
+
+/* Standard Profile Module Tables & Top Friends Grid */
+html[data-theme="classic"] .retro-interests-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid #006699;
+}
+html[data-theme="classic"] .retro-interests-table th {
+  background: #d8e6f4;
+  color: #0f3a60;
+  border: 1px solid #9ab6d1;
+  font-weight: 700;
+}
+html[data-theme="classic"] .retro-interests-table td {
+  background: #f4f8fc;
+  color: #111111;
+  border: 1px solid #9ab6d1;
+}
+html[data-theme="classic"] .retro-top-friend-tile {
+  border-radius: 0;
+  border: 1px solid #9ab6d1;
+  background: #f4f8fc;
+}
+
+/* Win98 / Win2000 Bevelled Buttons & Sunken Inputs */
 html[data-theme="classic"] .retro-btn,
 html[data-theme="classic"] a.retro-btn,
 html[data-theme="classic"] a.retro-btn:visited {
   border-radius: 0;
   background: #d4d0c8;
   color: #111111;
+  text-decoration: none;
   border-top: 1px solid #ffffff;
   border-left: 1px solid #ffffff;
   border-right: 1px solid #404040;
@@ -4150,6 +4390,155 @@ html[data-theme="classic"] a.retro-btn:visited {
   box-shadow:
     inset -1px -1px 0 #808080,
     inset 1px 1px 0 #ece9d8;
+}
+html[data-theme="classic"] .retro-btn:hover:not(:disabled),
+html[data-theme="classic"] a.retro-btn:hover {
+  background: #dedad2;
+  color: #111111;
+}
+html[data-theme="classic"] .retro-btn:active:not(:disabled),
+html[data-theme="classic"] a.retro-btn:active {
+  border-top: 1px solid #404040;
+  border-left: 1px solid #404040;
+  border-right: 1px solid #ffffff;
+  border-bottom: 1px solid #ffffff;
+  box-shadow: inset 1px 1px 0 #808080;
+}
+html[data-theme="classic"] .retro-btn-primary,
+html[data-theme="classic"] a.retro-btn-primary,
+html[data-theme="classic"] a.retro-btn-primary:visited {
+  background: linear-gradient(180deg, #1e6ea1 0%, #0f4d7a 100%);
+  color: #ffffff;
+  border-top: 1px solid #7bc0e8;
+  border-left: 1px solid #7bc0e8;
+  border-right: 1px solid #062540;
+  border-bottom: 1px solid #062540;
+  box-shadow: inset -1px -1px 0 #0a3554;
+}
+html[data-theme="classic"] .retro-btn-primary:hover:not(:disabled),
+html[data-theme="classic"] a.retro-btn-primary:hover {
+  background: linear-gradient(180deg, #257eb8 0%, #145b8f 100%);
+  color: #ffffff;
+}
+html[data-theme="classic"] .retro-btn-danger,
+html[data-theme="classic"] a.retro-btn-danger {
+  background: linear-gradient(180deg, #b82929 0%, #8f1d1d 100%);
+  color: #ffffff;
+  border-top: 1px solid #e67e7e;
+  border-left: 1px solid #e67e7e;
+  border-right: 1px solid #4d0d0d;
+  border-bottom: 1px solid #4d0d0d;
+  box-shadow: inset -1px -1px 0 #661313;
+}
+html[data-theme="classic"] .retro-input,
+html[data-theme="classic"] select.retro-input,
+html[data-theme="classic"] textarea.retro-input {
+  border-radius: 0;
+  background: #ffffff;
+  color: #111111;
+  border-top: 1px solid #808080;
+  border-left: 1px solid #808080;
+  border-right: 1px solid #ffffff;
+  border-bottom: 1px solid #ffffff;
+  box-shadow:
+    inset 1px 1px 0 #404040,
+    inset -1px -1px 0 #d4d0c8;
+}
+
+/* Status Indicators, Badges & Notices */
+html[data-theme="classic"] .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 0;
+  background: #e6f5ea;
+  color: #14532d;
+  border: 1px solid #2e7d32;
+  font-weight: 700;
+  padding: 2px 6px;
+}
+html[data-theme="classic"] .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/classic/classic-icon-status-online-12px.webp") no-repeat center /
+    12px 12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="classic"] .retro-badge {
+  border-radius: 0;
+  background: #e8f1fa;
+  color: #0f3a60;
+  border: 1px solid #006699;
+}
+html[data-theme="classic"] .retro-notice,
+html[data-theme="classic"] .retro-alert {
+  border-radius: 0;
+  border: 1px solid #006699;
+}
+html[data-theme="classic"] hr {
+  border: 0;
+  height: 2px;
+  border-top: 1px solid #8ea8c2;
+  border-bottom: 1px solid #ffffff;
+}
+
+/* Windows 98 / 2000 Dialog Window Chrome */
+html[data-theme="classic"] .ps-dialog-window,
+html[data-theme="classic"] .ps-themed-window {
+  border-radius: 0;
+  background: #d4d0c8;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #404040;
+  border-bottom: 2px solid #404040;
+  box-shadow:
+    inset -1px -1px 0 #808080,
+    inset 1px 1px 0 #ece9d8,
+    4px 4px 0 rgba(0, 0, 0, 0.25);
+}
+html[data-theme="classic"] .ps-dialog-window .ps-themed-window-titlebar,
+html[data-theme="classic"] .ps-themed-window-titlebar {
+  border-radius: 0;
+  background: linear-gradient(90deg, #0a246a 0%, #1c5694 100%);
+  color: #ffffff;
+  border-bottom: 1px solid #061847;
+  padding: 5px 8px;
+}
+html[data-theme="classic"] .ps-dialog-window .ps-themed-window-titlebar::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  background: url("/theme-assets/classic/classic-icon-info-16px.webp") no-repeat center / 16px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="classic"] .ps-dialog-window .ps-themed-window-body {
+  background: #ece9d8;
+  color: #111111;
+}
+html[data-theme="classic"] .ps-dialog-footer {
+  border-radius: 0;
+  background: #d4d0c8;
+  border-top: 1px solid #808080;
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+html[data-theme="classic"] .ps-dropdown-menu {
+  border-radius: 0;
+  background: #d4d0c8;
+  border-top: 1px solid #ffffff;
+  border-left: 1px solid #ffffff;
+  border-right: 1px solid #404040;
+  border-bottom: 1px solid #404040;
+}
+html[data-theme="classic"] .ps-dropdown-item:hover {
+  background: #0a246a;
+  color: #ffffff;
 }
 
 /* 2. CYBERWAVE 2000 (1999-2003): chapter3.net technical HUD header + micro-tick divider + 16x16 pixel glyph */
