@@ -1196,7 +1196,6 @@ export class FinanceAdminService {
    * Safe Diagnostics Action: Retry dead-letter reward outbox deliveries without force-crediting money.
    */
   async retryDeadLetterDeliveries(actor: ValidatedSessionContext, input: { reason: string }) {
-    const now = new Date();
     const deadLetters = await this.dbHandle.db
       .select({ id: outboxEvents.id })
       .from(outboxEvents)
@@ -1213,7 +1212,7 @@ export class FinanceAdminService {
         .update(outboxEvents)
         .set({
           status: "pending",
-          nextAttemptAt: now,
+          nextAttemptAt: null,
           lastError: null,
         })
         .where(eq(outboxEvents.id, evt.id));

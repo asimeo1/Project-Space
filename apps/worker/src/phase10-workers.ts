@@ -210,7 +210,7 @@ export class PaymentRewardOutboxWorker {
             .set({
               status: "published",
               attemptCount: evt.attemptCount + 1,
-              publishedAt: now,
+              publishedAt: sql`GREATEST(now(), ${outboxEvents.createdAt})`,
             })
             .where(eq(outboxEvents.id, evt.id));
         });
@@ -432,7 +432,6 @@ export class FinancialReconciliationWorker {
   ) {}
 
   async retryDeadLetterOutboxEvents(limit = 25): Promise<{ requeuedCount: number }> {
-    const now = new Date();
     const deadLetters = await this.dbHandle.db
       .select({ id: outboxEvents.id })
       .from(outboxEvents)
@@ -450,7 +449,7 @@ export class FinancialReconciliationWorker {
         .update(outboxEvents)
         .set({
           status: "pending",
-          nextAttemptAt: now,
+          nextAttemptAt: null,
           lastError: null,
         })
         .where(eq(outboxEvents.id, evt.id));
