@@ -23,6 +23,11 @@ import { AccountEnforcementService } from "../safety/account-enforcement.service
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 const LOCALE_RE = /^[a-z]{2}(?:-[A-Z]{2})?$/;
 
+/** Provisional quotas (`PORTFOLIO-STORAGE-QUOTAS` in Decision Register). */
+const MAX_COLLECTIONS_PER_USER = 12;
+const MAX_ITEMS_PER_COLLECTION = 60;
+const MAX_MEDIA_ATTACHMENTS_PER_ITEM = 8;
+
 export class PortfolioService {
   constructor(
     private readonly dbHandle: DbHandle,
@@ -71,6 +76,19 @@ export class PortfolioService {
     if (status === "rejected") return "rejected";
     if (status === "quarantined") return "quarantined";
     return "pending_moderation";
+  }
+
+  private allowedVisibilitiesForViewer(
+    isOwner: boolean,
+    isFriend: boolean,
+    isMinorOrUnverified: boolean,
+    viewerUserId: string | null,
+  ): Array<"public" | "friends_only" | "private"> {
+    if (isOwner) return ["public", "friends_only", "private"];
+    // Minor/unverified profiles never expose portfolio collections to unauthenticated visitors
+    if (isMinorOrUnverified && !viewerUserId) return [];
+    if (isFriend) return ["public", "friends_only"];
+    return ["public"];
   }
 
   // =========================================================================
@@ -322,6 +340,119 @@ export class PortfolioService {
   }
 
   // =========================================================================
+  // OWNER PORTFOLIO MANAGEMENT (Studio Media & Collection Pickers)
+  // =========================================================================
+  async listMyCollections(session: ValidatedSessionContext) {
+    const cols = await this.dbHandle.db
+      .select()
+      .from(portfolioCollections)
+      .where(eq(portfolioCollections.ownerUserId, session.userId))
+      .orderBy(asc(portfolioCollections.displayOrder), desc(portfolioCollections.createdAt));
+
+    const colIds = cols.map((c) => c.id);
+    const items =
+      colIds.length > 0
+        ? await this.dbHandle.db
+            .select({
+              id: portfolioItems.id,
+              collectionId: portfolioItems.collectionId,
+              title: portfolioItems.title,
+              status: portfolioItems.status,
+              locale: portfolioItems.locale,
+              isFeatured: portfolioItems.isFeatured,
+              metadataJsonb: portfolioItems.metadataJsonb,
+              createdAt: portfolioItems.createdAt,
+            })
+            .from(portfolioItems)
+            .where(inArray(portfolioItems.collectionId, colIds))
+            .orderBy(desc(portfolioItems.createdAt))
+        : [];
+
+    return {
+      items: cols.map((c) => ({
+        ...c,
+        items: items.filter((i) => i.collectionId === c.id),
+      })),
+    };
+  }
+
+  async listMyApprovedMedia(session: ValidatedSessionContext) {
+    const rows = await this.dbHandle.db
+      .select({
+        id: mediaObjects.id,
+        assetPurpose: mediaObjects.assetPurpose,
+        detectedMime: mediaObjects.detectedMime,
+        declaredMime: mediaObjects.declaredMime,
+        mediaKind: mediaObjects.mediaKind,
+        width: mediaObjects.originalWidth,
+        height: mediaObjects.originalHeight,
+        durationMs: mediaObjects.durationMs,
+        isAnimated: mediaObjects.isAnimated,
+        createdAt: mediaObjects.createdAt,
+      })
+      .from(mediaObjects)
+      .where(
+        and(eq(mediaObjects.ownerUserId, session.userId), eq(mediaObjects.uploadState, "approved")),
+      )
+      .orderBy(desc(mediaObjects.createdAt))
+      .limit(100);
+
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        originalFilename: `${r.assetPurpose}-${r.id.slice(0, 8)}`,
+        detectedMime: r.detectedMime ?? r.declaredMime,
+        mediaKind: r.mediaKind,
+        width: r.width,
+        height: r.height,
+        durationMs: r.durationMs,
+        isAnimated: r.isAnimated,
+        createdAt: r.createdAt,
+      })),
+    };
+  }
+
+  async deleteCollection(session: ValidatedSessionContext, collectionId: string) {
+    const [existing] = await this.dbHandle.db
+      .select({ id: portfolioCollections.id, ownerUserId: portfolioCollections.ownerUserId })
+      .from(portfolioCollections)
+      .where(eq(portfolioCollections.id, collectionId))
+      .limit(1);
+
+    if (!existing || existing.ownerUserId !== session.userId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "COLLECTION_NOT_FOUND",
+        message: "Portfolio collection not found.",
+      });
+    }
+
+    await this.dbHandle.db
+      .delete(portfolioCollections)
+      .where(eq(portfolioCollections.id, collectionId));
+    return { deleted: true };
+  }
+
+  async deletePortfolioItem(session: ValidatedSessionContext, itemId: string) {
+    const [existing] = await this.dbHandle.db
+      .select({ id: portfolioItems.id, ownerUserId: portfolioItems.ownerUserId })
+      .from(portfolioItems)
+      .where(eq(portfolioItems.id, itemId))
+      .limit(1);
+
+    if (!existing || existing.ownerUserId !== session.userId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "ITEM_NOT_FOUND",
+        message: "Portfolio item not found.",
+      });
+    }
+
+    await this.dbHandle.db.delete(portfolioItems).where(eq(portfolioItems.id, itemId));
+    return { deleted: true };
+  }
+
+  // =========================================================================
   // UNIFIED CREATIVE PORTFOLIOS (ART GALLERY, VOICE REELS, ALL DISCIPLINES)
   // =========================================================================
   async createCollection(
@@ -352,13 +483,41 @@ export class PortfolioService {
         message: "Unsupported portfolio discipline.",
       });
     }
+
+    const [countRow] = await this.dbHandle.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(portfolioCollections)
+      .where(eq(portfolioCollections.ownerUserId, session.userId));
+    if ((countRow?.n ?? 0) >= MAX_COLLECTIONS_PER_USER) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "PORTFOLIO_COLLECTION_LIMIT_EXCEEDED",
+        message: `Maximum ${MAX_COLLECTIONS_PER_USER} portfolio collections allowed per member.`,
+      });
+    }
+
     const title = body.title.trim().slice(0, 120);
+    if (!title) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_COLLECTION_TITLE",
+        message: "Collection title is required.",
+      });
+    }
     const description = (body.description ?? "").trim().slice(0, 1000);
+    const ownerPrivacy = await this.visibilityPolicy.getEffectivePrivacy(session.userId);
+    const isConfirmedMinor = ownerPrivacy.ageEvaluated?.ageBand === "minor_16_17";
+    const requestedVis = body.visibility ?? (isConfirmedMinor ? "friends_only" : "public");
+    // Confirmed minors cannot expose collections to unauthenticated public; authenticated members
+    // still follow profile-level `canViewProfile` + collection visibility inheritance.
+    const effectiveVisibility: "public" | "friends_only" | "private" =
+      isConfirmedMinor && requestedVis === "public" ? "friends_only" : requestedVis;
+
     const mod = await this.moderationGateway.submitContentForModeration(session, {
       contentType: "profile_bio",
       externalRefId: `${session.userId}:collection:${body.slug}:${Date.now()}`,
       text: `${title}\n${description}`,
-      visibilityScope: "public",
+      visibilityScope: effectiveVisibility === "private" ? "private" : "public",
       assessSynchronously: true,
     });
 
@@ -373,7 +532,7 @@ export class PortfolioService {
         title,
         description,
         locale: body.locale && LOCALE_RE.test(body.locale) ? body.locale : "en",
-        visibility: body.visibility ?? "public",
+        visibility: effectiveVisibility,
         defaultPreset:
           body.defaultPreset ??
           (body.discipline === "art_gallery" ? "six_artwork_showcase" : "project_cards"),
@@ -435,8 +594,20 @@ export class PortfolioService {
       });
     }
 
+    const [itemCountRow] = await this.dbHandle.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(portfolioItems)
+      .where(eq(portfolioItems.collectionId, col.id));
+    if ((itemCountRow?.n ?? 0) >= MAX_ITEMS_PER_COLLECTION) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "PORTFOLIO_ITEM_LIMIT_EXCEEDED",
+        message: `Maximum ${MAX_ITEMS_PER_COLLECTION} items allowed per portfolio collection.`,
+      });
+    }
+
     // Verify every attached mediaObjectId is owned by the creator and approved in Phase 2 quarantine
-    const attachments = (body.mediaAttachments ?? []).slice(0, 12);
+    const attachments = (body.mediaAttachments ?? []).slice(0, MAX_MEDIA_ATTACHMENTS_PER_ITEM);
     if (attachments.length > 0) {
       const ids = [...new Set(attachments.map((a) => a.mediaObjectId))];
       const ownedMedia = await this.dbHandle.db
@@ -462,6 +633,13 @@ export class PortfolioService {
     }
 
     const title = body.title.trim().slice(0, 160);
+    if (!title) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_ITEM_TITLE",
+        message: "Portfolio item title is required.",
+      });
+    }
     const description = (body.description ?? "").trim().slice(0, 4000);
     const creditsText = (body.creditsText ?? "").trim().slice(0, 500);
     const transcript =
@@ -471,7 +649,7 @@ export class PortfolioService {
       contentType: "profile_bio",
       externalRefId: `${col.id}:item:${Date.now()}`,
       text: [title, description, creditsText, transcript].filter(Boolean).join("\n"),
-      visibilityScope: "public",
+      visibilityScope: col.visibility === "private" ? "private" : "public",
       assessSynchronously: true,
     });
 
@@ -515,7 +693,20 @@ export class PortfolioService {
   }
 
   async listPublicCollections(username: string, viewerUserId: string | null) {
-    const { target, isOwner } = await this.resolveViewableProfileUser(username, viewerUserId);
+    const { target, isOwner, relation } = await this.resolveViewableProfileUser(
+      username,
+      viewerUserId,
+    );
+    const allowedVis = this.allowedVisibilitiesForViewer(
+      isOwner,
+      relation.isFriend,
+      Boolean(relation.privacy?.isMinorOrUnverified),
+      viewerUserId,
+    );
+    if (allowedVis.length === 0) {
+      return { items: [] };
+    }
+
     const cols = await this.dbHandle.db
       .select()
       .from(portfolioCollections)
@@ -523,7 +714,7 @@ export class PortfolioService {
         and(
           eq(portfolioCollections.ownerUserId, target.id),
           eq(portfolioCollections.status, "approved"),
-          ...(isOwner ? [] : [eq(portfolioCollections.visibility, "public")]),
+          inArray(portfolioCollections.visibility, allowedVis),
         ),
       )
       .orderBy(asc(portfolioCollections.displayOrder), desc(portfolioCollections.createdAt));
@@ -548,7 +739,24 @@ export class PortfolioService {
       sort?: "manual" | "newest" | "popular" | "duration";
     },
   ) {
-    const { target, isOwner } = await this.resolveViewableProfileUser(username, viewerUserId);
+    const { target, isOwner, relation } = await this.resolveViewableProfileUser(
+      username,
+      viewerUserId,
+    );
+    const allowedVis = this.allowedVisibilitiesForViewer(
+      isOwner,
+      relation.isFriend,
+      Boolean(relation.privacy?.isMinorOrUnverified),
+      viewerUserId,
+    );
+    if (allowedVis.length === 0) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "COLLECTION_NOT_FOUND",
+        message: "Portfolio collection not found.",
+      });
+    }
+
     const [col] = await this.dbHandle.db
       .select()
       .from(portfolioCollections)
@@ -557,7 +765,7 @@ export class PortfolioService {
           eq(portfolioCollections.ownerUserId, target.id),
           eq(portfolioCollections.slug, collectionSlug),
           eq(portfolioCollections.status, "approved"),
-          ...(isOwner ? [] : [eq(portfolioCollections.visibility, "public")]),
+          inArray(portfolioCollections.visibility, allowedVis),
         ),
       )
       .limit(1);
@@ -692,21 +900,31 @@ export class PortfolioService {
     favorite: boolean,
   ) {
     await this.enforcementService.assertCapabilityAllowed(session.userId, "posts_and_comments");
-    const [item] = await this.dbHandle.db
-      .select()
+
+    // Join parent collection to verify both item AND collection moderation & visibility
+    const [row] = await this.dbHandle.db
+      .select({
+        itemId: portfolioItems.id,
+        ownerUserId: portfolioItems.ownerUserId,
+        itemStatus: portfolioItems.status,
+        collectionStatus: portfolioCollections.status,
+        collectionVisibility: portfolioCollections.visibility,
+      })
       .from(portfolioItems)
-      .where(and(eq(portfolioItems.id, itemId), eq(portfolioItems.status, "approved")))
+      .innerJoin(portfolioCollections, eq(portfolioCollections.id, portfolioItems.collectionId))
+      .where(eq(portfolioItems.id, itemId))
       .limit(1);
 
-    if (!item) {
+    if (!row || row.itemStatus !== "approved" || row.collectionStatus !== "approved") {
       throw new AuthApiError({
         statusCode: HttpStatus.NOT_FOUND,
         code: "ITEM_NOT_FOUND",
         message: "Portfolio item not found.",
       });
     }
+
     // Real non-self popularity metric guard
-    if (item.ownerUserId === session.userId) {
+    if (row.ownerUserId === session.userId) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
         code: "SELF_FAVORITE_DISALLOWED",
@@ -714,8 +932,21 @@ export class PortfolioService {
       });
     }
 
-    const vis = await this.visibilityPolicy.canViewProfile(session.userId, item.ownerUserId);
+    // Check profile visibility, block relationships & friend status (targetUserId, viewerUserId)
+    const vis = await this.visibilityPolicy.canViewProfile(row.ownerUserId, session.userId);
     if (!vis.allowed) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.NOT_FOUND,
+        code: "ITEM_NOT_FOUND",
+        message: "Portfolio item not found.",
+      });
+    }
+
+    // Enforce collection-level visibility inheritance
+    if (
+      row.collectionVisibility === "private" ||
+      (row.collectionVisibility === "friends_only" && !vis.isFriend)
+    ) {
       throw new AuthApiError({
         statusCode: HttpStatus.NOT_FOUND,
         code: "ITEM_NOT_FOUND",

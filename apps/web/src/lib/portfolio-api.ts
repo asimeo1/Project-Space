@@ -165,3 +165,113 @@ export function resolvePortfolioMediaUrl(media: PublicPortfolioMediaItem): strin
   }
   return `/api/media/${encodeURIComponent(media.mediaObjectId)}/file?variant=display`;
 }
+
+export interface OwnerPortfolioCollection extends PublicPortfolioCollection {
+  visibility: "public" | "friends_only" | "private";
+  status: string;
+  items: Array<{
+    id: string;
+    collectionId: string;
+    title: string;
+    status: string;
+    locale: string;
+    isFeatured: boolean;
+    metadataJsonb: Record<string, unknown>;
+    createdAt: string;
+  }>;
+}
+
+export interface OwnerApprovedMediaItem {
+  id: string;
+  originalFilename: string;
+  detectedMime: string;
+  mediaKind: string;
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+  isAnimated: boolean;
+  createdAt: string;
+}
+
+export function fetchMyPortfolioCollections() {
+  return publicApiRequest<{ items: OwnerPortfolioCollection[] }>("/portfolio/my/collections");
+}
+
+export function fetchMyApprovedMedia() {
+  return publicApiRequest<{ items: OwnerApprovedMediaItem[] }>("/portfolio/my/media");
+}
+
+export function createPortfolioCollection(
+  csrfToken: string,
+  payload: {
+    slug: string;
+    discipline: PortfolioDiscipline;
+    title: string;
+    description?: string;
+    locale?: string;
+    visibility?: "public" | "friends_only" | "private";
+    defaultPreset?: string;
+  },
+) {
+  return publicApiRequest<{ collection: PublicPortfolioCollection; moderationStatus: string }>(
+    "/portfolio/collections",
+    { method: "POST", csrfToken, body: payload },
+  );
+}
+
+export function createPortfolioItem(
+  csrfToken: string,
+  payload: {
+    collectionId: string;
+    title: string;
+    description?: string;
+    locale?: string;
+    isFeatured?: boolean;
+    createdYearMonth?: string;
+    toolsTags?: string[];
+    creditsText?: string;
+    rightsDeclaration?: string;
+    metadata?: Record<string, unknown>;
+    mediaAttachments?: Array<{
+      mediaObjectId: string;
+      role: PublicPortfolioMediaItem["role"];
+      caption?: string;
+      altText?: string;
+    }>;
+  },
+) {
+  return publicApiRequest<{ item: PublicPortfolioItem; moderationStatus: string }>(
+    "/portfolio/items",
+    { method: "POST", csrfToken, body: payload },
+  );
+}
+
+export function deletePortfolioCollection(csrfToken: string, collectionId: string) {
+  return publicApiRequest<{ deleted: boolean }>(
+    `/portfolio/collections/${encodeURIComponent(collectionId)}`,
+    { method: "DELETE", csrfToken },
+  );
+}
+
+export function deletePortfolioItem(csrfToken: string, itemId: string) {
+  return publicApiRequest<{ deleted: boolean }>(`/portfolio/items/${encodeURIComponent(itemId)}`, {
+    method: "DELETE",
+    csrfToken,
+  });
+}
+
+export function upsertProfileTranslation(
+  csrfToken: string,
+  locale: string,
+  payload: {
+    headline?: string;
+    aboutMe?: string;
+    whoIdLikeToMeet?: string;
+    customNavLabels?: Record<string, string>;
+  },
+) {
+  return publicApiRequest<{ translation: ProfileTranslationItem; moderationStatus: string }>(
+    `/profile/translations/${encodeURIComponent(locale)}`,
+    { method: "PUT", csrfToken, body: payload },
+  );
+}

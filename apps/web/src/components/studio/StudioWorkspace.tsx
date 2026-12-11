@@ -158,6 +158,7 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
     }
     setState(res.data);
     setDoc(res.data.draft.document);
+    setDocV2State(res.data.draft.documentV2 ?? null);
     setHtmlSource(res.data.draft.htmlSource);
     setCssSource(res.data.draft.cssSource);
     setDraftVersion(res.data.draft.draftVersion);
@@ -254,6 +255,7 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
       const res = await saveStudioDraft(csrfToken, {
         expectedDraftVersion: draftVersion,
         document: doc,
+        documentV2: docV2State ?? undefined,
         htmlSource: mode === "visual" ? undefined : htmlSource,
         cssSource: mode === "visual" ? undefined : cssSource,
         syncMode: mode,
@@ -261,6 +263,9 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
       if (res.ok) {
         setDraftVersion(res.data.draftVersion);
         setDoc(res.data.document);
+        if (res.data.documentV2 !== undefined) {
+          setDocV2State(res.data.documentV2 ?? null);
+        }
         setHtmlSource(res.data.htmlSource);
         setCssSource(res.data.cssSource);
         setDiagnostics(res.data.diagnostics ?? []);
@@ -281,7 +286,17 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
       }
       setSaving(false);
     },
-    [csrfToken, cssSource, doc, draftVersion, htmlSource, mode, recoveryStorageKey, saving],
+    [
+      csrfToken,
+      cssSource,
+      doc,
+      docV2State,
+      draftVersion,
+      htmlSource,
+      mode,
+      recoveryStorageKey,
+      saving,
+    ],
   );
 
   // Debounced 3-second autosave
@@ -383,6 +398,7 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
     setNotice(null);
     const res = await publishStudioLayout(csrfToken, {
       document: doc,
+      documentV2: docV2State ?? undefined,
       htmlSource: mode === "visual" ? undefined : htmlSource,
       cssSource: mode === "visual" ? undefined : cssSource,
       changeSummary: changeSummary.trim() || undefined,
@@ -802,6 +818,7 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
         <ModularStudioDrawer
           docV2={docV2State}
           csrfToken={csrfToken}
+          username={username}
           onChangeDocV2={(next) => {
             setDocV2State(next);
             setDirty(true);

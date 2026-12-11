@@ -1,9 +1,17 @@
 import { execFile } from "node:child_process";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import { promisify } from "node:util";
 import { HttpStatus } from "@nestjs/common";
 import { AuthApiError } from "../auth/auth.errors.js";
 
 const execFileAsync = promisify(execFile);
+
+/** Hard local FFmpeg safety bounds to prevent DoS, SSRF, and resource exhaustion. */
+export const MAX_LOCAL_AV_FILE_BYTES = 25 * 1024 * 1024; // 25 MiB
+export const MAX_LOCAL_AV_DECODE_SECONDS = 600; // 10 minutes
+export const LOCAL_FFMPEG_TIMEOUT_MS = 15_000; // 15 seconds
 
 export interface AudioTranscodeResult {
   durationMs: number;
@@ -23,47 +31,217 @@ export interface MediaTranscodeAdapter {
 }
 
 /**
+ * Validates that a local media path is a safe, regular file inside `allowedBaseDir`
+ * with no URI schemes, option-flag injection, null bytes, or directory traversal.
+ */
+export async function validateSafeLocalMediaPath(
+  rawPath: string,
+  allowedBaseDir: string,
+): Promise<string> {
+  if (typeof rawPath !== "string" || !rawPath.trim()) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "INVALID_MEDIA_PATH",
+      message: "Media file path is required.",
+    });
+  }
+  if (
+    rawPath.includes("\0") ||
+    rawPath.startsWith("-") ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath) ||
+    rawPath.startsWith("pipe:") ||
+    rawPath.startsWith("concat:")
+  ) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "UNSAFE_MEDIA_PATH",
+      message: "Unsafe or non-local media input path rejected.",
+    });
+  }
+
+  const resolvedBase = await fs.realpath(allowedBaseDir);
+  let resolvedInput: string;
+  try {
+    resolvedInput = await fs.realpath(path.resolve(resolvedBase, rawPath));
+  } catch {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "MEDIA_FILE_NOT_FOUND",
+      message: "Local media file could not be resolved.",
+    });
+  }
+
+  const rel = path.relative(resolvedBase, resolvedInput);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "UNSAFE_MEDIA_PATH",
+      message: "Media path escapes allowed local staging directory.",
+    });
+  }
+
+  const stat = await fs.stat(resolvedInput);
+  if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_LOCAL_AV_FILE_BYTES) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "INVALID_MEDIA_FILE_SIZE",
+      message: `Local media file must be a non-empty regular file <= ${MAX_LOCAL_AV_FILE_BYTES} bytes.`,
+    });
+  }
+
+  return resolvedInput;
+}
+
+/**
+ * Safe helper that writes untrusted bytes to a private temporary file, runs `fn`,
+ * and unconditionally deletes the temporary file in `finally`.
+ */
+export async function withCleanedTempMediaFile<T>(
+  bytes: Buffer,
+  ext: ".wav" | ".mp3" | ".ogg" | ".m4a" | ".mp4",
+  fn: (tempFilePath: string) => Promise<T>,
+  baseDir: string = os.tmpdir(),
+): Promise<T> {
+  if (bytes.length === 0 || bytes.length > MAX_LOCAL_AV_FILE_BYTES) {
+    throw new AuthApiError({
+      statusCode: HttpStatus.BAD_REQUEST,
+      code: "INVALID_MEDIA_FILE_SIZE",
+      message: "Media buffer exceeds local processing bounds.",
+    });
+  }
+  const dir = await fs.mkdtemp(path.join(baseDir, "ps-media-"));
+  const filePath = path.join(dir, `input${ext}`);
+  try {
+    await fs.writeFile(filePath, bytes, { mode: 0o600 });
+    return await fn(filePath);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+/**
  * Local development adapter using locally installed FFmpeg for real PCM waveform
  * extraction and container metadata probing. Strictly limited to `APP_ENV=local`.
+ *
+ * Security hardening:
+ * - Uses `execFile` (no shell interpretation).
+ * - Validates canonical path inside `allowedBaseDir`, rejects symlinks/traversal/flags/URIs.
+ * - Restricts protocols via `-protocol_whitelist file,pipe` (no network SSRF).
+ * - Enforces file size, duration (`-t`), buffer size, and wall-clock timeouts (`SIGKILL`).
  */
 export class LocalFfmpegMediaTranscodeAdapter implements MediaTranscodeAdapter {
   readonly mode = "local_ffmpeg" as const;
+
+  constructor(private readonly allowedBaseDir: string = os.tmpdir()) {}
 
   async probeAndExtractAudioWaveform(
     inputPath: string,
     sampleBuckets = 96,
   ): Promise<AudioTranscodeResult> {
-    const buckets = Math.max(24, Math.min(256, sampleBuckets));
-    const { stdout: probeOut } = await execFileAsync("ffprobe", [
-      "-v",
-      "error",
-      "-show_entries",
-      "format=duration,bit_rate:stream=codec_name,sample_rate",
-      "-of",
-      "json",
-      inputPath,
-    ]);
-    const parsed = JSON.parse(probeOut) as {
+    const safePath = await validateSafeLocalMediaPath(inputPath, this.allowedBaseDir);
+    const buckets = Math.max(24, Math.min(256, Math.round(sampleBuckets)));
+
+    let probeOut: string;
+    try {
+      const res = await execFileAsync(
+        "ffprobe",
+        [
+          "-v",
+          "error",
+          "-protocol_whitelist",
+          "file",
+          "-show_entries",
+          "format=duration,bit_rate:stream=codec_name,sample_rate",
+          "-of",
+          "json",
+          "--",
+          safePath,
+        ],
+        {
+          timeout: LOCAL_FFMPEG_TIMEOUT_MS,
+          killSignal: "SIGKILL",
+          maxBuffer: 1024 * 1024,
+        },
+      );
+      probeOut = res.stdout;
+    } catch {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "MALFORMED_AUDIO_MEDIA",
+        message: "Unable to probe audio stream metadata (file may be malformed or timed out).",
+      });
+    }
+
+    let parsed: {
       format?: { duration?: string; bit_rate?: string };
       streams?: Array<{ codec_name?: string; sample_rate?: string }>;
     };
+    try {
+      parsed = JSON.parse(probeOut);
+    } catch {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "MALFORMED_AUDIO_MEDIA",
+        message: "ffprobe produced unreadable metadata.",
+      });
+    }
+
     const durationSec = Number.parseFloat(parsed.format?.duration ?? "0");
     const durationMs =
-      Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec * 1000) : 0;
+      Number.isFinite(durationSec) && durationSec > 0
+        ? Math.min(MAX_LOCAL_AV_DECODE_SECONDS * 1000, Math.round(durationSec * 1000))
+        : 0;
     const bitrateKbps = Math.max(
       32,
-      Math.round((Number.parseInt(parsed.format?.bit_rate ?? "128000", 10) || 128000) / 1000),
+      Math.min(
+        1024,
+        Math.round((Number.parseInt(parsed.format?.bit_rate ?? "128000", 10) || 128000) / 1000),
+      ),
     );
     const audioStream = parsed.streams?.[0];
     const sampleRateHz = Number.parseInt(audioStream?.sample_rate ?? "44100", 10) || 44100;
-    const codecSummary = audioStream?.codec_name ?? "unknown";
+    const codecSummary = (audioStream?.codec_name ?? "unknown").slice(0, 32);
 
-    // Decode mono 8kHz s16le PCM via ffmpeg to compute true amplitude peaks per bucket
-    const { stdout: pcmBuf } = await execFileAsync(
-      "ffmpeg",
-      ["-v", "error", "-i", inputPath, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"],
-      { encoding: "buffer", maxBuffer: 32 * 1024 * 1024 },
-    );
+    // Decode mono 8kHz s16le PCM via ffmpeg (local file only, bounded duration & timeout)
+    let pcmBuf: Buffer;
+    try {
+      const res = await execFileAsync(
+        "ffmpeg",
+        [
+          "-nostdin",
+          "-v",
+          "error",
+          "-protocol_whitelist",
+          "file,pipe",
+          "-t",
+          String(MAX_LOCAL_AV_DECODE_SECONDS),
+          "-i",
+          safePath,
+          "-map_metadata",
+          "-1",
+          "-ac",
+          "1",
+          "-ar",
+          "8000",
+          "-f",
+          "s16le",
+          "pipe:1",
+        ],
+        {
+          encoding: "buffer",
+          timeout: LOCAL_FFMPEG_TIMEOUT_MS,
+          killSignal: "SIGKILL",
+          maxBuffer: 16 * 1024 * 1024,
+        },
+      );
+      pcmBuf = res.stdout;
+    } catch {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "AUDIO_DECODE_FAILED",
+        message: "Failed to safely decode audio waveform within local safety limits.",
+      });
+    }
 
     const sampleCount = Math.floor(pcmBuf.length / 2);
     const peaks: number[] = [];

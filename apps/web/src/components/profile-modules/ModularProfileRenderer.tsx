@@ -500,31 +500,59 @@ export function ModularProfileRenderer({
     }
   }
 
+  const canvasGapPx = layoutV2.theme.canvasGapPx ?? 12;
+  const canvasMaxWidthPx = layoutV2.theme.canvasMaxWidthPx;
+
   return (
     <div
       data-testid="modular-profile-renderer"
       data-active-page={activePageSlug}
-      style={{ display: "grid", gap: "12px" }}
+      style={{
+        display: "grid",
+        gap: `${canvasGapPx}px`,
+        maxWidth: canvasMaxWidthPx ? `${canvasMaxWidthPx}px` : undefined,
+        margin: canvasMaxWidthPx ? "0 auto" : undefined,
+      }}
     >
       {rows.map((row: ProfileLayoutRow) => {
         const slotCount = slotCountForRow(row.kind);
         const rowModules = pageModules.filter((m) => m.rowId === row.rowId);
+        const fullWidthMods = rowModules.filter((m) => m.widthSpan === "full");
+        const slottedMods = rowModules.filter((m) => m.widthSpan !== "full");
         return (
           <div
             key={row.rowId}
             className={`ps-layout-row ps-layout-row-${row.kind}`}
             data-row-id={row.rowId}
             data-row-template={row.kind}
+            style={{ gap: `${row.gapPx ?? canvasGapPx}px` }}
           >
+            {fullWidthMods.length > 0 && (
+              <div
+                style={{
+                  gridColumn: "1 / -1",
+                  display: "grid",
+                  gap: `${canvasGapPx}px`,
+                  minWidth: 0,
+                }}
+              >
+                {fullWidthMods.map((mod) => renderModule(mod))}
+              </div>
+            )}
             {Array.from({ length: slotCount }, (_, slotIdx) => {
-              const slotMods = rowModules
+              const slotMods = slottedMods
                 .filter((m) => Math.min(slotCount - 1, Math.max(0, m.slotIndex)) === slotIdx)
                 .sort((a, b) => a.order - b.order);
               return (
                 <div
                   key={`${row.rowId}_slot_${slotIdx}`}
                   className="ps-layout-col"
-                  style={{ display: "grid", gap: "12px", alignContent: "start", minWidth: 0 }}
+                  style={{
+                    display: "grid",
+                    gap: `${canvasGapPx}px`,
+                    alignContent: "start",
+                    minWidth: 0,
+                  }}
                 >
                   {slotMods.map((mod) => renderModule(mod))}
                 </div>

@@ -54,6 +54,7 @@ export class StudioController {
     body: {
       expectedDraftVersion: number;
       document: unknown;
+      documentV2?: unknown;
       htmlSource?: string;
       cssSource?: string;
       syncMode?: "visual" | "code" | "split";
@@ -107,6 +108,7 @@ export class StudioController {
     @Body()
     body?: {
       document?: unknown;
+      documentV2?: unknown;
       htmlSource?: string;
       cssSource?: string;
       changeSummary?: string;

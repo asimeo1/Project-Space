@@ -14,7 +14,7 @@ const SAFE_COLOR_RE =
   /^(?:#[0-9a-fA-F]{3,6}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\))$/;
 const SAFE_GRADIENT_RE = /^(?:linear|radial)-gradient\([0-9a-zA-Z#%,.\s()-]+\)$/;
 const SAFE_ASSET_PATH_RE =
-  /^\/(?:themes|theme-assets|api|assets|icons)\/[a-zA-Z0-9._/-]+\.(?:svg|png|webp|gif|jpg|jpeg)$/i;
+  /^\/(?:(?:themes|theme-assets|assets|icons)\/[a-zA-Z0-9._/-]+\.(?:svg|png|webp|gif|jpg|jpeg)|api\/(?:v1\/)?(?:media|assets|studio\/assets)\/[a-zA-Z0-9._/?=&-]+)$/i;
 
 export function partStyleToCss(
   style: BoundedPartStyle | undefined,
@@ -94,12 +94,13 @@ function anchorPositionStyle(dec: AnchoredProfileDecoration): CSSProperties {
   const ox = Math.max(-24, Math.min(24, dec.offsetXPx ?? 0));
   const oy = Math.max(-24, Math.min(24, dec.offsetYPx ?? 0));
   const scale = Math.max(0.5, Math.min(1.6, dec.scale ?? 1));
+  const rot = Math.max(-30, Math.min(30, dec.rotationDeg ?? 0));
   const base: CSSProperties = {
     position: "absolute",
     pointerEvents: "none",
-    zIndex: 4,
+    zIndex: dec.layer === "behind" ? 0 : 4,
     opacity: Math.max(0.1, Math.min(1, dec.opacity ?? 1)),
-    transform: `scale(${scale})`,
+    transform: `scale(${scale}) rotate(${rot}deg)`,
   };
   switch (dec.edgeAnchor) {
     case "top_left":
@@ -115,7 +116,7 @@ function anchorPositionStyle(dec: AnchoredProfileDecoration): CSSProperties {
         ...base,
         top: `${-10 + oy}px`,
         left: "50%",
-        transform: `translateX(-50%) scale(${scale})`,
+        transform: `translateX(-50%) scale(${scale}) rotate(${rot}deg)`,
       };
     case "bottom_left":
       return { ...base, bottom: `${-10 - oy}px`, left: `${6 + ox}px` };
@@ -124,7 +125,7 @@ function anchorPositionStyle(dec: AnchoredProfileDecoration): CSSProperties {
         ...base,
         bottom: `${-10 - oy}px`,
         left: "50%",
-        transform: `translateX(-50%) scale(${scale})`,
+        transform: `translateX(-50%) scale(${scale}) rotate(${rot}deg)`,
       };
     case "bottom_right":
     default:

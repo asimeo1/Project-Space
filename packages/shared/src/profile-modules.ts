@@ -166,8 +166,10 @@ export interface AnchoredProfileDecoration {
   caption?: string;
   opacity?: number; // 0.1..1.0
   scale?: number; // 0.5..1.6
+  rotationDeg?: number; // -30..30
   offsetXPx?: number; // -24..24
   offsetYPx?: number; // -24..24
+  layer?: "front" | "behind";
   hideOnMobile?: boolean;
 }
 
@@ -179,6 +181,7 @@ export interface ProfileModuleInstance {
   slotIndex: number; // 0 = left/full, 1 = right/mid, 2 = right-3col
   order: number;
   visible: boolean;
+  widthSpan?: "auto" | "half" | "full";
   title?: string;
   localizedTitles?: Record<string, string>;
   preset?: string;
@@ -229,7 +232,12 @@ export interface ProfileLayoutDocumentV2 {
   schemaVersion: typeof PROFILE_MODULE_SCHEMA_VERSION;
   theme: ProfileLayoutTheme & {
     pageBackgroundImageUrl?: string | null;
+    pageBackgroundGradient?: string | null;
+    pageBackgroundRepeat?: "repeat" | "no-repeat" | "repeat-x" | "repeat-y";
     headerTextColor?: string;
+    canvasMaxWidthPx?: number; // 760..1360
+    canvasGapPx?: number; // 8..32
+    canvasPaddingPx?: number; // 0..32
   };
   defaultLocale: string;
   supportedLocales: string[];

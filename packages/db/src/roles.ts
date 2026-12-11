@@ -211,6 +211,12 @@ const API_MUTABLE_TABLES = [
   "global_theme_versions",
   "global_theme_assets",
   "user_appearance_preferences",
+  "profile_page_translations",
+  "profile_guestbook_entries",
+  "portfolio_collections",
+  "portfolio_items",
+  "portfolio_item_media",
+  "portfolio_item_engagements",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */

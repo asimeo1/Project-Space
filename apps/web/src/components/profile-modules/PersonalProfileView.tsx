@@ -64,7 +64,30 @@ export function PersonalProfileView({
     !forceStandardView,
   );
   const activeAppearance = isCustomActive ? customLayout?.profileAppearance : null;
-  const ownerBg = isCustomActive ? customLayout?.canvasBackground : null;
+  const v2Theme = isCustomActive ? customLayout?.layoutV2?.theme : null;
+  const ownerBg =
+    isCustomActive && v2Theme
+      ? {
+          pageBackgroundColor:
+            v2Theme.pageBackgroundColor ||
+            customLayout?.canvasBackground?.pageBackgroundColor ||
+            "#e8ecf2",
+          pageBackgroundGradient:
+            v2Theme.pageBackgroundGradient ??
+            customLayout?.canvasBackground?.pageBackgroundGradient ??
+            null,
+          pageBackgroundRepeat:
+            v2Theme.pageBackgroundRepeat ??
+            customLayout?.canvasBackground?.pageBackgroundRepeat ??
+            "repeat",
+          pageBackgroundSize:
+            v2Theme.pageBackgroundSize ??
+            customLayout?.canvasBackground?.pageBackgroundSize ??
+            "auto",
+        }
+      : isCustomActive
+        ? customLayout?.canvasBackground
+        : null;
   const contrastMode = effectivePreferences.highContrastMode;
   const profileAreaStyle = buildFullWidthProfileAreaStyle(activeAppearance, ownerBg, contrastMode);
   const ownerCanvasStyle = buildOwnerCanvasCssVars(activeAppearance, contrastMode);

@@ -16,6 +16,7 @@ export interface StudioStateResponse {
   draft: {
     draftVersion: number;
     document: ProfileLayoutDocumentV1;
+    documentV2?: ProfileLayoutDocumentV2 | null;
     htmlSource: string;
     cssSource: string;
     editorMode: "visual" | "hybrid" | "custom_code";
@@ -158,6 +159,7 @@ export function saveStudioDraft(
   payload: {
     expectedDraftVersion: number;
     document: ProfileLayoutDocumentV1;
+    documentV2?: ProfileLayoutDocumentV2 | null;
     htmlSource?: string;
     cssSource?: string;
     syncMode?: "visual" | "code" | "split";
@@ -223,6 +225,7 @@ export function publishStudioLayout(
   csrfToken: string,
   payload: {
     document?: ProfileLayoutDocumentV1;
+    documentV2?: ProfileLayoutDocumentV2 | null;
     htmlSource?: string;
     cssSource?: string;
     changeSummary?: string;

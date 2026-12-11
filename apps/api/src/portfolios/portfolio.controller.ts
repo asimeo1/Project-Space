@@ -105,6 +105,37 @@ export class PortfolioController {
     return this.portfolioService.updateOrDeleteGuestbookEntry(req.authSession!, entryId, "delete");
   }
 
+  // Owner portfolio management endpoints (for Studio UI — strictly owner-scoped)
+  @Get("portfolio/my/collections")
+  @UseGuards(AuthSessionGuard)
+  @Header("Cache-Control", "no-store")
+  async listMyCollections(@Req() req: AuthRequest) {
+    return this.portfolioService.listMyCollections(req.authSession!);
+  }
+
+  @Get("portfolio/my/media")
+  @UseGuards(AuthSessionGuard)
+  @Header("Cache-Control", "no-store")
+  async listMyApprovedMedia(@Req() req: AuthRequest) {
+    return this.portfolioService.listMyApprovedMedia(req.authSession!);
+  }
+
+  @Delete("portfolio/collections/:collectionId")
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @Header("Cache-Control", "no-store")
+  async deleteCollection(@Param("collectionId") collectionId: string, @Req() req: AuthRequest) {
+    return this.portfolioService.deleteCollection(req.authSession!, collectionId);
+  }
+
+  @Delete("portfolio/items/:itemId")
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @Header("Cache-Control", "no-store")
+  async deleteItem(@Param("itemId") itemId: string, @Req() req: AuthRequest) {
+    return this.portfolioService.deletePortfolioItem(req.authSession!, itemId);
+  }
+
   // Unified Creative Portfolio Collections & Items
   @Post("portfolio/collections")
   @UseGuards(AuthSessionGuard, AuthCsrfGuard)
