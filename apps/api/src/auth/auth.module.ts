@@ -137,6 +137,10 @@ import { ThemeAdminService } from "../themes/theme-admin.service.js";
 import { ThemeEngineService } from "../themes/theme-engine.service.js";
 import { ThemesAdminController } from "../themes/themes-admin.controller.js";
 import { ThemesController } from "../themes/themes.controller.js";
+import { PortfolioController } from "../portfolios/portfolio.controller.js";
+import { PortfolioService } from "../portfolios/portfolio.service.js";
+import { createMediaTranscodeAdapter } from "../portfolios/media-transcode.adapter.js";
+import { MEDIA_TRANSCODE_ADAPTER, PORTFOLIO_SERVICE } from "../portfolios/portfolio.tokens.js";
 import {
   THEME_ADMIN_SERVICE,
   THEME_CDN_PURGE_ADAPTER,
@@ -580,6 +584,13 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       themeEngineService,
       themeCdnPurgeAdapter,
     );
+    const portfolioService = new PortfolioService(
+      dbHandle,
+      moderationGatewayService,
+      profileVisibilityPolicyService,
+      enforcementService,
+    );
+    const mediaTranscodeAdapter = createMediaTranscodeAdapter(config.public.appEnv);
 
     return {
       module: AuthModule,
@@ -615,6 +626,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ProgressionAdminController,
         ThemesController,
         ThemesAdminController,
+        PortfolioController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -692,6 +704,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: THEME_CDN_PURGE_ADAPTER, useFactory: () => themeCdnPurgeAdapter },
         { provide: THEME_ENGINE_SERVICE, useFactory: () => themeEngineService },
         { provide: THEME_ADMIN_SERVICE, useFactory: () => themeAdminService },
+        { provide: PORTFOLIO_SERVICE, useFactory: () => portfolioService },
+        { provide: MEDIA_TRANSCODE_ADAPTER, useFactory: () => mediaTranscodeAdapter },
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -763,6 +777,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         THEME_CDN_PURGE_ADAPTER,
         THEME_ENGINE_SERVICE,
         THEME_ADMIN_SERVICE,
+        PORTFOLIO_SERVICE,
+        MEDIA_TRANSCODE_ADAPTER,
       ],
     };
   }

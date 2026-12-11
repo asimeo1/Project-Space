@@ -5,9 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CURATED_STUDIO_FONTS,
   DECORATIVE_PLACEMENT_ZONES,
+  upgradeProfileDocumentToV2,
   type CuratedStudioFontId,
   type DecorativePlacementZone,
   type ProfileLayoutDocumentV1,
+  type ProfileLayoutDocumentV2,
   type SanitizerDiagnostic,
   type SpaceHeyImportReport,
   type StudioBlock,
@@ -32,6 +34,7 @@ import {
 } from "../../lib/studio-api";
 import { AssetBrowserModal } from "./AssetBrowserModal";
 import { CodeMirrorPane } from "./CodeMirrorPane";
+import { ModularStudioDrawer } from "./ModularStudioDrawer";
 
 export interface StudioWorkspaceProps {
   username: string;
@@ -109,6 +112,8 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
   const [importReport, setImportReport] = useState<SpaceHeyImportReport | null>(null);
   const [exportJson, setExportJson] = useState<string | null>(null);
   const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [modularBuilderOpen, setModularBuilderOpen] = useState(false);
+  const [docV2State, setDocV2State] = useState<ProfileLayoutDocumentV2 | null>(null);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -702,6 +707,17 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
           </div>
           <button
             type="button"
+            className={`retro-btn ${modularBuilderOpen ? "retro-btn-primary" : ""}`}
+            data-testid="toggle-modular-builder-btn"
+            onClick={() => {
+              if (!docV2State && doc) setDocV2State(upgradeProfileDocumentToV2(doc));
+              setModularBuilderOpen((v) => !v);
+            }}
+          >
+            Modular Builder
+          </button>
+          <button
+            type="button"
             className="retro-btn"
             disabled={undoStack.length === 0}
             onClick={handleUndo}
@@ -781,6 +797,18 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
           </Link>
         </div>
       </div>
+
+      {modularBuilderOpen && docV2State && (
+        <ModularStudioDrawer
+          docV2={docV2State}
+          csrfToken={csrfToken}
+          onChangeDocV2={(next) => {
+            setDocV2State(next);
+            setDirty(true);
+          }}
+          onClose={() => setModularBuilderOpen(false)}
+        />
+      )}
 
       {saveConflict && (
         <div className="retro-alert retro-alert-error" role="alert">

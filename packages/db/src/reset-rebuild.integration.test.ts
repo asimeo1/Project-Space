@@ -46,7 +46,7 @@ describe("P1B-01 & P1B-02 disposable database reset, rebuild, and 0000->0001 upg
       const tablesRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
       );
-      expect(tablesRes.rows[0]?.n).toBe(171);
+      expect(tablesRes.rows[0]?.n).toBe(177);
 
       const publicTablesRes = await afterHandle.pool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,

@@ -7693,3 +7693,136 @@ html[data-contrast="enhanced"][data-theme][data-env]
   a:not(.retro-btn) {
   color: #0000cc !important;
 }
+
+/* ============================================================================
+ * Phase 9.5 Extension — Modular Personal Websites & Creative Portfolio Grid
+ * ========================================================================== */
+
+.ps-layout-row {
+  display: grid;
+  gap: var(--ps-owner-section-gap, 12px);
+  align-items: start;
+}
+
+.ps-layout-row-full_width {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ps-layout-row-two_column_classic {
+  grid-template-columns: minmax(260px, 310px) minmax(0, 1fr);
+}
+
+.ps-layout-row-two_column_wide_right {
+  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
+}
+
+.ps-layout-row-two_column_equal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ps-layout-row-three_column {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ps-layout-row-nested_group {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 8px;
+  border: 1px dashed var(--ps-owner-border-color, #8b9bb4);
+}
+
+/* Art Gallery Presets (Default: Six-Artwork Showcase 3x2) */
+.ps-art-gallery-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.ps-art-preset-six_artwork_showcase,
+.ps-art-preset-square_grid,
+.ps-art-preset-portrait_grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.ps-art-preset-landscape_grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ps-art-preset-masonry {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+}
+
+.ps-art-card {
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.ps-art-card:hover {
+  border-color: var(--ps-m-hover-border, var(--ps-owner-accent, #184682)) !important;
+  background-color: var(--ps-m-hover-bg, var(--ps-owner-surface, #ffffff)) !important;
+}
+
+.ps-meta-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  border: 1px solid var(--ps-owner-border-color, #8b9bb4);
+  background: var(--ps-owner-surface, #ffffff);
+  color: var(--ps-owner-text, #1a1a1a);
+}
+
+/* Bounded Studio animation presets (auto-paused under reduced motion) */
+.anim-gentle-float {
+  animation: psGentleFloat 4s ease-in-out infinite;
+}
+
+@keyframes psGentleFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+html[data-motion="reduced"] .ps-profile-canvas-isolated *,
+@media (prefers-reduced-motion: reduce) {
+  .ps-profile-canvas-isolated * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Responsive collapsing for tablet & mobile */
+@media (max-width: 900px) {
+  .ps-layout-row-three_column {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ps-art-preset-six_artwork_showcase,
+  .ps-art-preset-square_grid,
+  .ps-art-preset-portrait_grid,
+  .ps-art-preset-masonry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .ps-layout-row-two_column_classic,
+  .ps-layout-row-two_column_wide_right,
+  .ps-layout-row-two_column_equal,
+  .ps-layout-row-three_column,
+  .ps-layout-row-nested_group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-art-preset-six_artwork_showcase,
+  .ps-art-preset-square_grid,
+  .ps-art-preset-portrait_grid,
+  .ps-art-preset-landscape_grid,
+  .ps-art-preset-masonry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ps-hide-mobile {
+    display: none !important;
+  }
+}

@@ -1,8 +1,11 @@
 import type {
+  BoundedPartStyle,
   CuratedStudioFont,
   DecorativePlacementZone,
+  ModulePartKey,
   PortableLayoutExportV1,
   ProfileLayoutDocumentV1,
+  ProfileLayoutDocumentV2,
   SanitizerDiagnostic,
   SpaceHeyImportReport,
 } from "@retro-social/shared";
@@ -142,6 +145,8 @@ export interface PublicUserLayoutResponse {
     pageBackgroundSize: "auto" | "cover" | "contain";
   } | null;
   profileAppearance?: PublicProfileAppearance | null;
+  layoutV2?: ProfileLayoutDocumentV2 | null;
+  compiledModuleStyles?: Record<string, Partial<Record<ModulePartKey, BoundedPartStyle>>> | null;
 }
 
 export function fetchStudioState(): Promise<PublicApiResult<StudioStateResponse>> {

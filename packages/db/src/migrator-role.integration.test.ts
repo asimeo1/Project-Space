@@ -129,7 +129,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const appTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
       );
-      expect(appTables.rows[0]?.n).toBe(171);
+      expect(appTables.rows[0]?.n).toBe(177);
 
       const pubTables = await verifyPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'public'`,
@@ -525,7 +525,7 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
       const finalMigs = await checkPool.query<{ n: number }>(
         `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
       );
-      expect(finalTables.rows[0]?.n).toBe(171);
+      expect(finalTables.rows[0]?.n).toBe(177);
       expect(finalPubTables.rows[0]?.n).toBe(0);
       expect(finalMigs.rows[0]?.n).toBe(22);
     } finally {

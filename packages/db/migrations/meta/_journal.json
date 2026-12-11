@@ -155,6 +155,13 @@
       "when": 1798600000000,
       "tag": "0021_phase9_5_global_theme_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798700000000,
+      "tag": "0022_phase9_5_modular_profiles_and_portfolios",
+      "breakpoints": true
     }
   ]
 }

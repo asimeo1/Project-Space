@@ -32,6 +32,7 @@ import {
 import {
   analyzeSpaceHeyImport,
   buildPortableExport,
+  compileCanonicalModuleCss,
   compileLayoutForSandbox,
   generateLayoutSource,
   syncCodeToDocument,
@@ -44,7 +45,9 @@ import {
   PROTECTED_HOST_SECTIONS,
   STUDIO_BUDGETS,
   createDefaultProfileLayoutDocument,
+  upgradeProfileDocumentToV2,
   type ProfileLayoutDocumentV1,
+  type ProfileLayoutDocumentV2,
 } from "@retro-social/shared";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
@@ -1278,12 +1281,26 @@ export class StudioService {
         })),
     };
 
+    const layoutV2: ProfileLayoutDocumentV2 = upgradeProfileDocumentToV2(
+      rev.canonicalDocumentJson &&
+        typeof rev.canonicalDocumentJson === "object" &&
+        (rev.canonicalDocumentJson as { schemaVersion?: number }).schemaVersion === 2
+        ? (rev.canonicalDocumentJson as unknown as ProfileLayoutDocumentV2)
+        : revDoc,
+    );
+    const compiledModuleCss = compileCanonicalModuleCss(
+      layoutV2.customCss ?? "",
+      new Set(layoutV2.modules.map((m) => m.instanceId)),
+    );
+
     return {
       hasCustomLayout: true,
       ...minted,
       revisionNumber: rev.revisionNumber,
       canvasBackground,
       profileAppearance,
+      layoutV2,
+      compiledModuleStyles: compiledModuleCss.compiledStylesByInstance,
     };
   }
 
