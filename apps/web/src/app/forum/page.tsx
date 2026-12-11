@@ -24,7 +24,7 @@ export default function ForumIndexPage() {
 
   return (
     <PublicShell activeNav="forum">
-      <section className="retro-panel" aria-labelledby="heading-classic-forums">
+      <div className="retro-panel" role="region" aria-labelledby="heading-classic-forums">
         <ThemePanelOrnaments />
         <div className="retro-panel-header retro-panel-header-flex">
           <h1 id="heading-classic-forums" style={{ margin: 0, fontSize: "13px" }}>
@@ -70,7 +70,7 @@ export default function ForumIndexPage() {
             <div className="retro-notice">No public forum boards are currently available.</div>
           )}
         </div>
-      </section>
+      </div>
 
       {!loading &&
         !error &&
