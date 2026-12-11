@@ -84,12 +84,12 @@ def build_group_a():
             (94, 210, 255),
         ),
         (
-            "METRO PULSE (2004-2008 Vector Flourish / Frutiger Metro)",
+            "METRO PULSE (2004-2012 Approved Black / Dark-Green / Light-Green Frutiger Metro)",
             "metro-pulse",
             REF / "metro-1-39260922.jpg",
-            "Ref: 2006 Vector Metro Graphics",
-            (72, 22, 92),
-            (217, 70, 239),
+            "Ref: 2006 Vector Metro (Form Ref)",
+            (19, 111, 70),
+            (45, 255, 127),
         ),
     ]
 

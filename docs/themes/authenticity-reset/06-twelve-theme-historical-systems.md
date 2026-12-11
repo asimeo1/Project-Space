@@ -26,9 +26,9 @@
    - **Primary Historical References:** Windows Vista / Windows 7 Aero Glass chrome, Frutiger Aero web portals (`Direct-Visual-Study/aero-2-13413458.jpg`, `aero-3-13413490.jpg`).
    - **Component System:** Luminous sky-blue specular split-gloss title bars, frosted translucent panel bodies, deep sapphire active nav tabs, aquatic glossy buttons with crisp inner highlights, and 5 dedicated CC0-1.0 micro-assets (`aero-icon-forum/mail/profile-16px`, `aero-icon-online-12px`, `aero-divider-tile`).
 
-3. **Metro Pulse (`metro-pulse`, 2004–2008)**
-   - **Primary Historical References:** Frutiger Metro / Vector Flourish motion-graphics interfaces (`Direct-Visual-Study/metro-1-39260922.jpg`, `metro-vf-2-45049508.jpg`).
-   - **Component System:** Bold geometric dark-plum and electric-magenta graphic bars, sharp diagonal vector-cut headers, crisp neon-cyan/lime highlights, high-contrast tabular forums, and 5 dedicated CC0-1.0 micro-assets (`metro-icon-forum/mail/profile-16px`, `metro-icon-online-12px`, `metro-divider-tile`).
+3. **Metro Pulse (`metro-pulse`, 2004–2012)**
+   - **Verified Historical Form Reference:** Frutiger Metro / Vector Flourish motion-graphics interfaces (`Direct-Visual-Study/metro-1-39260922.jpg`, `metro-vf-2-45049508.jpg`) for halftone dot-matrix headers, concentric speaker-ring motifs, and hard-offset graphic framing.
+   - **Owner-Approved Palette Interpretation:** Strictly **black (`#070b09`), dark-green (`#0e1713` / `#136f46`), and light-green (`#2dff7f` / `#56ff9b` / `#9cffad`)**, aligned directly with `packages/themes/src/styles/themes.css` semantic tokens. Zero magenta, pink, purple, cyan, or blue-grey decorative overrides; accessible semantic warning/error/danger states preserved. Protected by an automated CSS hue-envelope regression guard in `packages/themes/src/themes.test.ts`. Includes 5 black-and-green CC0-1.0 micro-assets (`metro-icon-forum/mail/profile-16px`, `metro-icon-online-12px`, `metro-divider-pulse-tile`) alongside `metro-proof-eq-24px.webp`.
 
 ---
 
@@ -72,7 +72,23 @@
 
 ---
 
+## Verified Historical References vs. Modern Stylistic Interpretations
+
+- **Directly Grounded in Inspected Primary Historical References:**
+  - `classic` (`phpBB 2.0 subSilver`, Windows 98/2000 dialog chrome — approved benchmark `8bce1e4`)
+  - `cyberwave` (`2Advanced` / `Winamp 2.x` steel HUD chassis, `cyber-2-13079357.jpg`)
+  - `aero-paradise` (Windows Vista / Frutiger Aero specular glass chrome, `aero-2-13413458.jpg`)
+  - `sugar-exe` (GeoCities / Japanese Sozai pixel homepages, `sugar-geo-2-18377566.jpg`, `sugar-sozai-museum.gif`)
+  - `tokyo-pocket` (Japanese keitai / `sozai` pixel shrines, `sozai-angel-sanctuary-profile-1998.gif`, INFOBAR ceramic-tile layout)
+  - `terminal-86` (IBM 5151 P39 green phosphor / DEC VT220 / ANSI BBS bracketed menus)
+  - `jelly-hardware` (1998 iMac G3 Bondi Blue & Tangerine Clamshell / Mac OS 8.5 Platinum pinstripes)
+- **Historical Form Grounding + Intentional Modern / Owner-Approved Stylistic Interpretations:**
+  - `metro-pulse` (Frutiger Metro / Vectorflourish halftone & concentric-ring form language adapted to the owner-approved strictly **black, dark-green, and light-green** palette, enforced by automated CSS regression testing in `packages/themes/src/themes.test.ts`)
+  - `midnight-scene`, `soft-club-99`, `liquid-chrome`, `virtual-sunset` (period aesthetic systems — 2005 MySpace scene zines, late-90s Gen-X Soft Club Swiss editorial, Y2K SGI/liquid-mercury chrome, and Nagai/Win95 vaporwave — calibrated to modern WCAG 2.2 AA contrast ratios and strict `0px` structural border-radius invariants)
+
 ## Visual Evidence Vault Paths
+
+- Matching-Scale Side-by-Side Comparison Plate: `/Users/asimeonov/Documents/project-space-theme-master-vault/authenticity-reset/00-matching-scale-historical-comparisons.png`
 
 - Group A Plate: `/Users/asimeonov/Documents/project-space-theme-master-vault/authenticity-reset/group-a/00-group-a-evidence-plate.png`
 - Group A Micro-Assets Sheet: `/Users/asimeonov/Documents/project-space-theme-master-vault/authenticity-reset/group-a/00-group-a-micro-assets-sheet.png`

@@ -278,14 +278,15 @@ def main() -> None:
     ))
 
     # =========================================================================
-    # 3. METRO PULSE (2004-2012) — Frutiger Metro / nocturnal vector graphics
+    # 3. METRO PULSE (2004-2012) — Approved Black, Dark-Green & Light-Green
+    #    Frutiger Metro / Vector Equalizer Micro-Assets
     # =========================================================================
     mp_pal = {
-        "K": (14, 15, 22, 255),
-        "M": (255, 59, 154, 255),
-        "C": (34, 211, 238, 255),
-        "L": (163, 230, 53, 255),
-        "W": (245, 248, 255, 255),
+        "K": (7, 11, 9, 255),       # Deep black-green chassis (#070b09)
+        "M": (19, 111, 70, 255),    # Approved dark green (#136f46)
+        "C": (45, 255, 127, 255),   # Approved vibrant light green (#2dff7f)
+        "L": (156, 255, 173, 255),  # Approved pale mint-green (#9cffad)
+        "W": (238, 248, 242, 255),  # Crisp green-tinted white (#eef8f2)
     }
     specs.append((
         "metro-pulse", "metro-icon-forum-16px", "metro-icon-forum-16px.webp",
@@ -311,7 +312,7 @@ def main() -> None:
     ))
     specs.append((
         "metro-pulse", "metro-icon-mail-16px", "metro-icon-mail-16px.webp",
-        "icon", "metro_icon_mail", "Metro Pulse 16x16 bold cyan/magenta vector mail icon",
+        "icon", "metro_icon_mail", "Metro Pulse 16x16 dark-green and light-green vector mail icon",
         draw_grid([
             "................",
             "................",
@@ -373,7 +374,7 @@ def main() -> None:
     ))
     specs.append((
         "metro-pulse", "metro-divider-pulse-tile", "metro-divider-pulse-tile.webp",
-        "divider", "section_divider", "Metro Pulse 32x10 electric cyan/magenta equalizer bar divider",
+        "divider", "section_divider", "Metro Pulse 32x10 black and green equalizer bar divider",
         draw_grid([
             "................................",
             "....MM........CC........LL......",

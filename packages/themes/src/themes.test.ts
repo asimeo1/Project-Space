@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   evaluateCelebrationEligibility,
@@ -274,5 +276,77 @@ describe("@retro-social/themes registry & contracts", () => {
       nineSlice: { top: 24, right: 24, bottom: 24, left: 24, fill: false, repeat: "stretch" },
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it("enforces Metro Pulse approved black/dark-green/light-green palette regression guard across CSS", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+    const filesToCheck = [
+      path.join(repoRoot, "packages/themes/src/styles/themes.css"),
+      path.join(repoRoot, "apps/web/src/app/globals.css"),
+    ];
+
+    const forbiddenHexes = [
+      "#b81967",
+      "#ff7ac0",
+      "#ff3b9a",
+      "#ff85c1",
+      "#ff99cc",
+      "#5ce6ff",
+      "#22d3ee",
+      "#1f1733",
+      "#353d5c",
+      "#261433",
+      "#2b1026",
+      "#421232",
+    ];
+
+    const violations: string[] = [];
+
+    for (const filePath of filesToCheck) {
+      const css = readFileSync(filePath, "utf8");
+      const blockRe = /([^{}]*html\[data-theme="metro-pulse"\][^{}]*)\{([^}]*)\}/gi;
+      let match: RegExpExecArray | null;
+      while ((match = blockRe.exec(css)) !== null) {
+        const selector = (match[1] ?? "").trim();
+        const body = match[2] ?? "";
+
+        // Skip shared multi-theme gold/silver/bronze metallic supporter rank slots
+        if (/retro-supporter-slot-[123]/.test(selector) && selector.includes(",")) {
+          continue;
+        }
+
+        const lowerBody = body.toLowerCase();
+        for (const bad of forbiddenHexes) {
+          if (lowerBody.includes(bad)) {
+            violations.push(
+              `${path.basename(filePath)} (${selector}): forbidden Metro accent ${bad}`,
+            );
+          }
+        }
+
+        // Verify every hex color in Metro Pulse declarations (excluding accessible semantic
+        // danger/warning/error states) stays strictly within the approved black / dark-green / light-green hue envelope.
+        for (const line of body.split(";")) {
+          if (/--(?:color-danger|ps-btn-danger-|ps-status-(?:warning|error)-)/i.test(line)) {
+            continue;
+          }
+          const hexMatches = line.match(/#[0-9a-f]{6}\b/gi) ?? [];
+          for (const hex of hexMatches) {
+            const r = parseInt(hex.slice(1, 3), 16);
+            const g = parseInt(hex.slice(3, 5), 16);
+            const b = parseInt(hex.slice(5, 7), 16);
+            const isNeutral = Math.max(r, g, b) - Math.min(r, g, b) <= 12;
+            const isGreenDominant = g >= r && g >= b;
+            if (!isNeutral && !isGreenDominant) {
+              violations.push(
+                `${path.basename(filePath)} (${selector}): non-green Metro color ${hex} in "${line.trim()}"`,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
   });
 });

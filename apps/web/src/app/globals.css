@@ -5073,73 +5073,74 @@ html[data-theme="aero-paradise"] .ps-dialog-footer {
 
 /* ============================================================================
    4. METRO PULSE (2004-2012) — Complete Historical Component System
-   References: Frutiger Metro, iPod/Zune vectorflourish, nocturnal music flyers.
-   Distinct visual grammar: nocturnal obsidian surfaces, bold magenta/cyan/lime
-   graphic stripes, hard 2px offset shadows, concentric speaker-ring accents.
+   References: Frutiger Metro, Xbox 360/Zune vectorflourish, nocturnal green
+   equalizer & halftone vector graphics.
+   Owner-approved palette: black (#070b09), dark-green (#0e1713 / #136f46),
+   and light-green (#2dff7f / #56ff9b / #9cffad), aligned with themes.css.
    ============================================================================ */
 html[data-theme="metro-pulse"] .ps-stage-backdrop-art {
   display: none !important;
 }
 html[data-theme="metro-pulse"],
 html[data-theme="metro-pulse"] body {
-  background-color: #0e1018;
+  background-color: var(--color-bg, #070b09);
   background-image: repeating-linear-gradient(
     -45deg,
-    rgba(34, 211, 238, 0.035) 0,
-    rgba(34, 211, 238, 0.035) 2px,
+    rgba(45, 255, 127, 0.04) 0,
+    rgba(45, 255, 127, 0.04) 2px,
     transparent 2px,
     transparent 14px
   );
-  color: #f0f4ff;
+  color: var(--color-text, #eef8f2);
 }
 html[data-theme="metro-pulse"] .retro-topbar,
 html[data-theme="metro-pulse"] .retro-topbar-account {
-  background: #090a10;
-  color: #e6ecff;
-  border-bottom: 2px solid #ff3b9a;
+  background: var(--ps-topbar-bg, #050806);
+  color: var(--ps-topbar-text, #cde8d9);
+  border-bottom: 2px solid var(--ps-accent, #2dff7f);
 }
 html[data-theme="metro-pulse"] .retro-topbar a,
 html[data-theme="metro-pulse"] .retro-topbar-account a,
 html[data-theme="metro-pulse"] .retro-topbar-links a,
 html[data-theme="metro-pulse"] .retro-topbar-signout {
-  color: #5ce6ff !important;
+  color: var(--color-link, #56ff9b) !important;
 }
 html[data-theme="metro-pulse"] .retro-header {
-  background: linear-gradient(90deg, #121524 0%, #1c1026 60%, #0d222e 100%);
-  border-bottom: 3px solid #22d3ee;
-  color: #ffffff;
+  background: var(--ps-header-bg, linear-gradient(110deg, #09120e 0%, #102a1d 60%, #08120d 100%));
+  border-bottom: 3px solid var(--ps-accent, #2dff7f);
+  color: var(--ps-header-text, #ffffff);
 }
 html[data-theme="metro-pulse"] .retro-header a,
 html[data-theme="metro-pulse"] .retro-brand-title a {
-  color: #ffffff !important;
+  color: #eef8f2 !important;
   text-decoration: none;
   letter-spacing: 0.03em;
 }
 html[data-theme="metro-pulse"] .retro-brand-slogan {
-  color: #ff85c1;
+  color: #9cffad;
 }
 html[data-theme="metro-pulse"] .retro-nav-classic {
-  background: #141724;
-  border-top: 1px solid #2c3148;
-  border-bottom: 2px solid #ff3b9a;
+  background: var(--ps-nav-bg, #0b1611);
+  border-top: 1px solid var(--ps-nav-border, #1f6b46);
+  border-bottom: 2px solid var(--ps-accent, #2dff7f);
 }
 html[data-theme="metro-pulse"] .retro-nav-classic-link {
   border-radius: 0;
-  color: #e4ecff;
-  border-right: 1px solid #2c3148;
+  color: var(--ps-nav-text, #e4f6ec);
+  border-right: 1px solid var(--ps-table-border, #1e4f37);
   font-weight: 700;
   padding-left: 8px;
   padding-right: 8px;
   text-decoration: none;
 }
 html[data-theme="metro-pulse"] .retro-nav-classic-link:hover {
-  background: #23283d;
-  color: #5ce6ff;
+  background: #133625;
+  color: #9cffad;
 }
 html[data-theme="metro-pulse"] .retro-nav-classic-link[aria-current="page"] {
-  background: #b81967;
-  color: #ffffff;
-  box-shadow: inset 0 -3px 0 #22d3ee;
+  background: var(--ps-nav-active-bg, #136f46);
+  color: var(--ps-nav-active-text, #ffffff);
+  box-shadow: inset 0 -3px 0 var(--ps-accent, #2dff7f);
 }
 html[data-theme="metro-pulse"] .retro-panel,
 html[data-theme="metro-pulse"] .retro-btn,
@@ -5151,13 +5152,14 @@ html[data-theme="metro-pulse"] .retro-badge,
 html[data-theme="metro-pulse"] .retro-online-pill,
 html[data-theme="metro-pulse"] .retro-top-friend-tile,
 html[data-theme="metro-pulse"] .ps-dialog-window,
-html[data-theme="metro-pulse"] .ps-themed-window {
+html[data-theme="metro-pulse"] .ps-themed-window,
+html[data-theme="metro-pulse"] .ps-tooltip {
   border-radius: 0;
 }
 html[data-theme="metro-pulse"] .retro-panel {
-  border: 1px solid #353d5c;
-  background: #141724;
-  box-shadow: 3px 3px 0 #07080d;
+  border: 1px solid var(--ps-panel-border, #1f6945);
+  background: var(--ps-panel-bg, #0e1713);
+  box-shadow: 3px 3px 0 #040806;
 }
 html[data-theme="metro-pulse"] .retro-panel-header,
 html[data-theme="metro-pulse"] .retro-panel-header-warm {
@@ -5167,15 +5169,19 @@ html[data-theme="metro-pulse"] .retro-panel-header-warm {
   align-items: center;
   justify-content: flex-start !important;
   gap: 6px;
-  background: linear-gradient(90deg, #161c30 0%, #261433 100%);
-  border-left: 4px solid #ff3b9a;
-  border-bottom: 2px solid #22d3ee;
-  color: #ffffff;
+  background:
+    radial-gradient(rgba(45, 255, 127, 0.18) 1px, transparent 1px) 0 0 / 6px 6px,
+    var(--ps-panel-head-bg, linear-gradient(90deg, #133625 0%, #0c1f16 80%));
+  border-left: 4px solid var(--ps-accent, #2dff7f);
+  border-bottom: 2px solid var(--ps-accent, #2dff7f);
+  color: var(--ps-panel-head-text, #ffffff);
 }
 html[data-theme="metro-pulse"] .retro-panel-header-warm {
-  background: linear-gradient(90deg, #2b1026 0%, #421232 100%);
-  border-left-color: #a3e635;
-  border-bottom-color: #ff3b9a;
+  background:
+    radial-gradient(rgba(156, 255, 173, 0.2) 1px, transparent 1px) 0 0 / 6px 6px,
+    var(--ps-panel-accent-head-bg, linear-gradient(90deg, #136f46 0%, #0d452c 100%));
+  border-left-color: #9cffad;
+  border-bottom-color: #56ff9b;
 }
 html[data-theme="metro-pulse"] .retro-panel-header > :last-child:not(:first-child) {
   margin-left: auto !important;
@@ -5189,7 +5195,7 @@ html[data-theme="metro-pulse"] .ps-themed-window-titlebar .ps-themed-window-dots
   display: none !important;
 }
 html[data-theme="metro-pulse"] .retro-panel-header a:not(.retro-btn) {
-  color: #5ce6ff !important;
+  color: #9cffad !important;
 }
 html[data-theme="metro-pulse"] .retro-panel-header::before,
 html[data-theme="metro-pulse"] .retro-panel-header-warm::before {
@@ -5235,81 +5241,91 @@ html[data-theme="metro-pulse"] .retro-panel-header-warm::after {
   height: 34px;
   transform: translateY(-50%);
   pointer-events: none;
-  opacity: 0.35;
+  opacity: 0.3;
   background: radial-gradient(
     circle,
     transparent 3px,
-    #22d3ee 3px,
-    #22d3ee 5px,
+    #2dff7f 3px,
+    #2dff7f 5px,
     transparent 5px,
     transparent 9px,
-    #ff3b9a 9px,
-    #ff3b9a 11px,
+    #15804f 9px,
+    #15804f 11px,
     transparent 11px,
     transparent 15px,
-    #a3e635 15px,
-    #a3e635 17px,
+    #9cffad 15px,
+    #9cffad 17px,
     transparent 17px
   );
 }
 html[data-theme="metro-pulse"]
   main
   a:not(.retro-btn):not(.retro-nav-classic-link):not(.ps-btn):not(.ps-tab) {
-  color: #5ce6ff;
+  color: var(--color-link, #56ff9b);
   text-decoration: underline;
 }
 html[data-theme="metro-pulse"] .retro-table {
   border-collapse: collapse;
-  border: 1px solid #353d5c;
+  border: 1px solid var(--ps-table-border, #1e4f37);
 }
 html[data-theme="metro-pulse"] .retro-table th {
-  background: #1a2138;
-  color: #ffffff;
-  border: 1px solid #353d5c;
-  border-bottom: 2px solid #22d3ee;
+  background: var(--ps-table-head-bg, #12281e);
+  color: #eef8f2;
+  border: 1px solid var(--ps-table-border, #1e4f37);
+  border-bottom: 2px solid var(--ps-accent, #2dff7f);
 }
 html[data-theme="metro-pulse"] .retro-table td {
-  border: 1px solid #282e47;
-  background: #141724;
-  color: #eef2ff;
+  border: 1px solid var(--ps-table-border, #1e4f37);
+  background: var(--ps-panel-bg, #0e1713);
+  color: var(--color-text, #eef8f2);
 }
 html[data-theme="metro-pulse"] .retro-table tbody tr:nth-child(even) td {
-  background: #1a1e30;
+  background: var(--ps-table-row-alt, #0a120e);
 }
 html[data-theme="metro-pulse"] .retro-interests-table th {
-  background: #1f1733;
-  color: #ff99cc;
-  border: 1px solid #3e335c;
+  background: #112b1d;
+  color: #9cffad;
+  border: 1px solid #1e5e3f;
 }
 html[data-theme="metro-pulse"] .retro-interests-table td {
-  background: #141724;
-  color: #eef2ff;
-  border: 1px solid #3e335c;
+  background: var(--ps-panel-bg, #0e1713);
+  color: var(--color-text, #eef8f2);
+  border: 1px solid #1e5e3f;
+}
+html[data-theme="metro-pulse"] .retro-badge {
+  background: var(--ps-badge-bg, #112c1f);
+  color: var(--ps-badge-text, #7effb2);
+  border: 1px solid var(--ps-badge-border, #238052);
 }
 html[data-theme="metro-pulse"] .retro-btn,
 html[data-theme="metro-pulse"] a.retro-btn,
 html[data-theme="metro-pulse"] a.retro-btn:visited {
-  background: #23283d;
-  color: #f2f6ff;
-  border: 1px solid #5ce6ff;
-  box-shadow: 2px 2px 0 #07080d;
+  background: var(--ps-btn-bg, #13271e);
+  color: var(--ps-btn-text, #eef8f2);
+  border: 1px solid var(--ps-btn-border, #2dff7f);
+  box-shadow: 2px 2px 0 #040806;
   text-decoration: none;
+}
+html[data-theme="metro-pulse"] .retro-btn:hover,
+html[data-theme="metro-pulse"] a.retro-btn:hover {
+  background: #173628;
+  color: #ffffff;
 }
 html[data-theme="metro-pulse"] .retro-btn-primary,
 html[data-theme="metro-pulse"] a.retro-btn-primary,
 html[data-theme="metro-pulse"] a.retro-btn-primary:visited {
-  background: #b81967;
-  color: #ffffff;
-  border: 1px solid #ff7ac0;
-  box-shadow: 2px 2px 0 #07080d;
+  background: var(--ps-btn-primary-bg, #15804f);
+  color: var(--ps-btn-primary-text, #ffffff);
+  border: 1px solid var(--ps-btn-primary-border, #2dff7f);
+  box-shadow: 2px 2px 0 #040806;
 }
 html[data-theme="metro-pulse"] .retro-online-pill {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  background: #142610;
-  color: #bef264;
-  border: 1px solid #a3e635;
+  background: #0d2618;
+  color: #9cffad;
+  border: 1px solid var(--ps-accent, #2dff7f);
   padding: 2px 6px;
   font-weight: 700;
 }
@@ -5323,17 +5339,24 @@ html[data-theme="metro-pulse"] .retro-online-pill::before {
   image-rendering: pixelated;
   flex-shrink: 0;
 }
+html[data-theme="metro-pulse"] .ps-tooltip,
+html[data-theme="metro-pulse"] [role="tooltip"] {
+  background: #09140e;
+  color: #eef8f2;
+  border: 1px solid var(--ps-accent, #2dff7f);
+  box-shadow: 2px 2px 0 #040806;
+}
 html[data-theme="metro-pulse"] .ps-dialog-window,
 html[data-theme="metro-pulse"] .ps-themed-window {
-  border: 2px solid #22d3ee;
-  background: #141724;
-  box-shadow: 5px 5px 0 #05060a;
+  border: 2px solid var(--ps-accent, #2dff7f);
+  background: var(--ps-panel-bg, #0e1713);
+  box-shadow: 5px 5px 0 #030604;
 }
 html[data-theme="metro-pulse"] .ps-dialog-window .ps-themed-window-titlebar,
 html[data-theme="metro-pulse"] .ps-themed-window-titlebar {
-  background: linear-gradient(90deg, #b81967 0%, #261433 100%);
+  background: var(--ps-panel-accent-head-bg, linear-gradient(90deg, #136f46 0%, #0d452c 100%));
   color: #ffffff;
-  border-bottom: 2px solid #22d3ee;
+  border-bottom: 2px solid var(--ps-accent, #2dff7f);
   justify-content: flex-start;
   gap: 6px;
 }
@@ -5354,12 +5377,12 @@ html[data-theme="metro-pulse"]
   margin-left: auto;
 }
 html[data-theme="metro-pulse"] .ps-dialog-window .ps-themed-window-body {
-  background: #141724;
-  color: #eef2ff;
+  background: var(--ps-panel-bg, #0e1713);
+  color: var(--color-text, #eef8f2);
 }
 html[data-theme="metro-pulse"] .ps-dialog-footer {
-  background: #10121d;
-  border-top: 1px solid #353d5c;
+  background: var(--ps-panel-muted, #09100d);
+  border-top: 1px solid var(--ps-panel-border, #1f6945);
 }
 
 /* ============================================================================
