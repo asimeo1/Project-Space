@@ -7148,3 +7148,385 @@ html[data-theme="jelly-hardware"]
   > :last-child:not(:first-child) {
   margin-left: auto;
 }
+
+/* ============================================================================
+   PHASE 9.5 — MANDATORY PERSONAL PROFILE THEME ISOLATION
+   Personal user profiles (/u/[username]) and Profile Studio preview stages are
+   NEVER governed by the visitor's selected global website theme.
+   - Global website chrome (topbar, header, nav, footer) retains visitor theme.
+   - Personal profile canvas (.ps-profile-canvas-isolated) is locked to the
+     canonical Project Space Classic appearance unless the profile owner
+     publishes a sandboxed custom layout, regardless of which of the 12 global
+     themes / 49 environments the visitor selects.
+   - Explicit accessibility overrides (enhanced contrast, reduced motion,
+     text scaling) remain respected.
+   ============================================================================ */
+html[data-theme][data-env] .ps-studio-preview-isolated[data-profile-canvas="isolated"] {
+  color-scheme: light;
+  background: #e5e9ef;
+  color: #000000;
+  border-top: 1px solid #8a9bb5;
+  font-family: "Courier New", Courier, monospace;
+}
+
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] {
+  color-scheme: light;
+  --color-bg: #e5e9ef;
+  --color-bg-muted: #f2f5f9;
+  --color-panel: #ffffff;
+  --color-border: #006699;
+  --color-border-strong: #0f4670;
+  --color-text: #000000;
+  --color-text-muted: #334155;
+  --color-link: #003399;
+  --color-link-visited: #551a8b;
+  --color-online: #008000;
+  --color-danger: #991b1b;
+
+  --ps-panel-bg: #ffffff;
+  --ps-panel-muted: #f4f6f9;
+  --ps-panel-border: #006699;
+  --ps-panel-border-strong: #0f4670;
+  --ps-panel-radius: 0px;
+  --ps-panel-shadow: none;
+  --ps-panel-head-bg: linear-gradient(180deg, #195c8e 0%, #0f4670 100%);
+  --ps-panel-head-text: #ffffff;
+  --ps-panel-accent-head-bg: linear-gradient(180deg, #a86a10 0%, #8c5508 100%);
+  --ps-panel-accent-head-text: #ffffff;
+
+  --ps-input-bg: #ffffff;
+  --ps-input-text: #000000;
+  --ps-input-border: #7f9db9;
+
+  --ps-btn-bg: #e4e8ee;
+  --ps-btn-text: #000000;
+  --ps-btn-border: #5c76a0;
+  --ps-btn-radius: 0px;
+  --ps-btn-primary-bg: #0f5080;
+  --ps-btn-primary-text: #ffffff;
+  --ps-btn-primary-border: #093556;
+
+  --ps-table-head-bg: #dce7f3;
+  --ps-table-row-alt: #f4f7fb;
+  --ps-table-border: #006699;
+
+  --ps-badge-bg: #e8f1fa;
+  --ps-badge-text: #0f4670;
+  --ps-badge-border: #7aa3cc;
+
+  --ps-accent: #0f4670;
+  --ps-accent-contrast: #ffffff;
+  --ps-focus-ring: #0055aa;
+
+  background: #e5e9ef;
+  color: #000000;
+  border: 1px solid #8a9bb5;
+  padding: 10px;
+  font-family: "Courier New", Courier, monospace;
+  letter-spacing: normal;
+  text-shadow: none;
+  filter: none;
+  border-radius: 0;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .ps-panel-ornament {
+  display: none !important;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #006699;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body {
+  background: #ffffff;
+  color: #000000;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  p,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  div,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  li {
+  color: inherit;
+}
+
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] .retro-help {
+  color: #334155;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header-warm {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start !important;
+  gap: 6px;
+  background: linear-gradient(180deg, #195c8e 0%, #0f4670 100%);
+  color: #ffffff;
+  border: 0;
+  border-bottom: 1px solid #093556;
+  border-radius: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  text-shadow: none;
+  box-shadow: none;
+  font-family: "Courier New", Courier, monospace;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header-warm {
+  background: linear-gradient(180deg, #a86a10 0%, #8c5508 100%);
+  border-bottom: 1px solid #6b3f04;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header::after,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header-warm::after {
+  content: none !important;
+  display: none !important;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header::before,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 4px;
+  background: url("/theme-assets/classic/classic-proof-folder-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  [aria-label="Member Summary"]
+  > .retro-panel-header::before,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  [aria-labelledby="heading-top-friends"]
+  > .retro-panel-header::before {
+  background-image: url("/theme-assets/classic/classic-icon-profile-16px.webp");
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header
+  > :last-child:not(:first-child) {
+  margin-left: auto !important;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header
+  a:not(.retro-btn) {
+  color: #e6f2ff !important;
+  text-decoration: underline;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  a:not(.retro-btn) {
+  color: #003399 !important;
+  text-decoration: underline;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  a:not(.retro-btn):visited {
+  color: #551a8b !important;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-interests-table {
+  border-collapse: collapse;
+  border: 1px solid #006699;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-interests-table
+  th {
+  background: #dce7f3;
+  color: #003366;
+  border: 1px solid #006699;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-interests-table
+  td {
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid #006699;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-top-friend-tile {
+  background: #f7f9fc;
+  color: #000000;
+  border: 1px solid #8a9bb5;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-badge {
+  background: #e8f1fa;
+  color: #0f4670;
+  border: 1px solid #7aa3cc;
+  border-radius: 0;
+  box-shadow: none;
+  text-transform: none;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-online-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #eef9ee;
+  color: #006600;
+  border: 1px solid #2e8b57;
+  border-radius: 0;
+  padding: 2px 6px;
+  font-weight: 700;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-online-pill::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  background: url("/theme-assets/classic/classic-icon-online-12px.webp") no-repeat center / 12px
+    12px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] .retro-btn,
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] a.retro-btn,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  a.retro-btn:visited {
+  background: #e4e8ee;
+  color: #000000;
+  border-top: 2px solid #ffffff;
+  border-left: 2px solid #ffffff;
+  border-right: 2px solid #5c6b7a;
+  border-bottom: 2px solid #5c6b7a;
+  border-radius: 0;
+  box-shadow: none;
+  text-transform: none;
+  letter-spacing: normal;
+  text-decoration: none;
+  font-family: "Courier New", Courier, monospace;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-btn-primary,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  a.retro-btn-primary,
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  a.retro-btn-primary:visited {
+  background: #0f5080;
+  color: #ffffff;
+  border-top: 2px solid #4c8ec2;
+  border-left: 2px solid #4c8ec2;
+  border-right: 2px solid #072840;
+  border-bottom: 2px solid #072840;
+}
+
+html[data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-btn-danger {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #b91c1c;
+}
+
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] .retro-input,
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] textarea,
+html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isolated"] select {
+  background: #ffffff;
+  color: #000000;
+  border-top: 2px solid #5c6b7a;
+  border-left: 2px solid #5c6b7a;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Preserve explicit enhanced-contrast accessibility overrides inside isolated profile canvas */
+html[data-contrast="enhanced"][data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"] {
+  background: #ffffff;
+  color: #000000;
+  border: 2px solid #000000;
+}
+html[data-contrast="enhanced"][data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel {
+  border: 2px solid #000000;
+}
+html[data-contrast="enhanced"][data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header,
+html[data-contrast="enhanced"][data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-header-warm {
+  background: #000000;
+  color: #ffffff;
+  border-bottom: 2px solid #000000;
+}
+html[data-contrast="enhanced"][data-theme][data-env]
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"]
+  .retro-panel-body
+  a:not(.retro-btn) {
+  color: #0000cc !important;
+}

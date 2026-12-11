@@ -1380,7 +1380,11 @@ export function StudioWorkspace({ username, csrfToken }: StudioWorkspaceProps) {
                     {previewLoading ? "Refreshing..." : "Refresh Preview"}
                   </button>
                 </div>
-                <div className="studio-preview-frame-wrap">
+                <div
+                  className="studio-preview-frame-wrap ps-studio-preview-isolated"
+                  data-profile-canvas="isolated"
+                  data-testid="studio-preview-isolated-stage"
+                >
                   {previewUrl ? (
                     <iframe
                       title="Profile Studio Isolated Sandbox Preview"
