@@ -147,7 +147,7 @@ export default function LeaderboardsPage() {
               className="retro-btn"
               style={{ textDecoration: "none" }}
             >
-              Pro Supporters (Phase 10)
+              Pro Supporters (Coming Soon)
             </Link>
           </div>
         </div>

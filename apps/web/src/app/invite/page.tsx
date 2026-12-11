@@ -7,7 +7,7 @@ export default function InvitePage() {
       title="Invite Friends"
       plannedPhase="Phase 9"
       icon="share"
-      summary="Verified referral invitations and controlled invite codes launch in Phase 9 after public launch readiness checks are approved."
+      summary="Referral invitations and invite codes are not open yet."
     />
   );
 }

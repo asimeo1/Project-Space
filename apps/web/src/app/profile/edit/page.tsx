@@ -307,7 +307,7 @@ export default function ProfileEditPage() {
               >
                 <p style={{ margin: 0, fontSize: "12px" }}>
                   Standard profile fields accept <strong>plain text only</strong> and pass through
-                  Phase 2 moderation. Want retro patterns, palettes, and sandboxed HTML/CSS?
+                  safety review. Want retro patterns, palettes, and custom HTML/CSS?
                 </p>
                 <Link href="/profile/studio" className="retro-btn retro-btn-primary">
                   Open Profile Studio

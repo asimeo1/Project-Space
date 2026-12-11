@@ -130,7 +130,7 @@ export default function HomePage() {
                       }}
                     >
                       <div style={{ fontWeight: 700, marginBottom: "3px" }}>Open Slot</div>
-                      <div>Phase 10 Pro Supporter rankings pending</div>
+                      <div>Supporter rankings opening soon</div>
                     </div>
                   )}
                 </div>
@@ -138,8 +138,8 @@ export default function HomePage() {
             })}
           </div>
           <p className="retro-help" style={{ marginTop: "8px" }}>
-            <strong>Honest Status:</strong> Pro Supporter memberships and verified rankings launch
-            in <strong>Phase 10</strong>. No simulated supporters or spend metrics are displayed.
+            Pro Supporter memberships and verified rankings are not open yet. No simulated
+            supporters or spend metrics are displayed.
           </p>
         </div>
       </section>
@@ -246,9 +246,8 @@ export default function HomePage() {
                 </Link>
               </div>
               <p className="retro-help" style={{ margin: 0 }}>
-                Phase 3 Standard Profiles, Friends, Top Friends, Favorites, Blocks, and Member
-                Discovery are live — protected by Phase 2 Universal Moderation and server-side
-                privacy enforcement.
+                Customize your profile, connect with Friends and Top Friends, share blogs and
+                bulletins, and explore community forums with built-in privacy and safety tools.
               </p>
             </div>
           </div>
@@ -374,9 +373,8 @@ export default function HomePage() {
                 <RetroIcon name="palette" size={14} /> Classic Personal Profiles
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
-                Build your standard profile with About Me, Who I&apos;d Like to Meet, Interests,
-                Music, Movies, Gaming, and Top Friends. Full sandboxed HTML/CSS themes arrive in
-                Phase 4.
+                Build your personal profile with About Me, Who I&apos;d Like to Meet, Interests,
+                Music, Movies, Gaming, Top Friends, and custom HTML/CSS layouts in Profile Studio.
               </p>
             </div>
             <div className="retro-pillar-box">
@@ -390,9 +388,8 @@ export default function HomePage() {
                 <RetroIcon name="shield" size={14} /> Safety &amp; Moderation First
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
-                Every profile update and uploaded avatar passes through our Phase 2 quarantine and
-                moderation gateway before becoming publicly visible. Blocking immediately severs all
-                social connections.
+                Every profile update and uploaded avatar is checked by our safety filters before
+                becoming publicly visible. Blocking immediately severs all social connections.
               </p>
             </div>
             <div className="retro-pillar-box">

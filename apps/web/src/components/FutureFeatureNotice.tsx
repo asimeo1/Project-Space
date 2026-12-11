@@ -18,14 +18,13 @@ interface FutureFeatureNoticeProps {
 export function FutureFeatureNotice({
   activeNav,
   title,
-  plannedPhase,
   icon,
   summary,
   availableNowLinks = [
     { href: "/browse", label: "Browse Members" },
     { href: "/search", label: "Search Members" },
     { href: "/friends", label: "Manage Friends" },
-    { href: "/profile/edit", label: "Edit Standard Profile" },
+    { href: "/profile/edit", label: "Edit Profile" },
   ],
 }: FutureFeatureNoticeProps) {
   return (
@@ -35,20 +34,19 @@ export function FutureFeatureNotice({
           <span>
             <RetroIcon name={icon} size={15} /> {title}
           </span>
-          <span className="retro-badge">Planned: {plannedPhase}</span>
+          <span className="retro-badge">Coming Soon</span>
         </div>
         <div className="retro-panel-body">
           <h2 style={{ margin: "0 0 8px", fontSize: "15px" }}>
-            {title} — Coming in {plannedPhase}
+            {title} — Coming Soon
           </h2>
           <p style={{ margin: "0 0 12px" }}>{summary}</p>
           <div className="retro-alert retro-alert-info">
-            <strong>Honest Milestone Status:</strong> This feature is part of the approved roadmap
-            for <strong>{plannedPhase}</strong> and is intentionally not simulated with placeholder
-            content or fabricated metrics during Phase 3.
+            <strong>Not Open Yet:</strong> This feature is not available yet. No placeholder
+            content or simulated activity is shown here.
           </div>
           <p style={{ margin: "0 0 6px", fontWeight: 700, fontSize: "12px" }}>
-            Available right now in Phase 3:
+            Available right now:
           </p>
           <div className="retro-actions">
             {availableNowLinks.map((item) => (

@@ -419,10 +419,10 @@ export default function StandardProfilePage() {
                 </div>
                 <div className="retro-panel-body" style={{ fontSize: "11.5px" }}>
                   <p style={{ margin: "0 0 6px" }}>
-                    <strong>Profile Music Player:</strong> Coming in Phase 5.
+                    <strong>Profile Music Player:</strong> Coming soon.
                   </p>
                   <p style={{ margin: 0 }}>
-                    <strong>Pro Supporter Badges:</strong> Coming in Phase 10.
+                    <strong>Pro Supporter Badges:</strong> Coming soon.
                   </p>
                 </div>
               </section>
@@ -579,8 +579,8 @@ export default function StandardProfilePage() {
                       </Link>
                     )}
                     <p style={{ margin: "8px 0 0" }}>
-                      <strong>Profile Comments &amp; Member Blog (Phase 6):</strong> Moderated wall
-                      comments and blog entries will appear here once Phase 6 launches.
+                      <strong>Profile Comments &amp; Member Blog:</strong> Wall comments and blog
+                      entries appear here when enabled.
                     </p>
                   </div>
                 </section>

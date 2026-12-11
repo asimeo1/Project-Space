@@ -9,8 +9,8 @@
 
   /* Semantic theme layer defaults (Project Space Classic — Portal Daylight) */
   --ps-text-scale: 1;
-  --ps-font-body: var(--font-ui, "Courier New", Courier, "Liberation Mono", monospace);
-  --ps-font-heading: var(--font-ui, "Courier New", Courier, "Liberation Mono", monospace);
+  --ps-font-body: Verdana, Tahoma, Arial, Helvetica, sans-serif;
+  --ps-font-heading: Verdana, Tahoma, Arial, Helvetica, sans-serif;
   --ps-heading-tracking: 0em;
 
   --ps-stage-bg: #ffffff;
@@ -52,7 +52,7 @@
   --ps-btn-bg: linear-gradient(180deg, #f8fafd 0%, #dce5f2 100%);
   --ps-btn-text: #16315e;
   --ps-btn-border: #58729a;
-  --ps-btn-radius: 2px;
+  --ps-btn-radius: 0px;
   --ps-btn-primary-bg: linear-gradient(180deg, #3c6ec0 0%, #244a8c 100%);
   --ps-btn-primary-text: #ffffff;
   --ps-btn-primary-border: #16315e;
@@ -142,7 +142,7 @@ html[data-theme="classic"][data-env="luna-afternoon"] {
   --ps-stage-bg: #ece9d8;
   --ps-header-bg: linear-gradient(180deg, #3b82f6 0%, #1d4ed8 100%);
   --ps-nav-bg: #245edc;
-  --ps-panel-radius: 5px;
+  --ps-panel-radius: 0px;
   --ps-panel-head-bg: linear-gradient(180deg, #dbeafe 0%, #bfdbfe 100%);
   --ps-btn-primary-bg: linear-gradient(180deg, #4cb944 0%, #2f8a2a 100%);
   --ps-btn-primary-border: #1e631a;
@@ -203,7 +203,7 @@ html[data-theme="cyberwave"] {
   --ps-panel-border: #436182;
   --ps-panel-border-strong: #6d92ba;
   --ps-panel-border-width: 1px;
-  --ps-panel-radius: 2px;
+  --ps-panel-radius: 0px;
   --ps-panel-shadow: 0 0 0 1px rgba(184, 199, 217, 0.14), inset 0 1px 0 rgba(184, 199, 217, 0.22);
   --ps-panel-head-bg: linear-gradient(90deg, #243952 0%, #172638 72%, #20344c 100%);
   --ps-panel-head-text: #dff0ff;
@@ -217,7 +217,7 @@ html[data-theme="cyberwave"] {
   --ps-btn-bg: linear-gradient(180deg, #2c435e 0%, #19293c 100%);
   --ps-btn-text: #e6f2ff;
   --ps-btn-border: #5c82ab;
-  --ps-btn-radius: 1px;
+  --ps-btn-radius: 0px;
   --ps-btn-primary-bg: linear-gradient(180deg, #1f6d94 0%, #134763 100%);
   --ps-btn-primary-text: #ffffff;
   --ps-btn-primary-border: #5cc8f0;
@@ -361,7 +361,7 @@ html[data-theme="aero-paradise"] {
   --ps-panel-border: #6ec4e8;
   --ps-panel-border-strong: #238ec2;
   --ps-panel-border-width: 1px;
-  --ps-panel-radius: 12px;
+  --ps-panel-radius: 0px;
   --ps-panel-shadow: 0 10px 26px rgba(6, 72, 118, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --ps-panel-backdrop: blur(10px);
   --ps-panel-head-bg: linear-gradient(180deg, #f3fbff 0%, #d4f1ff 49%, #b4e4fb 50%, #d8f4ff 100%);
@@ -383,7 +383,7 @@ html[data-theme="aero-paradise"] {
   --ps-btn-bg: linear-gradient(180deg, #ffffff 0%, #e4f6ff 49%, #c5ebfc 50%, #e6f8ff 100%);
   --ps-btn-text: #063d66;
   --ps-btn-border: #4ea8d4;
-  --ps-btn-radius: 18px;
+  --ps-btn-radius: 0px;
   --ps-btn-primary-bg: linear-gradient(180deg, #56d5ff 0%, #10a4e3 49%, #0082c4 50%, #1bb4eb 100%);
   --ps-btn-primary-text: #ffffff;
   --ps-btn-primary-border: #05679c;
@@ -535,16 +535,16 @@ html[data-theme="metro-pulse"][data-env="pulse-oscilloscope"] {
   );
 }
 html[data-theme="metro-pulse"][data-env="urban-halftone-rooftop"] {
-  --ps-stage-bg: radial-gradient(circle at 15% 15%, #1d2536 0%, #101218 65%);
-  --ps-accent: #00e5b0;
-  --ps-focus-ring: #00e5b0;
-  --ps-panel-border: #00a884;
+  --ps-stage-bg: radial-gradient(circle at 15% 15%, #0e2418 0%, #050806 65%);
+  --ps-accent: #2dff7f;
+  --ps-focus-ring: #2dff7f;
+  --ps-panel-border: #1f6945;
 }
 html[data-theme="metro-pulse"][data-env="kinetic-concentric-blades"] {
-  --ps-stage-bg: radial-gradient(circle at 80% 20%, #243025 0%, #14181d 60%);
-  --ps-accent: #7ce800;
-  --ps-focus-ring: #7ce800;
-  --ps-panel-radius: 6px 0 6px 0;
+  --ps-stage-bg: radial-gradient(circle at 80% 20%, #102b18 0%, #050806 60%);
+  --ps-accent: #66ee2a;
+  --ps-focus-ring: #66ee2a;
+  --ps-panel-radius: 0px;
 }
 
 /* ==========================================================================
@@ -577,7 +577,7 @@ html[data-theme="soft-club-99"] {
   --ps-panel-bg: #f8faf9;
   --ps-panel-muted: #eef2f0;
   --ps-panel-border: #c4ceca;
-  --ps-panel-radius: 2px;
+  --ps-panel-radius: 0px;
   --ps-panel-head-bg: #e7edea;
   --ps-panel-head-text: #1e2724;
   --ps-btn-bg: #eef2f0;
@@ -672,7 +672,7 @@ html[data-theme="sugar-exe"] {
   --ps-panel-border: #d96ba2;
   --ps-panel-border-strong: #8f1c54;
   --ps-panel-border-width: 2px;
-  --ps-panel-radius: 10px;
+  --ps-panel-radius: 0px;
   --ps-panel-shadow: 0 4px 0 rgba(217, 107, 162, 0.28), inset 0 1px 0 #ffffff;
   --ps-panel-head-bg: linear-gradient(180deg, #ffe2f0 0%, #ffc2e0 100%);
   --ps-panel-head-text: #591036;
@@ -686,7 +686,7 @@ html[data-theme="sugar-exe"] {
   --ps-btn-bg: linear-gradient(180deg, #ffffff 0%, #ffe3f1 50%, #ffcce6 100%);
   --ps-btn-text: #591036;
   --ps-btn-border: #c44d88;
-  --ps-btn-radius: 14px;
+  --ps-btn-radius: 0px;
   --ps-btn-primary-bg: linear-gradient(180deg, #f26cae 0%, #c9327c 100%);
   --ps-btn-primary-text: #ffffff;
   --ps-btn-primary-border: #8c1750;
@@ -1009,7 +1009,7 @@ html[data-theme="tokyo-pocket"] {
   --ps-panel-muted: #eef5f0;
   --ps-panel-border: #3d544c;
   --ps-panel-border-width: 2px;
-  --ps-panel-radius: 3px;
+  --ps-panel-radius: 0px;
   --ps-panel-head-bg: #e3f0e8;
   --ps-panel-head-text: #14241e;
   --ps-btn-bg: #f0f5f2;
@@ -1071,14 +1071,14 @@ html[data-theme="jelly-hardware"] {
   --ps-panel-muted: #eef9fa;
   --ps-panel-border: #4db3bf;
   --ps-panel-border-width: 2px;
-  --ps-panel-radius: 14px;
+  --ps-panel-radius: 0px;
   --ps-panel-shadow: 0 6px 18px rgba(0, 96, 108, 0.14), inset 0 2px 0 rgba(255, 255, 255, 0.95);
   --ps-panel-head-bg: linear-gradient(180deg, #eaf9fa 0%, #c6ecee 100%);
   --ps-panel-head-text: #083d45;
   --ps-btn-bg: linear-gradient(180deg, #ffffff 0%, #d2f1f4 100%);
   --ps-btn-text: #083d45;
   --ps-btn-border: #2a93a1;
-  --ps-btn-radius: 16px;
+  --ps-btn-radius: 0px;
   --ps-btn-primary-bg: linear-gradient(180deg, #1eb2c2 0%, #007a8a 100%);
   --ps-btn-primary-text: #ffffff;
   --ps-btn-primary-border: #005561;

@@ -156,7 +156,7 @@ export default function AppearanceSettingsPage() {
       if (res.ok) {
         setDirty(false);
         setPreviewActive(false);
-        setStatusMessage("Appearance preferences saved to your account and synced across SSR.");
+        setStatusMessage("Appearance preferences saved to your account.");
       } else {
         setStatusMessage(res.message ?? "Could not save preferences.");
       }
@@ -165,9 +165,7 @@ export default function AppearanceSettingsPage() {
       setDirty(false);
       setDraft(saved);
       setPreviewActive(false);
-      setStatusMessage(
-        "Guest appearance preferences saved to your browser cookie (zero-FOUC SSR enabled).",
-      );
+      setStatusMessage("Appearance preferences saved for this browser.");
     }
     setSaving(false);
   }
@@ -229,8 +227,8 @@ export default function AppearanceSettingsPage() {
             customize within-theme backgrounds, patterns, textures, overlays, ornaments, self-hosted
             fonts, motion, optional Web Audio sound effects, and WCAG 2.2 AA accessibility controls.
             {session?.authenticated
-              ? " Signed-in preferences sync to PostgreSQL."
-              : " Guest preferences persist locally via SSR cookie without requiring an account."}
+              ? " Signed-in preferences sync across your devices."
+              : " Guest preferences are saved in this browser without needing an account."}
           </p>
 
           {fallbackNotice && (
@@ -258,7 +256,7 @@ export default function AppearanceSettingsPage() {
 
         {/* 1. Official 12-Theme Picker */}
         <ThemedWindow
-          title="1. Official Foundational Themes (12 Provisional Working Names)"
+          title="1. Official Site Themes"
           badge={<ThemedBadge tone="neutral">All 12 Free</ThemedBadge>}
         >
           <div className="ps-theme-grid" role="radiogroup" aria-label="Official themes">
@@ -284,9 +282,6 @@ export default function AppearanceSettingsPage() {
                   <div className="ps-theme-card-meta">
                     <span className="ps-pill">{theme.polarity}</span>
                     <span className="ps-pill">Free</span>
-                    {theme.inFeasibilitySlice && (
-                      <span className="ps-pill ps-pill-accent">Feasibility Slice</span>
-                    )}
                     {isUnavailable && <span className="ps-pill ps-pill-warn">{status}</span>}
                   </div>
                   <p className="ps-theme-card-desc">{theme.tagline}</p>
@@ -588,9 +583,7 @@ export default function AppearanceSettingsPage() {
                 Test Theme Sound Cue
               </ThemedButton>
               <span className="ps-muted-note">
-                Manifest: {activeManifest?.versionTag ?? "loading"} · Active assets:{" "}
-                {activeManifest?.assets.length ?? 0} · Production status: Provisional (pending owner
-                visual review)
+                Active theme: {activeThemeDef.workingName}
               </span>
             </div>
           </ThemedWindow>
@@ -699,29 +692,28 @@ export default function AppearanceSettingsPage() {
           {showcaseTab === "celebrations" && (
             <div className="ps-showcase-grid">
               <p className="ps-muted-note">
-                Celebrations ONLY fire when backed by an authoritative domain confirmation receipt
-                (`settlementState === &quot;verified_authoritative&quot;`). An HTTP 200 response
-                with pending settlement is strictly suppressed.
+                Preview how rank-up and achievement banners appear in this theme. Pending or
+                unconfirmed actions never trigger celebrations.
               </p>
               <div className="ps-inline-actions">
                 <ThemedButton
                   variant="primary"
                   onClick={() => setCelebrationMode("verified_achievement")}
                 >
-                  Trigger Verified Achievement
+                  Preview Achievement Banner
                 </ThemedButton>
                 <ThemedButton onClick={() => setCelebrationMode("verified_rank")}>
-                  Trigger Verified Rank Advancement
+                  Preview Rank-Up Banner
                 </ThemedButton>
                 <ThemedButton variant="ghost" onClick={() => setCelebrationMode("blocked_http200")}>
-                  Test Unverified HTTP 200 (Must Suppress)
+                  Test Pending State (Hidden)
                 </ThemedButton>
               </div>
 
               {celebrationMode === "verified_achievement" && (
                 <ThemedAchievementCelebration
                   title="Classic Web Archivist"
-                  subtitle="Unlocked via verified progression ledger receipt."
+                  subtitle="Awarded for exploring community layouts."
                   receipt={DEMO_VERIFIED_RECEIPT}
                   httpStatus={200}
                   onDismiss={() => setCelebrationMode("none")}
@@ -731,7 +723,7 @@ export default function AppearanceSettingsPage() {
               {celebrationMode === "verified_rank" && (
                 <ThemedAchievementCelebration
                   title="Rank Up: Veteran Regular"
-                  subtitle="Confirmed by server progression authority."
+                  subtitle="Your community rank has advanced."
                   receipt={DEMO_RANK_RECEIPT}
                   httpStatus={200}
                   onDismiss={() => setCelebrationMode("none")}
@@ -747,8 +739,7 @@ export default function AppearanceSettingsPage() {
                     httpStatus={200}
                   />
                   <div className="ps-notice-banner ps-notice-warn">
-                    Suppressed: HTTP 200 received with `settlementState: &quot;pending&quot;` —
-                    celebration blocked by contract.
+                    Hidden: pending actions do not display celebration banners until confirmed.
                   </div>
                 </div>
               )}
@@ -760,7 +751,7 @@ export default function AppearanceSettingsPage() {
 
         <ThemedDialog
           open={modalOpen}
-          title={`${activeThemeDef.workingName} — Theme Modal Dialog`}
+          title={`${activeThemeDef.workingName} — Sample Dialog`}
           onClose={() => setModalOpen(false)}
           footer={
             <div className="ps-inline-actions">
@@ -774,9 +765,8 @@ export default function AppearanceSettingsPage() {
           }
         >
           <p>
-            This accessible modal dialog (`role=&quot;dialog&quot;`, `aria-modal=&quot;true&quot;`,
-            Escape-to-close) renders inside Layer 14 of the 15-layer theme engine without ever being
-            obstructed by background ornaments.
+            Sample dialog window in {activeThemeDef.workingName}. Press Escape or click Cancel to
+            close.
           </p>
           <p className="ps-muted-note">
             Active theme: <strong>{effectivePreferences.themeKey}</strong> · Environment:{" "}

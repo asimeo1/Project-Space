@@ -471,10 +471,10 @@ export function ThemedAchievementCelebration({
 
   const kindLabel =
     verdict.receiptKind === "rank_advanced"
-      ? "Authoritative Rank Advancement"
+      ? "Rank Up!"
       : verdict.receiptKind === "supporter_entitlement_settled_future"
-        ? "Authoritative Supporter Settlement"
-        : "Authoritative Achievement Unlocked";
+        ? "Supporter Status Active"
+        : "Achievement Unlocked!";
 
   return (
     <div
@@ -488,9 +488,6 @@ export function ThemedAchievementCelebration({
         <div className="ps-celebration-kicker">{kindLabel}</div>
         <div className="ps-celebration-title">{title}</div>
         <div className="ps-celebration-sub">{subtitle}</div>
-        <div className="ps-celebration-meta">
-          Mode: {verdict.mode} · Verified: {verdict.receiptKind}
-        </div>
       </div>
       {onDismiss && (
         <button type="button" className="retro-btn ps-touch-target" onClick={onDismiss}>
@@ -508,11 +505,10 @@ export function ThemedAchievementCelebration({
 export function FutureSupporterSlot({ themeWorkingName }: { themeWorkingName: string }) {
   return (
     <div className="ps-supporter-slot" data-entitlement-contract="free_foundational_v1">
-      <strong>Future Supporter Cosmetics Slot (Contract Only)</strong>
+      <strong>All Themes Free</strong>
       <p>
-        All 12 foundational themes (including {themeWorkingName}) are <strong>100% free</strong> for
-        guests and members. Optional future supporter ornament packs are reserved as entitlement
-        contracts only — no payments or purchases are active in Phase 9.5.
+        All 12 site themes (including {themeWorkingName}) are <strong>100% free</strong> for guests
+        and members. Optional supporter cosmetic packs are not open yet.
       </p>
     </div>
   );
