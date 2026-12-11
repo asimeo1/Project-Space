@@ -3990,7 +3990,9 @@ html[data-theme="cyberwave"][data-env="monogrid-silver"] .retro-help,
 html[data-theme="cyberwave"][data-env="vectorheart-lab"] .retro-feature-box,
 html[data-theme="cyberwave"][data-env="monogrid-silver"] .retro-feature-box,
 html[data-theme="cyberwave"][data-env="vectorheart-lab"] .retro-pillar-box,
-html[data-theme="cyberwave"][data-env="monogrid-silver"] .retro-pillar-box {
+html[data-theme="cyberwave"][data-env="monogrid-silver"] .retro-pillar-box,
+html[data-theme="cyberwave"][data-env="vectorheart-lab"] .retro-alert,
+html[data-theme="cyberwave"][data-env="monogrid-silver"] .retro-alert {
   background-color: #e6eef7;
   color: #162333;
 }
@@ -4013,7 +4015,8 @@ html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-panel-body p,
 html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-help,
 html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-feature-box,
 html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-feature-card,
-html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-pillar-box {
+html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-pillar-box,
+html[data-theme="liquid-chrome"][data-env="titanium-lab"] .retro-alert {
   background-color: #e4eaf0;
   color: #182028;
 }
@@ -4078,4 +4081,231 @@ html[data-theme="jelly-hardware"][data-env="crystal-smoke"] .retro-pillar-box {
   background: #1e2736;
   background-color: #1e2736;
   color: #d6e3f2;
+}
+
+/* ============================================================================
+   Phase 9.5 — Controlled Historical Authenticity Proofs (5 Approved Themes Only)
+   Classic, Cyberwave 2000, Aero Paradise, Metro Pulse, Sugar.exe
+   Strict rules: 0px border-radius on all structural elements, WCAG 2.2 AA >= 4.5:1,
+   zero layout shift, zero mascots or 3D primitives.
+   ============================================================================ */
+
+/* 1. CLASSIC (1999-2005): phpBB 2.0 subSilver section header + 16x16 pixel folder + Win98 beveled button */
+html[data-theme="classic"] .retro-header a,
+html[data-theme="classic"] .retro-utility-bar a,
+html[data-theme="classic"] .retro-panel-header a:not(.retro-btn),
+html[data-theme="aero-paradise"] .retro-header a,
+html[data-theme="aero-paradise"] .retro-utility-bar a,
+html[data-theme="aero-paradise"] .retro-panel-header a:not(.retro-btn),
+html[data-theme="sugar-exe"] .retro-header a,
+html[data-theme="sugar-exe"] .retro-utility-bar a,
+html[data-theme="sugar-exe"] .retro-panel-header a:not(.retro-btn) {
+  color: #ffffff;
+}
+html[data-theme="classic"] .retro-panel-header:not(.retro-panel-header-flex),
+html[data-theme="cyberwave"] .retro-panel-header:not(.retro-panel-header-flex),
+html[data-theme="aero-paradise"] .retro-panel-header:not(.retro-panel-header-flex),
+html[data-theme="metro-pulse"] .retro-panel-header:not(.retro-panel-header-flex),
+html[data-theme="sugar-exe"] .retro-panel-header:not(.retro-panel-header-flex) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html[data-theme="classic"] .retro-panel {
+  border-radius: 0;
+  border-color: #006699;
+}
+html[data-theme="classic"] .retro-panel-header,
+html[data-theme="classic"] .retro-panel-header-warm {
+  border-radius: 0;
+  background: linear-gradient(180deg, #1e6ea1 0%, #0f4d7a 100%);
+  border-bottom: 1px solid #006699;
+  box-shadow: inset 0 1px 0 #5ca6d1;
+  color: #ffffff;
+}
+html[data-theme="classic"] .retro-panel-header::before,
+html[data-theme="classic"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+  background: url("/theme-assets/classic/classic-proof-folder-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="classic"] .retro-btn,
+html[data-theme="classic"] a.retro-btn,
+html[data-theme="classic"] a.retro-btn:visited {
+  border-radius: 0;
+  background: #d4d0c8;
+  color: #111111;
+  border-top: 1px solid #ffffff;
+  border-left: 1px solid #ffffff;
+  border-right: 1px solid #404040;
+  border-bottom: 1px solid #404040;
+  box-shadow:
+    inset -1px -1px 0 #808080,
+    inset 1px 1px 0 #ece9d8;
+}
+
+/* 2. CYBERWAVE 2000 (1999-2003): chapter3.net technical HUD header + micro-tick divider + 16x16 pixel glyph */
+html[data-theme="cyberwave"] .retro-panel,
+html[data-theme="cyberwave"] .retro-btn,
+html[data-theme="cyberwave"] .retro-btn-primary {
+  border-radius: 0;
+}
+html[data-theme="cyberwave"] .retro-panel-header,
+html[data-theme="cyberwave"] .retro-panel-header-warm {
+  border-radius: 0;
+  background: linear-gradient(180deg, #152b42 0%, #0e1e30 100%);
+  border-left: 4px solid #38bdf8;
+  border-bottom: 1px solid #2f5d80;
+  color: #eef6ff;
+  letter-spacing: 0.03em;
+}
+html[data-theme="cyberwave"] .retro-panel-header::before,
+html[data-theme="cyberwave"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 7px;
+  vertical-align: -3px;
+  background: url("/theme-assets/cyberwave/cyberwave-proof-glyph-16px.webp") no-repeat center / 16px
+    16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+.ps-theme-divider-cyberwave {
+  background:
+    linear-gradient(90deg, #38bdf8 0, #38bdf8 2px, transparent 2px) 0 center / 48px 7px repeat-x,
+    linear-gradient(90deg, #2f5d80 0, #2f5d80 1px, transparent 1px) 0 center / 12px 5px repeat-x,
+    linear-gradient(180deg, transparent 5px, #2f5d80 5px, #2f5d80 6px, transparent 6px);
+}
+
+/* 3. AERO PARADISE (2005-2009): Vista two-stop 50% specular glass titlebar + glossy button + 24x24 orb icon */
+html[data-theme="aero-paradise"] .retro-panel,
+html[data-theme="aero-paradise"] .retro-btn,
+html[data-theme="aero-paradise"] .retro-btn-primary {
+  border-radius: 0;
+}
+html[data-theme="aero-paradise"] .retro-panel-header,
+html[data-theme="aero-paradise"] .retro-panel-header-warm {
+  border-radius: 0;
+  background: linear-gradient(180deg, #167aa8 0%, #0c628c 49.5%, #044469 50.5%, #08608a 100%);
+  border-bottom: 1px solid #022e47;
+  box-shadow: inset 0 1px 0 #8ce0ff;
+  color: #ffffff;
+}
+html[data-theme="aero-paradise"] .retro-panel-header::before,
+html[data-theme="aero-paradise"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  vertical-align: -4px;
+  background: url("/theme-assets/aero-paradise/aero-proof-orb-24px.webp") no-repeat center / 18px
+    18px;
+  flex-shrink: 0;
+}
+html[data-theme="aero-paradise"] .retro-btn-primary,
+html[data-theme="aero-paradise"] a.retro-btn-primary,
+html[data-theme="aero-paradise"] a.retro-btn-primary:visited {
+  border-radius: 0;
+  background: linear-gradient(180deg, #147630 0%, #11682a 49.5%, #0b5220 50.5%, #0e6126 100%);
+  border: 1px solid #08401a;
+  box-shadow: inset 0 1px 0 #94f0ac;
+  color: #ffffff;
+}
+
+/* 4. METRO PULSE (2004-2008): strict black/dark-green/light-green header + speaker-ring ornament + pixel equalizer */
+html[data-theme="metro-pulse"] .retro-panel,
+html[data-theme="metro-pulse"] .retro-btn,
+html[data-theme="metro-pulse"] .retro-btn-primary {
+  border-radius: 0;
+}
+html[data-theme="metro-pulse"] .retro-panel-header,
+html[data-theme="metro-pulse"] .retro-panel-header-warm {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0;
+  background: #0a2e1a;
+  border-bottom: 2px solid #22c55e;
+  color: #e8fff0;
+}
+html[data-theme="metro-pulse"] .retro-panel-header::before,
+html[data-theme="metro-pulse"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  height: 16px;
+  margin-right: 7px;
+  vertical-align: -3px;
+  background: url("/theme-assets/metro-pulse/metro-proof-eq-24px.webp") no-repeat center / 24px 16px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+html[data-theme="metro-pulse"] .retro-panel-header::after,
+html[data-theme="metro-pulse"] .retro-panel-header-warm::after {
+  content: "";
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  opacity: 0.55;
+  background: radial-gradient(
+    circle,
+    transparent 3px,
+    #86efac 3px,
+    #86efac 5px,
+    transparent 5px,
+    transparent 9px,
+    #22c55e 9px,
+    #22c55e 11px,
+    transparent 11px,
+    transparent 15px,
+    #16a34a 15px,
+    #16a34a 17px,
+    transparent 17px
+  );
+}
+
+/* 5. SUGAR.EXE (1998-2005): 13x11 pixel heart + 1px dotted pastel lace panel + repeating pixel divider */
+html[data-theme="sugar-exe"] .retro-panel,
+html[data-theme="sugar-exe"] .retro-btn,
+html[data-theme="sugar-exe"] .retro-btn-primary {
+  border-radius: 0;
+}
+html[data-theme="sugar-exe"] .retro-panel {
+  border: 1px solid #c4447e;
+  outline: 1px dotted #f49ac1;
+  outline-offset: -4px;
+}
+html[data-theme="sugar-exe"] .retro-panel-header,
+html[data-theme="sugar-exe"] .retro-panel-header-warm {
+  border-radius: 0;
+  background: #9e1a58;
+  border-bottom: 1px dotted #ffc6e2;
+  color: #ffffff;
+}
+html[data-theme="sugar-exe"] .retro-panel-header::before,
+html[data-theme="sugar-exe"] .retro-panel-header-warm::before {
+  content: "";
+  display: inline-block;
+  width: 13px;
+  height: 11px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background: url("/theme-assets/sugar-exe/sugar-proof-heart-13px.webp") no-repeat center / 13px
+    11px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
 }

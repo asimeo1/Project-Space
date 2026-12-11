@@ -65,6 +65,7 @@ interface DiskAssetManifestEntry {
   productionLane: ThemeAssetRecord["productionLane"];
   countsAsDistinctOriginal: boolean;
   visualReviewStatus: ThemeAssetRecord["visualReviewStatus"];
+  availabilityStatus?: AvailabilityStatus;
   cachePolicy?: "revalidated_short" | "content_addressed_manifest";
 }
 
@@ -167,7 +168,7 @@ export class ThemeEngineService {
           productionLane: asset.productionLane,
           countsAsDistinctOriginal: asset.countsAsDistinctOriginal,
           visualReviewStatus: asset.visualReviewStatus,
-          availabilityStatus: "active",
+          availabilityStatus: asset.availabilityStatus ?? "active",
           cachePolicy: asset.cachePolicy ?? "revalidated_short",
           createdAt: now,
           updatedAt: now,

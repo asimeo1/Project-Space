@@ -254,11 +254,49 @@ export function ThemeSectionDivider() {
 
   if (
     effectivePreferences.decorationIntensity === "off" ||
-    effectivePreferences.decorationIntensity === "minimal" ||
-    !divider ||
-    failed
+    effectivePreferences.decorationIntensity === "minimal"
   ) {
     return null;
+  }
+
+  // Cyberwave 2000 controlled proof: authentic 2000 micro-tick hairline divider (0px, pure CSS)
+  if (effectivePreferences.themeKey === "cyberwave" && !divider) {
+    return (
+      <div
+        className="ps-theme-divider ps-theme-divider-cyberwave"
+        aria-hidden="true"
+        style={{
+          width: "100%",
+          height: "11px",
+          margin: "8px 0",
+          pointerEvents: "none",
+        }}
+      />
+    );
+  }
+
+  if (!divider || failed) {
+    return null;
+  }
+
+  // Sugar.exe controlled proof: crisp repeating pixel-heart & pastel dot sozai divider
+  if (divider.assetKey === "sugar-proof-divider-tile") {
+    return (
+      <div
+        className="ps-theme-divider ps-theme-divider-sugar-pixel"
+        aria-hidden="true"
+        style={{
+          width: "100%",
+          height: "11px",
+          margin: "8px 0",
+          backgroundImage: `url("${divider.publicUrl}")`,
+          backgroundRepeat: "repeat-x",
+          backgroundPosition: "center",
+          imageRendering: "pixelated",
+          pointerEvents: "none",
+        }}
+      />
+    );
   }
 
   return (
