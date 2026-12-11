@@ -326,12 +326,12 @@ describe("Phase 1B-S Stage A Rev 1: restricted retro_migrator execution & determ
         const appTables = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'app'`,
         );
-        expect(appTables.rows[0]?.n).toBe(172);
+        expect(appTables.rows[0]?.n).toBe(178);
 
         const migCount = await verifyPool.query<{ n: number }>(
           `SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`,
         );
-        expect(migCount.rows[0]?.n).toBe(23);
+        expect(migCount.rows[0]?.n).toBe(24);
       } finally {
         await verifyPool.end();
       }
