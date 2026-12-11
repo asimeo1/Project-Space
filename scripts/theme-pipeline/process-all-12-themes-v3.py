@@ -236,17 +236,17 @@ def main() -> None:
 
     # 2. All other 11 themes: coordinated environment_backdrop + header_banner
     theme_pairs = [
-        ("cyberwave", "cyberwave-backdrop-v3.jpg", "cyberwave-header-v3.jpg"),
+        ("cyberwave", "cyberwave-backdrop-v4.jpg", "cyberwave-header-v4.jpg"),
         ("aero-paradise", "aero-backdrop-v3.jpg", "aero-header-v3.jpg"),
         ("metro-pulse", "metro-backdrop-v3.jpg", "metro-header-v3.jpg"),
         ("sugar-exe", "sugar-backdrop-v3.jpg", "sugar-header-v3.jpg"),
-        ("soft-club-99", "softclub-backdrop-v3.jpg", "softclub-header-v3.jpg"),
-        ("midnight-scene", "midnight-backdrop-v3.jpg", "midnight-header-v3.jpg"),
-        ("liquid-chrome", "liquidchrome-backdrop-v3.jpg", "liquidchrome-header-v3.jpg"),
-        ("virtual-sunset", "virtualsunset-backdrop-v3.jpg", "virtualsunset-header-v3.jpg"),
+        ("soft-club-99", "softclub-backdrop-v5.jpg", "softclub-header-v5.jpg"),
+        ("midnight-scene", "midnight-backdrop-v5.jpg", "midnight-header-v5.jpg"),
+        ("liquid-chrome", "liquidchrome-backdrop-v4.jpg", "liquidchrome-header-v4.jpg"),
+        ("virtual-sunset", "virtualsunset-backdrop-v4.jpg", "virtualsunset-header-v4.jpg"),
         ("terminal-86", "terminal86-backdrop-v3.jpg", "terminal86-header-v3.jpg"),
-        ("tokyo-pocket", "tokyopocket-backdrop-v3.jpg", "tokyopocket-header-v3.jpg"),
-        ("jelly-hardware", "jellyhardware-backdrop-v3.jpg", "jellyhardware-header-v3.jpg"),
+        ("tokyo-pocket", "tokyopocket-backdrop-v5.jpg", "tokyopocket-header-v5.jpg"),
+        ("jelly-hardware", "jellyhardware-backdrop-v4.jpg", "jellyhardware-header-v4.jpg"),
     ]
     for theme, bg_src, hdr_src in theme_pairs:
         new_assets.append(process_backdrop(bg_src, theme, f"{theme}-backdrop-v3.webp"))
@@ -256,8 +256,12 @@ def main() -> None:
     new_assets.append(process_ornament_alpha("cyberwave-chrome-crest-v3.jpg", "cyberwave", "panel_top_right", "cyberwave-chrome-crest-v3.webp", "180x110", "5%"))
     new_assets.append(process_ornament_alpha("aero-foliage-bubble-ornament-v3.jpg", "aero-paradise", "panel_bottom_corner", "aero-foliage-bubble-v3.webp", "160x160", "5%"))
     new_assets.append(process_ornament_alpha("sugar-ribbon-bow-ornament-v3.jpg", "sugar-exe", "panel_bottom_corner", "sugar-ribbon-bow-v3.webp", "140x140", "5%"))
-    new_assets.append(process_ornament_alpha("midnight-rose-pin-ornament-v3.jpg", "midnight-scene", "panel_bottom_corner", "midnight-rose-pin-v3.webp", "140x140", "6%"))
+    new_assets.append(process_ornament_alpha("sugar-mochimimi-pose2-v5.jpg", "sugar-exe", "panel_top_right", "sugar-mochimimi-pose2-v5.webp", "130x130", "3%"))
+    new_assets.append(process_ornament_alpha("midnight-punk-star-chain-v5.jpg", "midnight-scene", "panel_bottom_corner", "midnight-punk-star-chain-v5.webp", "140x140", "5%"))
     new_assets.append(process_ornament_alpha("virtualsunset-marble-bust-ornament-v3.jpg", "virtual-sunset", "panel_bottom_corner", "virtualsunset-marble-bust-v3.webp", "140x160", "4%"))
+    new_assets.append(process_ornament_alpha("liquidchrome-spike-ornament-v4.jpg", "liquid-chrome", "panel_bottom_corner", "liquidchrome-spike-v4.webp", "140x140", "5%"))
+    new_assets.append(process_ornament_alpha("jellyhardware-chip-ornament-v4.jpg", "jelly-hardware", "panel_bottom_corner", "jellyhardware-chip-v4.webp", "140x140", "5%"))
+    new_assets.append(process_ornament_alpha("tokyopocket-charm-v5.jpg", "tokyo-pocket", "hanging_charm", "tokyopocket-charm-v5.webp", "96x150", "5%"))
 
     # 4. Tokyo Pocket animated 32x32 Machi-Chara pixel mascot
     tk_key, tk_theme, tk_slot, tk_fname, tk_w, tk_h = build_tokyo_machi_chara()
