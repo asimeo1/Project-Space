@@ -101,12 +101,18 @@ export function ForumComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-2 border-[#7f9db9] bg-[#f4f7fb] p-3 font-mono text-xs text-[#111]"
+      className="retro-panel p-3 text-xs"
+      style={{
+        background: "var(--ps-panel-muted)",
+        borderColor: "var(--ps-panel-border)",
+        color: "var(--ps-text-primary)",
+      }}
     >
       {mode === "topic" && (
         <div className="mb-3">
           <label
-            className="mb-1 block font-bold uppercase text-[#1d3a6d]"
+            className="mb-1 block font-bold uppercase"
+            style={{ color: "var(--ps-text-primary)" }}
             htmlFor="forum-topic-title"
           >
             Topic Title
@@ -120,59 +126,62 @@ export function ForumComposer({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="Enter a clear topic subject..."
-            className="w-full border border-[#7f9db9] bg-white px-2 py-1.5 font-mono text-sm"
+            className="retro-input w-full px-2 py-1.5 text-sm"
           />
         </div>
       )}
 
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-[#c5d3e3] pb-2">
+      <div
+        className="mb-2 flex flex-wrap items-center justify-between gap-2 pb-2"
+        style={{ borderBottom: "1px solid var(--ps-panel-border)" }}
+      >
         <div className="flex flex-wrap gap-1">
           <button
             type="button"
             onClick={() => wrapTag("[b]", "[/b]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 font-bold hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact font-bold"
           >
             B
           </button>
           <button
             type="button"
             onClick={() => wrapTag("[i]", "[/i]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 italic hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact italic"
           >
             I
           </button>
           <button
             type="button"
             onClick={() => wrapTag("[u]", "[/u]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 underline hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact underline"
           >
             U
           </button>
           <button
             type="button"
             onClick={() => wrapTag("[quote]", "[/quote]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact"
           >
             Quote
           </button>
           <button
             type="button"
             onClick={() => wrapTag("[code]", "[/code]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact"
           >
             Code
           </button>
           <button
             type="button"
             onClick={() => wrapTag("[spoiler]", "[/spoiler]")}
-            className="border border-[#7f9db9] bg-white px-2 py-0.5 hover:bg-[#e5eef9]"
+            className="retro-btn retro-btn-compact"
           >
             Spoiler
           </button>
           <button
             type="button"
             onClick={() => setShowEmoticons((s) => !s)}
-            className="border border-[#7f9db9] bg-[#fff8dc] px-2 py-0.5 hover:bg-[#ffefc0]"
+            className="retro-btn retro-btn-compact"
           >
             Emoticons ({emoticons.length})
           </button>

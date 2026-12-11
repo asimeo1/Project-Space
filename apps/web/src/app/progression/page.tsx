@@ -213,8 +213,9 @@ export default function ProgressionDashboardPage() {
               >
                 <div
                   style={{
-                    border: "1px solid #9ab0d0",
-                    background: "#f4f8ff",
+                    border: "1px solid var(--ps-panel-border)",
+                    background: "var(--ps-panel-muted)",
+                    color: "var(--ps-text-primary)",
                     padding: "12px",
                     display: "flex",
                     gap: "12px",
@@ -229,8 +230,8 @@ export default function ProgressionDashboardPage() {
                       height={64}
                       style={{
                         imageRendering: "pixelated",
-                        border: "1px solid #8a9bb5",
-                        background: "#ffffff",
+                        border: "1px solid var(--ps-panel-border)",
+                        background: "var(--ps-panel-bg)",
                         flexShrink: 0,
                       }}
                     />
@@ -240,7 +241,7 @@ export default function ProgressionDashboardPage() {
                       style={{
                         fontSize: "14px",
                         fontWeight: 700,
-                        color: dashboard.rank?.colorHex ?? "#1e3a6e",
+                        color: "var(--ps-text-primary)",
                       }}
                       data-testid="progression-rank-name"
                     >
@@ -267,19 +268,21 @@ export default function ProgressionDashboardPage() {
                       style={{
                         marginTop: "6px",
                         height: "12px",
-                        border: "1px solid #5c76a0",
-                        background: "#ffffff",
+                        border: "1px solid var(--ps-panel-border)",
+                        background: "var(--ps-panel-bg)",
                       }}
                     >
                       <div
                         style={{
                           height: "100%",
                           width: `${Math.min(100, Math.max(0, dashboard.progressPercent))}%`,
-                          background: dashboard.rank?.colorHex ?? "#2f5aa0",
+                          background: "var(--ps-accent)",
                         }}
                       />
                     </div>
-                    <div style={{ fontSize: "11px", color: "#4c5a70", marginTop: "4px" }}>
+                    <div
+                      style={{ fontSize: "11px", color: "var(--ps-text-muted)", marginTop: "4px" }}
+                    >
                       {dashboard.remainingXp.toLocaleString()} XP to Level{" "}
                       {dashboard.currentLevel + 1} ({dashboard.progressPercent}%)
                       {dashboard.nextRank && (
@@ -295,8 +298,9 @@ export default function ProgressionDashboardPage() {
 
                 <div
                   style={{
-                    border: "1px solid #c9d5e6",
-                    background: "#ffffff",
+                    border: "1px solid var(--ps-panel-border)",
+                    background: "var(--ps-panel-bg)",
+                    color: "var(--ps-text-primary)",
                     padding: "12px",
                     fontSize: "12px",
                   }}

@@ -157,8 +157,8 @@ export default function AchievementsDirectoryPage() {
               alignItems: "center",
               marginBottom: "10px",
               padding: "8px",
-              background: "#f4f7fc",
-              border: "1px solid #c8d5e8",
+              background: "var(--ps-panel-muted)",
+              border: "1px solid var(--ps-panel-border)",
             }}
           >
             <select
@@ -217,7 +217,9 @@ export default function AchievementsDirectoryPage() {
             </p>
           ) : (
             <>
-              <div style={{ fontSize: "11.5px", color: "#4e5c72", marginBottom: "8px" }}>
+              <div
+                style={{ fontSize: "11.5px", color: "var(--ps-text-muted)", marginBottom: "8px" }}
+              >
                 Showing {items.length} of {total} achievements
               </div>
               <div
@@ -229,8 +231,8 @@ export default function AchievementsDirectoryPage() {
               >
                 {items.map((ach) => {
                   const badgeStyle = RARITY_BADGE[ach.rarityTier] ?? {
-                    bg: "#edf1f7",
-                    fg: "#465162",
+                    bg: "var(--ps-badge-bg)",
+                    fg: "var(--ps-badge-text)",
                   };
                   const artSrc = progressionArtworkSrc(ach.artworkUrl);
                   return (
@@ -238,8 +240,11 @@ export default function AchievementsDirectoryPage() {
                       key={ach.id}
                       data-testid={`achievement-card-${ach.slug}`}
                       style={{
-                        border: `1px solid ${ach.unlocked ? "#5e936b" : "#c5d1e3"}`,
-                        background: ach.unlocked ? "#f5fbf6" : "#ffffff",
+                        border: `1px solid ${ach.unlocked ? "var(--ps-status-success-border)" : "var(--ps-panel-border)"}`,
+                        background: ach.unlocked
+                          ? "var(--ps-status-success-bg)"
+                          : "var(--ps-panel-bg)",
+                        color: "var(--ps-text-primary)",
                         padding: "10px",
                         display: "flex",
                         gap: "10px",
@@ -254,8 +259,8 @@ export default function AchievementsDirectoryPage() {
                           height={52}
                           style={{
                             imageRendering: "pixelated",
-                            border: "1px solid #8a9bb5",
-                            background: "#ffffff",
+                            border: "1px solid var(--ps-panel-border)",
+                            background: "var(--ps-panel-muted)",
                             flexShrink: 0,
                             filter: ach.unlocked ? "none" : "grayscale(85%) opacity(0.75)",
                           }}
@@ -266,14 +271,14 @@ export default function AchievementsDirectoryPage() {
                           style={{
                             width: "52px",
                             height: "52px",
-                            border: "1px dashed #7f8ea6",
-                            background: "#eef1f6",
+                            border: "1px dashed var(--ps-panel-border)",
+                            background: "var(--ps-panel-muted)",
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
                             fontSize: "20px",
                             fontWeight: 700,
-                            color: "#5f6c82",
+                            color: "var(--ps-text-muted)",
                             flexShrink: 0,
                           }}
                         >
@@ -307,14 +312,20 @@ export default function AchievementsDirectoryPage() {
                           </span>
                         </div>
 
-                        <p style={{ margin: "4px 0 6px", fontSize: "11.5px", color: "#3d495c" }}>
+                        <p
+                          style={{
+                            margin: "4px 0 6px",
+                            fontSize: "11.5px",
+                            color: "var(--ps-text-secondary)",
+                          }}
+                        >
                           {ach.description}
                         </p>
 
                         <div
                           style={{
                             fontSize: "11px",
-                            color: "#506077",
+                            color: "var(--ps-text-muted)",
                             display: "flex",
                             flexWrap: "wrap",
                             gap: "8px",
@@ -322,7 +333,9 @@ export default function AchievementsDirectoryPage() {
                         >
                           {ach.xpBonus !== null && <span>+{ach.xpBonus} XP</span>}
                           {ach.unlocked ? (
-                            <span style={{ color: "#1d6332", fontWeight: 700 }}>
+                            <span
+                              style={{ color: "var(--ps-status-success-text)", fontWeight: 700 }}
+                            >
                               Unlocked{" "}
                               {ach.earnedAt ? new Date(ach.earnedAt).toLocaleDateString() : ""}
                             </span>
@@ -339,19 +352,25 @@ export default function AchievementsDirectoryPage() {
                             <div
                               style={{
                                 height: "8px",
-                                border: "1px solid #8a9bb5",
-                                background: "#f2f5fa",
+                                border: "1px solid var(--ps-panel-border)",
+                                background: "var(--ps-panel-muted)",
                               }}
                             >
                               <div
                                 style={{
                                   height: "100%",
                                   width: `${Math.min(100, ach.progress.percent)}%`,
-                                  background: "#2f5aa0",
+                                  background: "var(--ps-accent)",
                                 }}
                               />
                             </div>
-                            <div style={{ fontSize: "10.5px", color: "#55647b", marginTop: "2px" }}>
+                            <div
+                              style={{
+                                fontSize: "10.5px",
+                                color: "var(--ps-text-muted)",
+                                marginTop: "2px",
+                              }}
+                            >
                               {ach.progress.currentValue} / {ach.progress.targetValue} (
                               {ach.progress.percent}%)
                             </div>

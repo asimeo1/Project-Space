@@ -14,10 +14,10 @@ export const OFFICIAL_THEMES: readonly ThemeDefinition[] = [
     era: "1995–2007",
     tagline: "Authentic early-2000s social networking clarity",
     summary:
-      "Opaque matte panels, steel-blue portal headers, fixed 45° Win32 DrawEdge bevels, crisp pixel icons, and Courier New typography preserving the approved Project Space visual baseline.",
+      "Opaque matte panels, steel-blue portal headers, fixed 45° Win32 DrawEdge bevels, crisp pixel icons, and clean Verdana/Tahoma/Arial typography preserving the approved Project Space visual baseline (with Courier New independently selectable).",
     defaultEnvironmentKey: "portal-daylight",
-    defaultBodyFontKey: "courier-new",
-    defaultHeadingFontKey: "courier-new",
+    defaultBodyFontKey: "system-verdana",
+    defaultHeadingFontKey: "system-verdana",
     polarity: "light",
     provisionalAssetCapacity: 200,
     isFree: true,

@@ -21,14 +21,28 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
   const showOrnaments =
     rule.allowCornerOrnaments &&
     effectivePreferences.decorationIntensity !== "off" &&
+    effectivePreferences.decorationIntensity !== "minimal" &&
     !effectivePreferences.ornamentPackKey.endsWith("-none");
+
+  const showFullMotion =
+    effectivePreferences.decorationIntensity === "full" &&
+    effectivePreferences.reducedMotionMode !== "reduced";
 
   const bgAsset = getSlotAsset("environment_backdrop");
   const patternAsset = getSlotAsset("surface_pattern");
+  const textureAsset = getSlotAsset("surface_texture");
+  const overlayAsset =
+    rule.allowAmbientOverlay && effectivePreferences.decorationIntensity !== "off"
+      ? getSlotAsset("atmospheric_overlay")
+      : null;
   const ornamentLeft = showOrnaments ? getSlotAsset("ornament_margin_left") : null;
   const ornamentRight = showOrnaments ? getSlotAsset("ornament_margin_right") : null;
   const mascotAsset =
     showOrnaments && rule.allowAmbientOverlay ? getSlotAsset("ornament_mascot_corner") : null;
+  const cursorAsset =
+    showFullMotion && effectivePreferences.highContrastMode !== "enhanced"
+      ? getSlotAsset("cursor_default")
+      : null;
 
   const markFailed = (key: string) => {
     setFailedAssets((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -39,6 +53,7 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
       className="ps-theme-stage"
       data-department={department}
       data-reading-focus={rule.readingFocusLevel}
+      data-cursor-asset={cursorAsset?.publicUrl ?? undefined}
       aria-hidden="true"
     >
       {/* L1-L3: Environment Backdrop Artwork (behind content, never interactive) */}
@@ -68,10 +83,28 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
       />
 
       {/* L5: Surface Texture Grain / Brushed Metal / Lace Layer */}
-      <div className="ps-stage-layer ps-stage-texture" />
+      <div
+        className="ps-stage-layer ps-stage-texture"
+        style={
+          textureAsset && effectivePreferences.decorationIntensity !== "off"
+            ? { backgroundImage: `url("${textureAsset.publicUrl}")`, backgroundRepeat: "repeat" }
+            : undefined
+        }
+      />
 
       {/* L6: Atmospheric Overlay (Scanlines / Sunbeam / Caustics / Bokeh / Glitter) */}
-      <div className="ps-stage-layer ps-stage-overlay" />
+      <div
+        className="ps-stage-layer ps-stage-overlay"
+        style={
+          overlayAsset && !failedAssets[overlayAsset.assetKey]
+            ? {
+                backgroundImage: `url("${overlayAsset.publicUrl}")`,
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+              }
+            : undefined
+        }
+      />
 
       {/* L11: Non-Obstructing Viewport-Margin Ornaments (desktop safe margins only) */}
       {showOrnaments && (
@@ -208,6 +241,126 @@ export function ThemePanelOrnaments() {
         />
       ))}
     </>
+  );
+}
+
+/**
+ * Graphical Section Divider — renders the active theme's bespoke divider artwork on demand.
+ */
+export function ThemeSectionDivider() {
+  const { effectivePreferences, getSlotAsset } = useTheme();
+  const [failed, setFailed] = useState(false);
+  const divider = getSlotAsset("section_divider");
+
+  if (
+    effectivePreferences.decorationIntensity === "off" ||
+    effectivePreferences.decorationIntensity === "minimal" ||
+    !divider ||
+    failed
+  ) {
+    return null;
+  }
+
+  return (
+    <div
+      className="ps-theme-divider"
+      aria-hidden="true"
+      style={{
+        width: "100%",
+        display: "flex",
+        justifyContent: "center",
+        margin: "8px 0",
+        pointerEvents: "none",
+      }}
+    >
+      <img
+        src={divider.publicUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        style={{ maxWidth: "100%", height: "14px", objectFit: "contain" }}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Department-Specific Artwork Banner — loads ONLY the active department's illustration on demand.
+ * Never rendered on home so homepage preserves its exact 6-section order.
+ */
+export function ThemeDepartmentBanner({ department }: { department: DepartmentKey }) {
+  const { effectivePreferences, getSlotAsset } = useTheme();
+  const [failed, setFailed] = useState(false);
+
+  if (
+    department === "home" ||
+    department === "global" ||
+    effectivePreferences.decorationIntensity === "off" ||
+    effectivePreferences.decorationIntensity === "minimal"
+  ) {
+    return null;
+  }
+
+  const deptArt = getSlotAsset(`dept_${department}_banner`);
+  if (!deptArt || failed) return null;
+
+  return (
+    <div
+      className="ps-department-banner"
+      data-department-art={department}
+      aria-hidden="true"
+      style={{
+        marginBottom: "10px",
+        border: "1px solid var(--ps-panel-border)",
+        overflow: "hidden",
+        maxHeight: "96px",
+        pointerEvents: "none",
+      }}
+    >
+      <img
+        src={deptArt.publicUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        style={{ width: "100%", height: "96px", objectFit: "cover", display: "block" }}
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
+/**
+ * Reusable Trusted Graphical Chrome for future supporter/payment interfaces (no Phase 10 logic).
+ */
+export function ThemeTrustedSupporterFrame({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  const { getSlotAsset } = useTheme();
+  const frameStyle = buildNineSliceStyle(getSlotAsset("panel_frame_9slice"));
+  const badge = getSlotAsset("supporter_emblem") ?? getSlotAsset("badge_88x31");
+
+  return (
+    <div className="retro-panel" style={frameStyle}>
+      <div className="retro-panel-header retro-panel-header-flex">
+        <span>{title}</span>
+        {badge && (
+          <img
+            src={badge.publicUrl}
+            alt=""
+            aria-hidden="true"
+            height={22}
+            loading="lazy"
+            style={{ verticalAlign: "middle" }}
+          />
+        )}
+      </div>
+      <div className="retro-panel-body">{children}</div>
+    </div>
   );
 }
 

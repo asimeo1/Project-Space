@@ -373,7 +373,7 @@ export default function HomePage() {
                 style={{
                   margin: "0 0 6px",
                   fontSize: "12.5px",
-                  color: "var(--ps-panel-head-text)",
+                  color: "var(--ps-text-primary)",
                 }}
               >
                 <RetroIcon name="palette" size={14} /> Classic Personal Profiles
@@ -388,7 +388,7 @@ export default function HomePage() {
                 style={{
                   margin: "0 0 6px",
                   fontSize: "12.5px",
-                  color: "var(--ps-panel-head-text)",
+                  color: "var(--ps-text-primary)",
                 }}
               >
                 <RetroIcon name="shield" size={14} /> Safety &amp; Moderation First
@@ -403,7 +403,7 @@ export default function HomePage() {
                 style={{
                   margin: "0 0 6px",
                   fontSize: "12.5px",
-                  color: "var(--ps-panel-head-text)",
+                  color: "var(--ps-text-primary)",
                 }}
               >
                 <RetroIcon name="lock" size={14} /> Privacy &amp; Minor Protection

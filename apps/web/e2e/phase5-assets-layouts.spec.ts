@@ -93,11 +93,11 @@ test.describe("Phase 5: 1,200+ Retro Asset Library, Community Layouts & Admin Is
       }
     });
 
-    // 1. Public Community Layouts Library discovery (/layouts) & Courier New check
+    // 1. Public Community Layouts Library discovery (/layouts) & Classic Verdana default check
     await page.goto("/layouts");
     await expect(page.getByText(/Community Profile Layouts/i)).toBeVisible();
     const publicFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-    expect(publicFont.toLowerCase()).toContain("courier");
+    expect(publicFont.toLowerCase()).toContain("verdana");
 
     // 2. Switch to Official Launch (12) tab and verify 12 seeded layouts
     await page.getByRole("button", { name: /Official Launch/i }).click();

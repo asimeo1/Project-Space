@@ -10,7 +10,12 @@ import { phase8Api } from "../lib/phase8-api";
 import { clearClientAppearanceCookie } from "../lib/themes-api";
 import { RetroIcon } from "./RetroIcon";
 import { useTheme } from "./themes/ThemeProvider";
-import { ThemeBackdropStage, ThemeHeaderArtwork } from "./themes/ThemeStage";
+import {
+  ThemeBackdropStage,
+  ThemeDepartmentBanner,
+  ThemeHeaderArtwork,
+  ThemeSectionDivider,
+} from "./themes/ThemeStage";
 
 export type PublicNavKey =
   | "home"
@@ -307,8 +312,11 @@ export function PublicShell({
       </nav>
 
       <main id="main-content" className="retro-container">
+        <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
         {children}
       </main>
+
+      <ThemeSectionDivider />
 
       <footer className="retro-footer">
         <div>
