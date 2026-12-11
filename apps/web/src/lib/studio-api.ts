@@ -6,6 +6,7 @@ import type {
   SanitizerDiagnostic,
   SpaceHeyImportReport,
 } from "@retro-social/shared";
+import type { PublicProfileAppearance } from "./profile-owner-theme";
 import { publicApiRequest, type PublicApiResult } from "./public-api";
 
 export interface StudioStateResponse {
@@ -140,6 +141,7 @@ export interface PublicUserLayoutResponse {
     pageBackgroundRepeat: "repeat" | "no-repeat" | "repeat-x" | "repeat-y";
     pageBackgroundSize: "auto" | "cover" | "contain";
   } | null;
+  profileAppearance?: PublicProfileAppearance | null;
 }
 
 export function fetchStudioState(): Promise<PublicApiResult<StudioStateResponse>> {

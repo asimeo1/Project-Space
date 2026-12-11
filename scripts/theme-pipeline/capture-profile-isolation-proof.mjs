@@ -186,6 +186,90 @@ async function main() {
                 pageBackgroundRepeat: "no-repeat",
                 pageBackgroundSize: "cover",
               },
+              profileAppearance: {
+                theme: {
+                  pageBackgroundColor: "#241338",
+                  pageBackgroundGradient: "linear-gradient(180deg, #241338 0%, #3e1f5e 100%)",
+                  pageBackgroundRepeat: "no-repeat",
+                  pageBackgroundSize: "cover",
+                  surfaceColor: "#fdf8ff",
+                  surfaceAltColor: "#f1e4fa",
+                  textColor: "#221033",
+                  mutedTextColor: "#5e4378",
+                  linkColor: "#6d28d9",
+                  accentColor: "#5b21b6",
+                  headerTextColor: "#ffffff",
+                  borderColor: "#7c3aed",
+                  borderStyle: "ridge",
+                  borderWidthPx: 2,
+                  borderRadiusPx: 6,
+                  headingFont: "georgia",
+                  bodyFont: "trebuchet_ms",
+                  baseFontSizePx: 14,
+                  lineHeight: 1.5,
+                  layoutColumns: "two_column_wide_right",
+                  sectionGapPx: 14,
+                  cardPaddingPx: 12,
+                  contentMaxWidthPx: 960,
+                },
+                sectionStyles: {
+                  summary: {
+                    headerBackgroundColor: "#4c1d95",
+                    headerTextColor: "#ffffff",
+                    borderColor: "#7c3aed",
+                  },
+                  blurbs: {
+                    headerBackgroundColor: "#86198f",
+                    headerTextColor: "#ffffff",
+                    backgroundColor: "#fff7fd",
+                    borderColor: "#c026d3",
+                  },
+                  interests: {
+                    headerBackgroundColor: "#0f766e",
+                    headerTextColor: "#ffffff",
+                    borderColor: "#0d9488",
+                  },
+                  friends: {
+                    headerBackgroundColor: "#9a3412",
+                    headerTextColor: "#ffffff",
+                    borderColor: "#ea580c",
+                  },
+                  social_handles: {
+                    headerBackgroundColor: "#1e3a8a",
+                    headerTextColor: "#ffffff",
+                  },
+                },
+                decorations: [
+                  {
+                    zone: "header_corner_left",
+                    enabled: true,
+                    assetUrl: "/theme-assets/sugar-exe/sugar-mochimimi-mascot-ornament.webp",
+                    caption: "ALEX'S LATE-NIGHT ZINE CORNER",
+                    opacity: 1,
+                  },
+                  {
+                    zone: "header_corner_right",
+                    enabled: true,
+                    assetUrl: "/theme-assets/classic/classic-badge-projectspace-88x31.webp",
+                    caption: "EST. 2004",
+                    opacity: 1,
+                  },
+                  {
+                    zone: "section_divider_top",
+                    enabled: true,
+                    assetUrl: "/theme-assets/midnight-scene/midnight-divider-checker-tile.webp",
+                    caption: "★ NOW SPINNING: LOVELESS (1991) ★",
+                    opacity: 0.95,
+                  },
+                  {
+                    zone: "footer_signoff_strip",
+                    enabled: true,
+                    assetUrl: "/theme-assets/sugar-exe/sugar-proof-divider-tile.webp",
+                    caption: "THANKS FOR SIGNING MY GUESTBOOK!",
+                    opacity: 0.95,
+                  },
+                ],
+              },
             }),
           });
         }
@@ -255,15 +339,37 @@ async function main() {
       path: path.join(OUT_DIR, "03-fullpage-uncustomized-visitor-terminal-86.png"),
     });
 
-    // 4. Same visitor on Terminal 86 visits CUSTOMIZED /u/alex_2004 -> Classic host chrome + owner's full-width custom background!
+    // 4-7. Capture the SAME fully customized profile while visiting with Classic, Metro Pulse, Sugar.exe, and Terminal 86!
     customLayoutMode = true;
+    for (const [idx, themeKey] of [
+      ["04", "classic"],
+      ["05", "metro-pulse"],
+      ["06", "sugar-exe"],
+      ["07", "terminal-86"],
+    ]) {
+      await activateVisitorTheme(page, themeKey);
+      await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "networkidle" });
+      await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+      await page.screenshot({
+        path: path.join(OUT_DIR, `${idx}-full-custom-profile-visitor-${themeKey}.png`),
+      });
+    }
+
+    // 8. Leave the customized profile while on Sugar.exe -> verify Sugar.exe is immediately restored!
+    await activateVisitorTheme(page, "sugar-exe");
     await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "networkidle" });
     await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    await page.getByRole("link", { name: /^Home$/i }).click();
+    await page.waitForURL(`${BASE_URL}/`);
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "sugar-exe");
+    await page.waitForTimeout(200);
     await page.screenshot({
-      path: path.join(OUT_DIR, "04-fullpage-customized-owner-bg-visitor-terminal-86.png"),
+      path: path.join(OUT_DIR, "08-visitor-sugar-exe-restored-on-home.png"),
     });
 
-    console.log("Captured all 4 full-page profile isolation proof screenshots.");
+    console.log(
+      "Captured all 8 full-page profile isolation & complete customization proof screenshots.",
+    );
   } finally {
     await browser.close();
   }

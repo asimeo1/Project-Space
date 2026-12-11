@@ -160,6 +160,90 @@ async function installProfileRoutes(
               pageBackgroundRepeat: "no-repeat",
               pageBackgroundSize: "cover",
             },
+            profileAppearance: {
+              theme: {
+                pageBackgroundColor: "#241338",
+                pageBackgroundGradient: "linear-gradient(180deg, #241338 0%, #3e1f5e 100%)",
+                pageBackgroundRepeat: "no-repeat",
+                pageBackgroundSize: "cover",
+                surfaceColor: "#fdf8ff",
+                surfaceAltColor: "#f1e4fa",
+                textColor: "#221033",
+                mutedTextColor: "#5e4378",
+                linkColor: "#6d28d9",
+                accentColor: "#5b21b6",
+                headerTextColor: "#ffffff",
+                borderColor: "#7c3aed",
+                borderStyle: "ridge",
+                borderWidthPx: 2,
+                borderRadiusPx: 6,
+                headingFont: "georgia",
+                bodyFont: "trebuchet_ms",
+                baseFontSizePx: 14,
+                lineHeight: 1.5,
+                layoutColumns: "two_column_wide_right",
+                sectionGapPx: 14,
+                cardPaddingPx: 12,
+                contentMaxWidthPx: 960,
+              },
+              sectionStyles: {
+                summary: {
+                  headerBackgroundColor: "#4c1d95",
+                  headerTextColor: "#ffffff",
+                  borderColor: "#7c3aed",
+                },
+                blurbs: {
+                  headerBackgroundColor: "#86198f",
+                  headerTextColor: "#ffffff",
+                  backgroundColor: "#fff7fd",
+                  borderColor: "#c026d3",
+                },
+                interests: {
+                  headerBackgroundColor: "#0f766e",
+                  headerTextColor: "#ffffff",
+                  borderColor: "#0d9488",
+                },
+                friends: {
+                  headerBackgroundColor: "#9a3412",
+                  headerTextColor: "#ffffff",
+                  borderColor: "#ea580c",
+                },
+                social_handles: {
+                  headerBackgroundColor: "#1e3a8a",
+                  headerTextColor: "#ffffff",
+                },
+              },
+              decorations: [
+                {
+                  zone: "header_corner_left",
+                  enabled: true,
+                  assetUrl: "/theme-assets/sugar-exe/sugar-mochimimi-mascot-ornament.webp",
+                  caption: "ALEX'S LATE-NIGHT ZINE CORNER",
+                  opacity: 1,
+                },
+                {
+                  zone: "header_corner_right",
+                  enabled: true,
+                  assetUrl: "/theme-assets/classic/classic-badge-projectspace-88x31.webp",
+                  caption: "EST. 2004",
+                  opacity: 1,
+                },
+                {
+                  zone: "section_divider_top",
+                  enabled: true,
+                  assetUrl: "/theme-assets/midnight-scene/midnight-divider-checker-tile.webp",
+                  caption: "★ NOW SPINNING: LOVELESS (1991) ★",
+                  opacity: 0.95,
+                },
+                {
+                  zone: "footer_signoff_strip",
+                  enabled: true,
+                  assetUrl: "/theme-assets/sugar-exe/sugar-proof-divider-tile.webp",
+                  caption: "THANKS FOR SIGNING MY GUESTBOOK!",
+                  opacity: 0.95,
+                },
+              ],
+            },
           }),
         });
       }
@@ -319,23 +403,79 @@ test.describe("Phase 9.5 — Full-Page Personal Profile Appearance Isolation", (
     });
   });
 
-  test("customized profile renders owner's full-width background with Classic host chrome, toggles to Standard Profile, and preserves accessibility overrides", async ({
+  test("customized profile applies owner styling to actual profile modules identically across Classic, Metro Pulse, Sugar.exe & Terminal 86, protects ContactPanel, toggles to Standard Profile, and preserves accessibility overrides", async ({
     page,
   }) => {
     await installProfileRoutes(page, { withCustomLayout: true });
 
-    // Visitor is on Terminal 86 — must still see Classic host chrome + owner's full-width custom background!
-    await setVisitorThemeCookie(page, "terminal-86", "phosphor-5151");
-    await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+    const readOwnerModuleSig = async () =>
+      page.evaluate(() => {
+        const cs = (sel: string) => {
+          const el = document.querySelector(sel);
+          return el ? getComputedStyle(el) : null;
+        };
+        return {
+          dataTheme: document.documentElement.getAttribute("data-theme"),
+          ownerAttr: document
+            .querySelector('[data-testid="personal-profile-canvas"]')
+            ?.getAttribute("data-profile-theme-owner"),
+          fullAreaBg: cs('[data-testid="profile-fullwidth-area"]')?.backgroundColor,
+          fullAreaBgImg: cs('[data-testid="profile-fullwidth-area"]')?.backgroundImage,
+          blurbsBg: cs('[data-profile-module="blurbs"]')?.backgroundColor,
+          blurbsHeaderBg: cs('[data-profile-module="blurbs"] > .retro-panel-header')
+            ?.backgroundColor,
+          interestsHeaderBg: cs('[data-profile-module="interests"] > .retro-panel-header')
+            ?.backgroundColor,
+          friendsHeaderBg: cs('[data-profile-module="friends"] > .retro-panel-header')
+            ?.backgroundColor,
+          canvasFont: cs('[data-testid="personal-profile-canvas"]')?.fontFamily,
+          contactPanelBg: cs('[data-protected-host-panel="true"]')?.backgroundColor,
+          hasHeaderDeco: Boolean(
+            document.querySelector('[data-testid="owner-header-decorations"]'),
+          ),
+          hasDividerDeco: Boolean(document.querySelector('[data-testid="owner-section-divider"]')),
+          hasSignoffDeco: Boolean(document.querySelector('[data-testid="owner-footer-signoff"]')),
+        };
+      });
 
-    const customSig = await readFullPageSignature(page);
-    expect(customSig.dataTheme).toBe("classic");
-    expect(customSig.dataProfileRoute).toBe("true");
-    expect(customSig.hasVisitorStage).toBe(false);
-    // Owner's published full-width background spans the entire personal profile area
-    expect(customSig.fullAreaBg).toBe("rgb(36, 19, 56)");
-    expect(customSig.fullAreaBgImg).toContain("linear-gradient");
+    const fourVisitorThemes: Array<{ theme: ThemeKey; env: string }> = [
+      { theme: "classic", env: "portal-daylight" },
+      { theme: "metro-pulse", env: "nocturne-flourish-damask" },
+      { theme: "sugar-exe", env: "strawberry-cream" },
+      { theme: "terminal-86", env: "phosphor-5151" },
+    ];
+
+    let baselineOwnerSig: Awaited<ReturnType<typeof readOwnerModuleSig>> | null = null;
+    for (const v of fourVisitorThemes) {
+      await setVisitorThemeCookie(page, v.theme, v.env);
+      await page.goto(`${BASE_URL}/u/alex_2004`, { waitUntil: "domcontentloaded" });
+      await page.locator('[data-testid="personal-profile-canvas"]').waitFor({ state: "visible" });
+      const sig = await readOwnerModuleSig();
+      if (!baselineOwnerSig) {
+        baselineOwnerSig = sig;
+      } else {
+        expect(sig).toEqual(baselineOwnerSig);
+      }
+    }
+
+    expect(baselineOwnerSig).not.toBeNull();
+    expect(baselineOwnerSig!.dataTheme).toBe("classic");
+    expect(baselineOwnerSig!.ownerAttr).toBe("owner-custom");
+    // Full-width owner background
+    expect(baselineOwnerSig!.fullAreaBg).toBe("rgb(36, 19, 56)");
+    expect(baselineOwnerSig!.fullAreaBgImg).toContain("linear-gradient");
+    // Distinct per-component section headers & surfaces applied to actual profile modules
+    expect(baselineOwnerSig!.blurbsBg).toBe("rgb(255, 247, 253)");
+    expect(baselineOwnerSig!.blurbsHeaderBg).toBe("rgb(134, 25, 143)");
+    expect(baselineOwnerSig!.interestsHeaderBg).toBe("rgb(15, 118, 110)");
+    expect(baselineOwnerSig!.friendsHeaderBg).toBe("rgb(154, 52, 18)");
+    expect(baselineOwnerSig!.canvasFont?.toLowerCase()).toContain("trebuchet");
+    // Decorative artwork rendered
+    expect(baselineOwnerSig!.hasHeaderDeco).toBe(true);
+    expect(baselineOwnerSig!.hasDividerDeco).toBe(true);
+    expect(baselineOwnerSig!.hasSignoffDeco).toBe(true);
+    // Protected ContactPanel stays canonical Classic white surface
+    expect(baselineOwnerSig!.contactPanelBg).toBe("rgb(255, 255, 255)");
 
     const iframe = page.locator('[data-testid="public-custom-layout-iframe"]');
     await expect(iframe).toBeVisible();
@@ -345,11 +485,12 @@ test.describe("Phase 9.5 — Full-Page Personal Profile Appearance Isolation", (
     await expect(page.getByRole("button", { name: /Block User/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Report User/i })).toBeVisible();
 
-    // Toggle to Standard Profile — full-width background reverts immediately to canonical Classic
+    // Toggle to Standard Profile — full-width background AND all profile modules revert immediately to canonical Classic
     await page.locator('[data-testid="toggle-standard-profile"]').click();
     await expect(iframe).toBeHidden();
     const stdSig = await readFullPageSignature(page);
     expect(stdSig.fullAreaBg).toBe("rgb(229, 233, 239)");
+    expect(await page.locator('[data-testid="owner-header-decorations"]').count()).toBe(0);
 
     // Explicit visitor enhanced-contrast accessibility override is preserved on /u/[username]
     await setVisitorThemeCookie(page, "midnight-scene", "crimson-velvet", {

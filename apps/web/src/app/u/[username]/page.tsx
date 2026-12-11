@@ -15,6 +15,15 @@ import {
   type MediaAccessResponse,
   type PublicProfileResponse,
 } from "../../../lib/public-api";
+import {
+  buildFullWidthProfileAreaStyle,
+  buildOwnerCanvasCssVars,
+  buildSectionBodyStyle,
+  buildSectionHeaderStyle,
+  buildSectionPanelStyle,
+  getActiveOwnerDecoration,
+  getOwnerLayoutColumns,
+} from "../../../lib/profile-owner-theme";
 import { fetchPublicUserLayout, type PublicUserLayoutResponse } from "../../../lib/studio-api";
 
 const SECTION_LABELS: Record<string, string> = {
@@ -41,29 +50,35 @@ export default function StandardProfilePage() {
   const [notFound, setNotFound] = useState(false);
   const { effectivePreferences } = useTheme();
 
-  const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
-  const SAFE_GRADIENT_RE = /^(?:linear|radial)-gradient\([0-9a-zA-Z#%,.\s()-]+\)$/;
   const isCustomActive = Boolean(
     customLayout?.hasCustomLayout && customLayout.sandboxRenderUrl && !forceStandardView,
   );
+  const activeAppearance = isCustomActive ? customLayout?.profileAppearance : null;
   const ownerBg = isCustomActive ? customLayout?.canvasBackground : null;
-  const profileAreaStyle: React.CSSProperties =
-    effectivePreferences.highContrastMode === "enhanced"
-      ? { backgroundColor: "#ffffff" }
-      : ownerBg
-        ? {
-            backgroundColor: SAFE_HEX_RE.test(ownerBg.pageBackgroundColor)
-              ? ownerBg.pageBackgroundColor
-              : "#e5e9ef",
-            backgroundImage:
-              ownerBg.pageBackgroundGradient &&
-              SAFE_GRADIENT_RE.test(ownerBg.pageBackgroundGradient)
-                ? ownerBg.pageBackgroundGradient
-                : undefined,
-            backgroundRepeat: ownerBg.pageBackgroundRepeat,
-            backgroundSize: ownerBg.pageBackgroundSize,
-          }
-        : { backgroundColor: "#e5e9ef" };
+  const contrastMode = effectivePreferences.highContrastMode;
+  const profileAreaStyle = buildFullWidthProfileAreaStyle(activeAppearance, ownerBg, contrastMode);
+  const ownerCanvasStyle = buildOwnerCanvasCssVars(activeAppearance, contrastMode);
+  const ownerLayoutColumns = getOwnerLayoutColumns(activeAppearance, contrastMode);
+  const headerCornerLeft = getActiveOwnerDecoration(
+    activeAppearance,
+    "header_corner_left",
+    contrastMode,
+  );
+  const headerCornerRight = getActiveOwnerDecoration(
+    activeAppearance,
+    "header_corner_right",
+    contrastMode,
+  );
+  const sectionDividerTop = getActiveOwnerDecoration(
+    activeAppearance,
+    "section_divider_top",
+    contrastMode,
+  );
+  const footerSignoffStrip = getActiveOwnerDecoration(
+    activeAppearance,
+    "footer_signoff_strip",
+    contrastMode,
+  );
 
   const loadData = useCallback(
     async (silent = false) => {
@@ -208,12 +223,43 @@ export default function StandardProfilePage() {
             className="ps-profile-canvas-isolated"
             data-profile-canvas="isolated"
             data-profile-theme-owner={
-              customLayout?.hasCustomLayout && !forceStandardView
-                ? "owner-custom"
-                : "canonical-classic"
+              isCustomActive && activeAppearance ? "owner-custom" : "canonical-classic"
             }
+            data-profile-layout-columns={ownerLayoutColumns}
             data-testid="personal-profile-canvas"
+            style={ownerCanvasStyle}
           >
+            {(headerCornerLeft || headerCornerRight) && (
+              <div
+                className="ps-owner-deco-bar"
+                data-testid="owner-header-decorations"
+                aria-hidden="true"
+              >
+                {headerCornerLeft && (
+                  <span
+                    className="ps-owner-deco-item"
+                    style={{ opacity: headerCornerLeft.opacity }}
+                  >
+                    {headerCornerLeft.safeUrl && (
+                      <img src={headerCornerLeft.safeUrl} alt="" height={22} />
+                    )}
+                    {headerCornerLeft.caption && <span>{headerCornerLeft.caption}</span>}
+                  </span>
+                )}
+                {headerCornerRight && (
+                  <span
+                    className="ps-owner-deco-item"
+                    style={{ opacity: headerCornerRight.opacity, marginLeft: "auto" }}
+                  >
+                    {headerCornerRight.caption && <span>{headerCornerRight.caption}</span>}
+                    {headerCornerRight.safeUrl && (
+                      <img src={headerCornerRight.safeUrl} alt="" height={22} />
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
+
             {bannerUrl && (
               <div className="retro-profile-banner">
                 <img src={bannerUrl} alt={`${profile.user.displayName}'s profile banner`} />
@@ -223,8 +269,16 @@ export default function StandardProfilePage() {
             <div className="retro-profile-grid">
               {/* LEFT COLUMN: Identity Card, Protected Contact Panel, Social Handles */}
               <div>
-                <section className="retro-panel" aria-label="Member Summary">
-                  <div className="retro-panel-header retro-panel-header-flex">
+                <section
+                  className="retro-panel"
+                  aria-label="Member Summary"
+                  data-profile-module="summary"
+                  style={buildSectionPanelStyle(activeAppearance, "summary", contrastMode)}
+                >
+                  <div
+                    className="retro-panel-header retro-panel-header-flex"
+                    style={buildSectionHeaderStyle(activeAppearance, "summary", contrastMode)}
+                  >
                     <span>{profile.user.displayName}</span>
                     {profile.viewerRelation.isOwner && (
                       <span style={{ display: "flex", gap: "8px", fontSize: "11px" }}>
@@ -237,7 +291,10 @@ export default function StandardProfilePage() {
                       </span>
                     )}
                   </div>
-                  <div className="retro-panel-body">
+                  <div
+                    className="retro-panel-body"
+                    style={buildSectionBodyStyle(activeAppearance, "summary", contrastMode)}
+                  >
                     <div style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
                       <ProfileAvatar
                         mediaId={profile.profile.avatarMediaId}
@@ -318,9 +375,26 @@ export default function StandardProfilePage() {
                   onRefresh={() => loadData(true)}
                 />
 
-                <section className="retro-panel" aria-label="Social Handles">
-                  <div className="retro-panel-header">Social Handles</div>
-                  <div className="retro-panel-body">
+                <section
+                  className="retro-panel"
+                  aria-label="Social Handles"
+                  data-profile-module="social_handles"
+                  style={buildSectionPanelStyle(activeAppearance, "social_handles", contrastMode)}
+                >
+                  <div
+                    className="retro-panel-header"
+                    style={buildSectionHeaderStyle(
+                      activeAppearance,
+                      "social_handles",
+                      contrastMode,
+                    )}
+                  >
+                    Social Handles
+                  </div>
+                  <div
+                    className="retro-panel-body"
+                    style={buildSectionBodyStyle(activeAppearance, "social_handles", contrastMode)}
+                  >
                     {profile.profile.socialHandles.length === 0 ? (
                       <p className="retro-help" style={{ margin: 0 }}>
                         No public social handles listed.
@@ -473,15 +547,30 @@ export default function StandardProfilePage() {
 
               {/* RIGHT COLUMN: Blurbs, Interests Table, Top Friends, Future Wall/Layout Slots */}
               <div>
-                <section className="retro-panel" aria-labelledby="heading-blurbs">
-                  <div className="retro-panel-header retro-panel-header-warm">
+                <section
+                  className="retro-panel"
+                  aria-labelledby="heading-blurbs"
+                  data-profile-module="blurbs"
+                  style={buildSectionPanelStyle(activeAppearance, "blurbs", contrastMode)}
+                >
+                  <div
+                    className="retro-panel-header retro-panel-header-warm"
+                    style={buildSectionHeaderStyle(activeAppearance, "blurbs", contrastMode)}
+                  >
                     <h2 id="heading-blurbs" style={{ margin: 0, fontSize: "12.5px" }}>
                       {profile.user.displayName}&apos;s Blurbs
                     </h2>
                   </div>
-                  <div className="retro-panel-body">
+                  <div
+                    className="retro-panel-body"
+                    style={buildSectionBodyStyle(activeAppearance, "blurbs", contrastMode)}
+                  >
                     <h3
-                      style={{ margin: "0 0 4px", fontSize: "12.5px", color: "var(--ps-accent)" }}
+                      style={{
+                        margin: "0 0 4px",
+                        fontSize: "12.5px",
+                        color: "var(--ps-owner-accent, var(--ps-accent))",
+                      }}
                     >
                       About Me
                     </h3>
@@ -490,7 +579,11 @@ export default function StandardProfilePage() {
                     </p>
 
                     <h3
-                      style={{ margin: "0 0 4px", fontSize: "12.5px", color: "var(--ps-accent)" }}
+                      style={{
+                        margin: "0 0 4px",
+                        fontSize: "12.5px",
+                        color: "var(--ps-owner-accent, var(--ps-accent))",
+                      }}
                     >
                       Who I&apos;d Like to Meet
                     </h3>
@@ -501,13 +594,41 @@ export default function StandardProfilePage() {
                   </div>
                 </section>
 
-                <section className="retro-panel" aria-labelledby="heading-interests">
-                  <div className="retro-panel-header">
+                {sectionDividerTop && (
+                  <div
+                    className="ps-owner-divider"
+                    data-testid="owner-section-divider"
+                    style={{ opacity: sectionDividerTop.opacity }}
+                    aria-hidden="true"
+                  >
+                    {sectionDividerTop.safeUrl && (
+                      <img src={sectionDividerTop.safeUrl} alt="" height={14} />
+                    )}
+                    {sectionDividerTop.caption && <span>{sectionDividerTop.caption}</span>}
+                  </div>
+                )}
+
+                <section
+                  className="retro-panel"
+                  aria-labelledby="heading-interests"
+                  data-profile-module="interests"
+                  style={buildSectionPanelStyle(activeAppearance, "interests", contrastMode)}
+                >
+                  <div
+                    className="retro-panel-header"
+                    style={buildSectionHeaderStyle(activeAppearance, "interests", contrastMode)}
+                  >
                     <h2 id="heading-interests" style={{ margin: 0, fontSize: "12.5px" }}>
                       {profile.user.displayName}&apos;s Interests
                     </h2>
                   </div>
-                  <div className="retro-panel-body" style={{ padding: "8px" }}>
+                  <div
+                    className="retro-panel-body"
+                    style={{
+                      padding: "8px",
+                      ...buildSectionBodyStyle(activeAppearance, "interests", contrastMode),
+                    }}
+                  >
                     {profile.profile.sections.length === 0 ? (
                       <p className="retro-help" style={{ margin: "4px" }}>
                         No interest sections published yet.
@@ -529,8 +650,16 @@ export default function StandardProfilePage() {
                   </div>
                 </section>
 
-                <section className="retro-panel" aria-labelledby="heading-top-friends">
-                  <div className="retro-panel-header retro-panel-header-flex">
+                <section
+                  className="retro-panel"
+                  aria-labelledby="heading-top-friends"
+                  data-profile-module="friends"
+                  style={buildSectionPanelStyle(activeAppearance, "friends", contrastMode)}
+                >
+                  <div
+                    className="retro-panel-header retro-panel-header-flex"
+                    style={buildSectionHeaderStyle(activeAppearance, "friends", contrastMode)}
+                  >
                     <h2 id="heading-top-friends" style={{ margin: 0, fontSize: "12.5px" }}>
                       {profile.user.displayName}&apos;s Friend Space ({profile.social.friendsCount}{" "}
                       {profile.social.friendsCount === 1 ? "friend" : "friends"})
@@ -542,7 +671,10 @@ export default function StandardProfilePage() {
                         </span>
                       )}
                   </div>
-                  <div className="retro-panel-body">
+                  <div
+                    className="retro-panel-body"
+                    style={buildSectionBodyStyle(activeAppearance, "friends", contrastMode)}
+                  >
                     {profile.social.topFriends.length === 0 ? (
                       <p className="retro-help" style={{ margin: "0 0 8px" }}>
                         No Top Friends featured yet.
@@ -633,6 +765,19 @@ export default function StandardProfilePage() {
                       </p>
                     </div>
                   </section>
+                )}
+                {footerSignoffStrip && (
+                  <div
+                    className="ps-owner-signoff"
+                    data-testid="owner-footer-signoff"
+                    style={{ opacity: footerSignoffStrip.opacity }}
+                    aria-hidden="true"
+                  >
+                    {footerSignoffStrip.safeUrl && (
+                      <img src={footerSignoffStrip.safeUrl} alt="" height={18} />
+                    )}
+                    {footerSignoffStrip.caption && <span>{footerSignoffStrip.caption}</span>}
+                  </div>
                 )}
               </div>
             </div>

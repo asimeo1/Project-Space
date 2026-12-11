@@ -7507,6 +7507,164 @@ html[data-theme][data-env] .ps-profile-canvas-isolated[data-profile-canvas="isol
   box-shadow: none;
 }
 
+/* ============================================================================
+   OWNER-PUBLISHED BOUNDED PROFILE APPEARANCE (`data-profile-theme-owner="owner-custom"`)
+   Applies strictly validated, typed appearance tokens from Profile Studio to
+   actual host-rendered profile modules while keeping trusted chrome and
+   `ContactPanel` (`[data-protected-host-panel="true"]`) permanently protected.
+   ============================================================================ */
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-canvas="isolated"][data-profile-theme-owner="owner-custom"] {
+  font-family: var(--ps-owner-font-body, "Courier New", Courier, monospace);
+  font-size: var(--ps-owner-font-size, 13px);
+  line-height: var(--ps-owner-line-height, 1.45);
+  color: var(--ps-owner-text, #1a1a1a);
+  max-width: var(--ps-owner-max-width, 960px);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-profile-grid {
+  gap: var(--ps-owner-section-gap, 12px);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"][data-profile-layout-columns="two_column_wide_right"]
+  .retro-profile-grid {
+  grid-template-columns: 280px 1fr;
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"][data-profile-layout-columns="single_column"]
+  .retro-profile-grid {
+  grid-template-columns: 1fr;
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"]) {
+  background: var(--ps-owner-surface, #ffffff);
+  color: var(--ps-owner-text, #1a1a1a);
+  border-color: var(--ps-owner-border-color, #8b9bb4);
+  border-style: var(--ps-owner-border-style, solid);
+  border-width: var(--ps-owner-border-width, 1px);
+  border-radius: var(--ps-owner-border-radius, 0px);
+  margin-bottom: var(--ps-owner-section-gap, 12px);
+  overflow: hidden;
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"])
+  > .retro-panel-body {
+  background: transparent;
+  color: var(--ps-owner-text, #1a1a1a);
+  padding: var(--ps-owner-card-padding, 10px);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"])
+  > .retro-panel-header,
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"])
+  > .retro-panel-header-warm {
+  background: var(--ps-owner-accent, #184682);
+  color: var(--ps-owner-header-text, #ffffff);
+  border-bottom: 1px solid var(--ps-owner-border-color, #8b9bb4);
+  font-family: var(--ps-owner-font-heading, "Courier New", Courier, monospace);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"])
+  .retro-panel-body
+  a:not(.retro-btn) {
+  color: var(--ps-owner-link, #003399) !important;
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-panel:not([data-protected-host-panel="true"])
+  .retro-help {
+  color: var(--ps-owner-muted, #525c6b);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-interests-table {
+  border-color: var(--ps-owner-border-color, #8b9bb4);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-interests-table
+  th {
+  background: var(--ps-owner-surface-alt, #f4f6f9);
+  color: var(--ps-owner-accent, #003399);
+  border-color: var(--ps-owner-border-color, #8b9bb4);
+  font-family: var(--ps-owner-font-heading, "Courier New", Courier, monospace);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-interests-table
+  td {
+  background: var(--ps-owner-surface, #ffffff);
+  color: var(--ps-owner-text, #1a1a1a);
+  border-color: var(--ps-owner-border-color, #8b9bb4);
+}
+
+html[data-theme][data-env]:not([data-contrast="enhanced"])
+  .ps-profile-canvas-isolated[data-profile-theme-owner="owner-custom"]
+  .retro-top-friend-tile {
+  background: var(--ps-owner-surface-alt, #f4f6f9);
+  border-color: var(--ps-owner-border-color, #8b9bb4);
+  border-style: var(--ps-owner-border-style, solid);
+  border-radius: var(--ps-owner-border-radius, 0px);
+}
+
+.ps-owner-deco-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  margin-bottom: 10px;
+  background: var(--ps-owner-surface-alt, #f4f6f9);
+  border: 1px solid var(--ps-owner-border-color, #8b9bb4);
+  border-radius: var(--ps-owner-border-radius, 0px);
+  font-family: var(--ps-owner-font-heading, "Courier New", Courier, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ps-owner-accent, #184682);
+}
+
+.ps-owner-deco-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ps-owner-divider,
+.ps-owner-signoff {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 10px;
+  margin: 0 0 var(--ps-owner-section-gap, 12px);
+  background: var(--ps-owner-surface-alt, #f4f6f9);
+  border: 1px dashed var(--ps-owner-border-color, #8b9bb4);
+  border-radius: var(--ps-owner-border-radius, 0px);
+  font-family: var(--ps-owner-font-heading, "Courier New", Courier, monospace);
+  font-size: 11px;
+  color: var(--ps-owner-accent, #184682);
+}
+
 /* Preserve explicit enhanced-contrast accessibility overrides inside isolated profile canvas */
 html[data-contrast="enhanced"][data-theme][data-env]
   .ps-profile-canvas-isolated[data-profile-canvas="isolated"] {

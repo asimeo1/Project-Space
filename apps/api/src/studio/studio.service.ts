@@ -1140,10 +1140,20 @@ export class StudioService {
 
     const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
     const SAFE_GRADIENT_RE = /^(?:linear|radial)-gradient\([0-9a-zA-Z#%,.\s()-]+\)$/;
+    const safeHex = (val: string | undefined | null, fallback: string) =>
+      val && SAFE_HEX_RE.test(val) ? val : fallback;
+    const clampNum = (
+      val: number | undefined | null,
+      min: number,
+      max: number,
+      fallback: number,
+    ) =>
+      typeof val === "number" && Number.isFinite(val)
+        ? Math.max(min, Math.min(max, val))
+        : fallback;
+
     const canvasBackground = {
-      pageBackgroundColor: SAFE_HEX_RE.test(revDoc.theme.pageBackgroundColor)
-        ? revDoc.theme.pageBackgroundColor
-        : "#e8ecf2",
+      pageBackgroundColor: safeHex(revDoc.theme.pageBackgroundColor, "#e8ecf2"),
       pageBackgroundGradient:
         revDoc.theme.pageBackgroundGradient &&
         SAFE_GRADIENT_RE.test(revDoc.theme.pageBackgroundGradient)
@@ -1153,11 +1163,127 @@ export class StudioService {
       pageBackgroundSize: revDoc.theme.pageBackgroundSize,
     };
 
+    const sectionIdToModule = (id: string): string | null => {
+      const normalized = id.toLowerCase();
+      if (
+        normalized === "summary" ||
+        normalized.includes("summary") ||
+        normalized.includes("identity")
+      ) {
+        return "summary";
+      }
+      if (normalized === "blurbs" || normalized.includes("about") || normalized.includes("blurb")) {
+        return "blurbs";
+      }
+      if (normalized === "interests" || normalized.includes("interest")) {
+        return "interests";
+      }
+      if (normalized === "friends" || normalized.includes("friend")) {
+        return "friends";
+      }
+      if (
+        normalized === "social_handles" ||
+        normalized.includes("social") ||
+        normalized.includes("handle")
+      ) {
+        return "social_handles";
+      }
+      if (normalized === "custom_canvas" || normalized.includes("canvas")) {
+        return "custom_canvas";
+      }
+      return null;
+    };
+
+    const sectionStyles: Record<string, Record<string, unknown>> = {};
+    for (const sec of revDoc.sections) {
+      const modKey = sectionIdToModule(sec.id);
+      if (!modKey || !sec.style) continue;
+      const s = sec.style;
+      const out: Record<string, unknown> = {};
+      if (s.backgroundColor && SAFE_HEX_RE.test(s.backgroundColor))
+        out.backgroundColor = s.backgroundColor;
+      if (s.headerBackgroundColor && SAFE_HEX_RE.test(s.headerBackgroundColor)) {
+        out.headerBackgroundColor = s.headerBackgroundColor;
+      }
+      if (s.headerTextColor && SAFE_HEX_RE.test(s.headerTextColor)) {
+        out.headerTextColor = s.headerTextColor;
+      }
+      if (s.borderColor && SAFE_HEX_RE.test(s.borderColor)) out.borderColor = s.borderColor;
+      if (s.borderStyle) out.borderStyle = s.borderStyle;
+      if (typeof s.borderWidthPx === "number")
+        out.borderWidthPx = clampNum(s.borderWidthPx, 0, 6, 1);
+      if (typeof s.borderRadiusPx === "number") {
+        out.borderRadiusPx = clampNum(s.borderRadiusPx, 0, 16, 0);
+      }
+      if (typeof s.paddingPx === "number") out.paddingPx = clampNum(s.paddingPx, 4, 32, 10);
+      if (s.fontFamily) out.fontFamily = s.fontFamily;
+      if (typeof s.fontSizePx === "number") out.fontSizePx = clampNum(s.fontSizePx, 11, 20, 13);
+      if (Object.keys(out).length > 0) sectionStyles[modKey] = out;
+    }
+
+    const resolveSafeRelativeUrl = (mediaId: string | null | undefined): string | null => {
+      if (!mediaId) return null;
+      const resolved = resolvedAssetUrls[mediaId];
+      if (!resolved) return null;
+      try {
+        const parsed = new URL(resolved);
+        return parsed.pathname.startsWith("/v1/")
+          ? `/api/${parsed.pathname.slice(4)}`
+          : parsed.pathname;
+      } catch {
+        return resolved.startsWith("/v1/") ? `/api/${resolved.slice(4)}` : null;
+      }
+    };
+
+    const profileAppearance = {
+      theme: {
+        ...canvasBackground,
+        pageBackgroundImageUrl: resolveSafeRelativeUrl(revDoc.theme.pageBackgroundMediaId),
+        pageBackgroundPatternScalePx: clampNum(
+          revDoc.theme.pageBackgroundPatternScalePx,
+          16,
+          128,
+          48,
+        ),
+        surfaceColor: safeHex(revDoc.theme.surfaceColor, "#ffffff"),
+        surfaceAltColor: safeHex(revDoc.theme.surfaceAltColor, "#f4f6f9"),
+        textColor: safeHex(revDoc.theme.textColor, "#1a1a1a"),
+        mutedTextColor: safeHex(revDoc.theme.mutedTextColor, "#525c6b"),
+        linkColor: safeHex(revDoc.theme.linkColor, "#003399"),
+        accentColor: safeHex(revDoc.theme.accentColor, "#003399"),
+        borderColor: safeHex(revDoc.theme.borderColor, "#8b9bb4"),
+        borderStyle: revDoc.theme.borderStyle,
+        borderWidthPx: clampNum(revDoc.theme.borderWidthPx, 1, 4, 1),
+        borderRadiusPx: clampNum(revDoc.theme.borderRadiusPx, 0, 12, 0),
+        headingFont: revDoc.theme.headingFont,
+        bodyFont: revDoc.theme.bodyFont,
+        baseFontSizePx: clampNum(revDoc.theme.baseFontSizePx, 12, 18, 13),
+        lineHeight: clampNum(revDoc.theme.lineHeight, 1.2, 2.0, 1.45),
+        layoutColumns: revDoc.theme.layoutColumns,
+        sectionGapPx: clampNum(revDoc.theme.sectionGapPx, 8, 28, 12),
+        cardPaddingPx: clampNum(revDoc.theme.cardPaddingPx, 8, 24, 10),
+        contentMaxWidthPx: clampNum(revDoc.theme.contentMaxWidthPx, 680, 980, 960),
+      },
+      sectionStyles,
+      decorations: revDoc.decorations
+        .filter((d) => d.enabled)
+        .map((d) => ({
+          zone: d.zone,
+          enabled: true,
+          assetUrl: resolveSafeRelativeUrl(d.mediaId),
+          caption: typeof d.caption === "string" ? d.caption.slice(0, 120) : undefined,
+          opacity: clampNum(d.opacity, 0.1, 1.0, 1.0),
+          repeat: d.repeat ?? "no-repeat",
+          size: d.size ?? "auto",
+        })),
+    };
+
     return {
       hasCustomLayout: true,
       ...minted,
       revisionNumber: rev.revisionNumber,
       canvasBackground,
+      profileAppearance,
     };
   }
 
