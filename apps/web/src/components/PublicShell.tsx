@@ -4,9 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { brandingConfig, getDisplayTitle } from "@retro-social/branding";
+import type { DepartmentKey } from "@retro-social/themes";
 import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
 import { phase8Api } from "../lib/phase8-api";
+import { clearClientAppearanceCookie } from "../lib/themes-api";
 import { RetroIcon } from "./RetroIcon";
+import { useTheme } from "./themes/ThemeProvider";
+import {
+  ThemeBackdropStage,
+  ThemeDepartmentBanner,
+  ThemeHeaderArtwork,
+  ThemeSectionDivider,
+} from "./themes/ThemeStage";
 
 export type PublicNavKey =
   | "home"
@@ -33,7 +42,50 @@ export type PublicNavKey =
   | "login"
   | "register"
   | "verify"
-  | "security";
+  | "security"
+  | "appearance";
+
+function mapNavToDepartment(nav: PublicNavKey): DepartmentKey {
+  switch (nav) {
+    case "home":
+    case "browse":
+    case "search":
+    case "about":
+      return "home";
+    case "feed":
+    case "tags":
+      return "feed";
+    case "profile":
+    case "friends":
+    case "favorites":
+    case "layouts":
+      return "profile";
+    case "forum":
+      return "forum";
+    case "messages":
+      return "messages";
+    case "blog":
+      return "blog";
+    case "bulletins":
+      return "bulletins";
+    case "groups":
+      return "communities";
+    case "leaderboards":
+    case "progression":
+    case "achievements":
+    case "supporters":
+      return "progression";
+    case "appearance":
+      return "settings";
+    case "security":
+    case "login":
+    case "register":
+    case "verify":
+      return "auth";
+    default:
+      return "global";
+  }
+}
 
 /**
  * Exact 14-item classic horizontal navigation per Phase 3 wireframe & design system.
@@ -63,6 +115,7 @@ interface PublicShellProps {
   activeNav: PublicNavKey;
   sessionOverride?: AuthSessionResponse | null;
   onSessionChange?: (session: AuthSessionResponse | null) => void;
+  profileAreaStyle?: React.CSSProperties;
   children: React.ReactNode;
 }
 
@@ -70,11 +123,14 @@ export function PublicShell({
   activeNav,
   sessionOverride,
   onSessionChange,
+  profileAreaStyle,
   children,
 }: PublicShellProps) {
   const router = useRouter();
   const title = getDisplayTitle();
   const slogan = brandingConfig.slogan || "Your corner of the classic web";
+  const department = mapNavToDepartment(activeNav);
+  const { effectivePreferences } = useTheme();
   const [internalSession, setInternalSession] = useState<AuthSessionResponse | null>(
     sessionOverride ?? null,
   );
@@ -128,6 +184,7 @@ export function PublicShell({
       method: "POST",
       csrfToken: session?.csrfToken ?? null,
     });
+    clearClientAppearanceCookie();
     setInternalSession(null);
     onSessionChange?.(null);
     setSigningOut(false);
@@ -135,7 +192,9 @@ export function PublicShell({
   }
 
   return (
-    <>
+    <div className="ps-public-shell" data-department={department}>
+      <ThemeBackdropStage department={department} />
+
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -159,21 +218,14 @@ export function PublicShell({
                 <Link href="/profile/edit">Edit Profile</Link>
                 <Link href="/friends">Friends</Link>
                 <Link href="/favorites">Favorites</Link>
+                <Link href="/settings/appearance">Appearance</Link>
                 <Link href="/account/security">Security</Link>
                 {session.isStaff && <Link href="/admin">Admin</Link>}
                 <button
                   type="button"
                   onClick={() => void handleSignOut()}
                   disabled={signingOut}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#ffd966",
-                    cursor: "pointer",
-                    font: "inherit",
-                    fontWeight: 700,
-                    padding: 0,
-                  }}
+                  className="retro-topbar-signout"
                 >
                   {signingOut ? "Signing out..." : "Sign Out"}
                 </button>
@@ -183,6 +235,7 @@ export function PublicShell({
             <>
               <span>Welcome to {title} — Classic Social Community</span>
               <div className="retro-topbar-links">
+                <Link href="/settings/appearance">Appearance</Link>
                 <Link href="/login">Sign In</Link>
                 <Link href="/register">Register</Link>
                 <Link href="/about">Safety &amp; About</Link>
@@ -193,6 +246,7 @@ export function PublicShell({
       </div>
 
       <header className="retro-header">
+        <ThemeHeaderArtwork />
         <div className="retro-header-inner">
           <div>
             <h1 className="retro-brand-title">
@@ -201,7 +255,7 @@ export function PublicShell({
             <p className="retro-brand-slogan">{slogan}</p>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <div className="retro-header-controls">
             <form
               className="retro-topbar-search"
               role="search"
@@ -219,7 +273,7 @@ export function PublicShell({
                 placeholder="Search members..."
                 maxLength={64}
               />
-              <button type="submit" className="retro-btn" style={{ padding: "3px 8px" }}>
+              <button type="submit" className="retro-btn retro-btn-compact">
                 <RetroIcon name="search" size={13} /> Go
               </button>
             </form>
@@ -259,19 +313,77 @@ export function PublicShell({
         </ul>
       </nav>
 
-      <main id="main-content" className="retro-container">
-        {children}
-      </main>
+      {profileAreaStyle ? (
+        <div
+          className="ps-profile-fullwidth-area"
+          data-testid="profile-fullwidth-area"
+          style={profileAreaStyle}
+        >
+          <main id="main-content" className="retro-container">
+            <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
+            {children}
+          </main>
+        </div>
+      ) : (
+        <main id="main-content" className="retro-container">
+          <ThemeDepartmentBanner department={mapNavToDepartment(activeNav)} />
+          {children}
+        </main>
+      )}
+
+      <ThemeSectionDivider />
 
       <footer className="retro-footer">
         <div>
           <strong>{title}</strong> — Classic Social Community &middot;{" "}
+          <Link href="/settings/appearance">Appearance</Link> &middot;{" "}
           <Link href="/about">About &amp; Safety</Link> &middot;{" "}
           <Link href="/browse">Browse Members</Link> &middot;{" "}
           <Link href="/account/security">Account Security</Link>
         </div>
         <div>Moderation-first UGC · Server-managed HttpOnly sessions · Zero ad tracking</div>
+        {effectivePreferences.themeKey === "classic" && (
+          <div
+            className="ps-classic-badge-strip"
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              gap: "6px",
+              marginTop: "6px",
+              flexWrap: "wrap",
+            }}
+          >
+            <img
+              src="/theme-assets/classic/classic-badge-projectspace-88x31.webp"
+              alt="Project Space 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+            <img
+              src="/theme-assets/classic/classic-badge-csscustom-88x31.webp"
+              alt="CSS Custom 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+            <img
+              src="/theme-assets/classic/classic-badge-retroweb-88x31.webp"
+              alt="Retro Web 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+            <img
+              src="/theme-assets/classic/classic-badge-guestbook-88x31.webp"
+              alt="Guestbook 88x31 badge"
+              width={88}
+              height={31}
+              style={{ imageRendering: "pixelated" }}
+            />
+          </div>
+        )}
       </footer>
-    </>
+    </div>
   );
 }

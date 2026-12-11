@@ -81,6 +81,9 @@ importers:
       '@retro-social/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@retro-social/themes':
+        specifier: workspace:*
+        version: link:../../packages/themes
       '@socket.io/redis-adapter':
         specifier: ^8.3.0
         version: 8.3.0(socket.io-adapter@2.5.9)
@@ -147,7 +150,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.27.7)(tsx@4.23.15))
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
 
   apps/sandbox-renderer:
     dependencies:
@@ -169,7 +172,7 @@ importers:
         version: 5.9.3
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.27.7)(tsx@4.23.15))
 
   apps/web:
     dependencies:
@@ -200,6 +203,54 @@ importers:
       '@codemirror/view':
         specifier: ^6.44.2
         version: 6.44.2
+      '@fontsource/archivo-black':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/atkinson-hyperlegible':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/chakra-petch':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/dotgothic16':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource/ibm-plex-mono':
+        specifier: ^5.3.2
+        version: 5.3.2
+      '@fontsource/inter':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/jetbrains-mono':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/lexend':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/m-plus-rounded-1c':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/nunito':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/plus-jakarta-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/silkscreen':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/space-grotesk':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/syne':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/vt323':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/work-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@retro-social/branding':
         specifier: workspace:*
         version: link:../../packages/branding
@@ -212,6 +263,9 @@ importers:
       '@retro-social/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@retro-social/themes':
+        specifier: workspace:*
+        version: link:../../packages/themes
       '@tiptap/extension-image':
         specifier: ^3.35.2
         version: 3.35.2(@tiptap/core@3.35.2(@tiptap/pm@3.35.2))
@@ -439,6 +493,22 @@ importers:
 
   packages/shared:
     devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(tsx@4.23.15))
+
+  packages/themes:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.7
       typescript:
         specifier: ^5.7.2
         version: 5.9.3
@@ -1220,6 +1290,54 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource/archivo-black@5.3.1':
+    resolution: {integrity: sha512-SdfQ0o8JjtIANNWe9IO360wqAGlCBvNuEiQaUhL+N/34YqmEeh1jOdCkdS/Q5JGOVo7uyeRzj2Qc3j2jh6X5aA==}
+
+  '@fontsource/atkinson-hyperlegible@5.3.1':
+    resolution: {integrity: sha512-esxZKkqE3WrZbMCaOnuFD4wJQZAfB53M2q9KRgAKrE1lQl6ZOyLwfK7sl6Jw/ZWwRnCOF65SY4NksVCAhRXA9Q==}
+
+  '@fontsource/chakra-petch@5.3.1':
+    resolution: {integrity: sha512-iaiiswPq+z+jp4eNJBheTqhEnU3ykOHTqHBVYqk/g1qOJBfWAFdzTR7d1iFGmL38ZEFdNIPw7PbYkADYdwb7UA==}
+
+  '@fontsource/dotgothic16@5.3.2':
+    resolution: {integrity: sha512-/znrDde1YLdTGgNzNqil6l1sbMrUCPTBaNK5xCP9w+GBUDbbUvnWqviQi/Zh9iARNZvI2D3Fv+YgtzoEkGI/+g==}
+
+  '@fontsource/ibm-plex-mono@5.3.2':
+    resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
+
+  '@fontsource/inter@5.3.1':
+    resolution: {integrity: sha512-RaUCOltVCcHt10SO6RK5+93r+TfQkvgqZNetztdxEfEwb/+nLNGrDryDKg3giaDv5w5b9jL3WGFh4PIBUHhRHw==}
+
+  '@fontsource/jetbrains-mono@5.3.1':
+    resolution: {integrity: sha512-3OfoLKmS/+uhTMWUhJRlrzkw/1L0fFQ76nMa6KEa4XooF2vI1h8kFIf2G7LOt9GMiYnXWHBfFKwDjrpjqy/5bQ==}
+
+  '@fontsource/lexend@5.3.1':
+    resolution: {integrity: sha512-gaHeY5TWiquQA/t7G7fixNChNdzQkUv3/EV9NeqyvvYRMb0b3Bh7SrKFzwDiDV5Ln06a7LlbhMrpNTXo4C/+EA==}
+
+  '@fontsource/m-plus-rounded-1c@5.3.1':
+    resolution: {integrity: sha512-G6Ta2plpcS/OD2h2djA3kpxeuyhd36b8WEdNpb1poyhKF7PMTFC2jTuWGb250Ds6QeIZm7hB0ztlVITgZ5E/Pw==}
+
+  '@fontsource/nunito@5.3.1':
+    resolution: {integrity: sha512-3/rJbalkzyF1Hj6lXnS15AJc+B8fLWLmSGtseDLYFKaNyamJXz6fMNUMbvpnkAQShRaLiS+su5t7oap4UpvlIA==}
+
+  '@fontsource/plus-jakarta-sans@5.3.1':
+    resolution: {integrity: sha512-69CJHuzGRXTqjLASkPMomwWcv/DBC34jMnQulLyag+2hjfFtcCg8MwRcCgquIVRPx99AZq3rqvKBDOu8a/WCaQ==}
+
+  '@fontsource/silkscreen@5.3.1':
+    resolution: {integrity: sha512-NsQhXTDd00V2kmK4QdQs5SQBg6zM2aUM67yp5V2fBAiE95yYO5yR7WMJj7rC/N5tyCesZdzJBzWvcQcgvxFGXw==}
+
+  '@fontsource/space-grotesk@5.3.1':
+    resolution: {integrity: sha512-z5zh+8Ik923J2wJy51NxiDVcGEV5PAkYCXKJ4PMle6m6A6p4nIYKdTcN+MWxxRvsQG25/8Cg3FzY7gn0V9Xsnw==}
+
+  '@fontsource/syne@5.3.1':
+    resolution: {integrity: sha512-cPhbHJ+/iyB5mf/gpiQmliBY9o+PuIfIhEo3nmTdI7Xjb54Uh+zgK4eIuRIQkWGRtAYE9QprCCAUx0WBwytd3Q==}
+
+  '@fontsource/vt323@5.3.1':
+    resolution: {integrity: sha512-UM/neITYKqD6cuuc12as+f0EMMWmBSGkMJJKkqvdknrV/GMccu7fgb/2oxKJbK5N/HV9Euln7FM1X65dPeAH0Q==}
+
+  '@fontsource/work-sans@5.3.1':
+    resolution: {integrity: sha512-2bYoPZx4c6sN6gX3BpvUB/Qf0RCiI0doaTAFgrrifIww1p+mt3rV6HcKG3YF9DN79+BmxDDZ3I9brPfsridelg==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -4636,6 +4754,38 @@ snapshots:
 
   '@floating-ui/utils@0.2.12':
     optional: true
+
+  '@fontsource/archivo-black@5.3.1': {}
+
+  '@fontsource/atkinson-hyperlegible@5.3.1': {}
+
+  '@fontsource/chakra-petch@5.3.1': {}
+
+  '@fontsource/dotgothic16@5.3.2': {}
+
+  '@fontsource/ibm-plex-mono@5.3.2': {}
+
+  '@fontsource/inter@5.3.1': {}
+
+  '@fontsource/jetbrains-mono@5.3.1': {}
+
+  '@fontsource/lexend@5.3.1': {}
+
+  '@fontsource/m-plus-rounded-1c@5.3.1': {}
+
+  '@fontsource/nunito@5.3.1': {}
+
+  '@fontsource/plus-jakarta-sans@5.3.1': {}
+
+  '@fontsource/silkscreen@5.3.1': {}
+
+  '@fontsource/space-grotesk@5.3.1': {}
+
+  '@fontsource/syne@5.3.1': {}
+
+  '@fontsource/vt323@5.3.1': {}
+
+  '@fontsource/work-sans@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

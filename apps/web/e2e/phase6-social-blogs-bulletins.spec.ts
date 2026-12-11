@@ -96,11 +96,11 @@ test.describe("Phase 6: Social Feed, Blogs, Bulletins, Notifications & Governanc
       pageErrors.push(err.message);
     });
 
-    // 1. Public unauthenticated landing page remains intact & Courier New
+    // 1. Public unauthenticated landing page remains intact & Classic Verdana default
     await page.goto("/");
     await expect(page.getByText(/welcome/i).first()).toBeVisible();
     const publicFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-    expect(publicFont.toLowerCase()).toContain("courier");
+    expect(publicFont.toLowerCase()).toContain("verdana");
 
     // 2. Public /blog directory renders 2-column layout, 11-item sidebar, and 41 categories (zero SpaceHey)
     await page.goto("/blog");

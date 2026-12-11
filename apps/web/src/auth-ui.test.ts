@@ -137,7 +137,7 @@ describe("Phase 1C + 1D retro auth & MFA frontend invariants", () => {
     expect(tokensCss).not.toMatch(/fonts\.googleapis\.com|fonts\.gstatic\.com|@import\s+url/i);
 
     const globalsCss = readFileSync(join(__dirname, "app/globals.css"), "utf8");
-    expect(globalsCss).toContain("font-family: var(--font-ui);");
+    expect(globalsCss).toMatch(/font-family:\s*(?:var\(--ps-font-body,\s*)?var\(--font-ui\)\)?;/);
     expect(globalsCss).toMatch(/button,\s*input,\s*select,\s*textarea/);
     expect(globalsCss).toContain("font-family: var(--font-admin-ui);");
     expect(globalsCss).toContain("overflow-wrap: anywhere;");

@@ -54,7 +54,13 @@ export function ProfileAvatar({
   return (
     <div
       className="retro-avatar-frame"
-      style={{ width: size, height: size, fontSize: Math.max(14, Math.floor(size / 3)) }}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(14, Math.floor(size / 3)),
+        background: "#edf2f8",
+        color: "#184682",
+      }}
       aria-label={`${displayName} avatar`}
     >
       {signedUrl ? (

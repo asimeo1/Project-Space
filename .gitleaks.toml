@@ -3,7 +3,7 @@ title = "Project Space Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[allowlist]
+[[allowlists]]
 description = "Exclude local package caches, dependency stores, build artifacts, lockfiles, and review archives"
 paths = [
   '''(^|/)\.cache/''',
@@ -14,4 +14,12 @@ paths = [
   '''(^|/)dist/''',
   '''(^|/)pnpm-lock\.yaml$''',
   '''\.zip$''',
+]
+
+[[allowlists]]
+description = "Public theme asset manifest kebab-case slug identifiers (assetKey/environmentKey) false-positiving generic-api-key entropy"
+paths = ['''^apps/web/public/theme-assets/manifest\.json$''']
+regexTarget = "line"
+regexes = [
+  '''^\s*"(assetKey|environmentKey)":\s*"[a-z0-9_-]+",?$''',
 ]

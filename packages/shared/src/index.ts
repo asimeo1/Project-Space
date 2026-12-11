@@ -39,6 +39,7 @@ export type RoleAssignmentAction = "grant" | "revoke";
 export type LegalPolicyType = "terms_of_service" | "privacy_policy" | "community_standards";
 
 export * from "./studio.js";
+export * from "./profile-modules.js";
 export * from "./forums.js";
 export * from "./realtime.js";
 export * from "./progression.js";

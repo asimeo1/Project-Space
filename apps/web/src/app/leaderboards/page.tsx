@@ -147,7 +147,7 @@ export default function LeaderboardsPage() {
               className="retro-btn"
               style={{ textDecoration: "none" }}
             >
-              Pro Supporters (Phase 10)
+              Pro Supporters (Coming Soon)
             </Link>
           </div>
         </div>
@@ -189,8 +189,8 @@ export default function LeaderboardsPage() {
               alignItems: "center",
               marginBottom: "12px",
               padding: "8px",
-              background: "#f4f7fc",
-              border: "1px solid #c8d5e8",
+              background: "var(--ps-panel-muted)",
+              border: "1px solid var(--ps-panel-border)",
             }}
           >
             <input
@@ -277,58 +277,35 @@ export default function LeaderboardsPage() {
                   <div style={{ overflowX: "auto" }}>
                     <table
                       data-testid="leaderboard-table"
+                      className="retro-table"
                       style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}
                     >
                       <thead>
-                        <tr style={{ background: "#eaf0f9", textAlign: "left" }}>
-                          <th
-                            style={{ padding: "6px", border: "1px solid #c5d1e3", width: "60px" }}
-                          >
-                            Rank
-                          </th>
-                          <th style={{ padding: "6px", border: "1px solid #c5d1e3" }}>Member</th>
-                          <th style={{ padding: "6px", border: "1px solid #c5d1e3" }}>
-                            Level &amp; Rank
-                          </th>
-                          <th style={{ padding: "6px", border: "1px solid #c5d1e3" }}>Board XP</th>
-                          <th style={{ padding: "6px", border: "1px solid #c5d1e3" }}>
-                            Achievements
-                          </th>
+                        <tr style={{ textAlign: "left" }}>
+                          <th style={{ padding: "6px", width: "60px" }}>Rank</th>
+                          <th style={{ padding: "6px" }}>Member</th>
+                          <th style={{ padding: "6px" }}>Level &amp; Rank</th>
+                          <th style={{ padding: "6px" }}>Board XP</th>
+                          <th style={{ padding: "6px" }}>Achievements</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.entries.map((row) => (
                           <tr key={row.userId}>
-                            <td
-                              style={{
-                                padding: "6px",
-                                border: "1px solid #dce4f0",
-                                fontWeight: 700,
-                              }}
-                            >
-                              #{row.rankPosition}
-                            </td>
-                            <td style={{ padding: "6px", border: "1px solid #dce4f0" }}>
+                            <td style={{ padding: "6px", fontWeight: 700 }}>#{row.rankPosition}</td>
+                            <td style={{ padding: "6px" }}>
                               <Link href={`/u/${encodeURIComponent(row.username)}`}>
                                 <strong>{row.displayName}</strong>
                               </Link>{" "}
                               <span className="retro-help">@{row.username}</span>
                             </td>
-                            <td style={{ padding: "6px", border: "1px solid #dce4f0" }}>
+                            <td style={{ padding: "6px" }}>
                               Level {row.currentLevel} &middot; {row.rankName}
                             </td>
-                            <td
-                              style={{
-                                padding: "6px",
-                                border: "1px solid #dce4f0",
-                                fontWeight: 700,
-                              }}
-                            >
+                            <td style={{ padding: "6px", fontWeight: 700 }}>
                               {row.scoreXp.toLocaleString()} XP
                             </td>
-                            <td style={{ padding: "6px", border: "1px solid #dce4f0" }}>
-                              {row.achievementsEarnedCount}
-                            </td>
+                            <td style={{ padding: "6px" }}>{row.achievementsEarnedCount}</td>
                           </tr>
                         ))}
                       </tbody>

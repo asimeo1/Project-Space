@@ -7,7 +7,7 @@ export default function SupportersPage() {
       title="Pro Supporters"
       plannedPhase="Phase 10"
       icon="crown"
-      summary="Optional Pro Supporter memberships, badges, and ad-free community funding launch in Phase 10. No payment collection is active in Phase 3."
+      summary="Optional Pro Supporter memberships, badges, and ad-free community funding are not open yet. No payment collection is active."
     />
   );
 }

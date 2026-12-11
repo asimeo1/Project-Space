@@ -93,10 +93,10 @@ test.describe("Phase 4: Global Courier New Typography, Profile Studio & Adversar
       }
     });
 
-    // 1. Verify global Courier New typography on landing page
+    // 1. Verify Classic theme default Verdana/Tahoma/Arial typography on landing page
     await page.goto("/");
     const bodyFont = await page.evaluate(() => getComputedStyle(document.body).fontFamily);
-    expect(bodyFont.toLowerCase()).toContain("courier new");
+    expect(bodyFont.toLowerCase()).toContain("verdana");
 
     // 2. Unauthenticated user visiting /profile/studio sees Sign In prompt & API denies 401
     await page.goto("/profile/studio");

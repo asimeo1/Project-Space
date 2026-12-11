@@ -324,6 +324,7 @@ export function ContactPanel({
   return (
     <section
       className="retro-panel"
+      data-protected-host-panel="true"
       aria-label={`Contacting ${targetDisplayName}`}
       data-protected-panel="contact"
     >

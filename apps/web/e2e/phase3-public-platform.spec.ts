@@ -136,10 +136,12 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
       0,
     );
 
-    // Navigate to honest Phase 10 destination and Phase 4 layouts destination
+    // Navigate to honest upcoming destination and layouts destination (no developer phase labels)
     await viewMore.click();
     await expect(page).toHaveURL(/\/leaderboards\/supporters/);
-    await expect(page.getByText(/Phase 10/i).first()).toBeVisible();
+    await expect(page.getByText(/Coming Soon/i).first()).toBeVisible();
+    await expect(page.getByText(/Not Open Yet/i).first()).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(/Phase 10/i);
 
     await page.goto("/layouts");
     await expect(page.getByText(/Community Profile Layouts/i).first()).toBeVisible();

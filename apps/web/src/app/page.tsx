@@ -7,6 +7,8 @@ import { LoginForm } from "../components/LoginForm";
 import { ProfileAvatar } from "../components/ProfileAvatar";
 import { PublicShell } from "../components/PublicShell";
 import { RetroIcon } from "../components/RetroIcon";
+import { useTheme } from "../components/themes/ThemeProvider";
+import { ThemePanelOrnaments, buildNineSliceStyle } from "../components/themes/ThemeStage";
 import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
 import { publicApiRequest, type LandingShowcasesResponse } from "../lib/public-api";
 
@@ -45,6 +47,8 @@ const SUPPORTER_SLOT_LABELS = [
  */
 export default function HomePage() {
   const title = getDisplayTitle();
+  const { getSlotAsset } = useTheme();
+  const panelFrameStyle = buildNineSliceStyle(getSlotAsset("panel_frame_9slice"));
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [loadingSession, setLoadingSession] = useState(true);
   const [showcases, setShowcases] = useState<LandingShowcasesResponse | null>(null);
@@ -87,7 +91,9 @@ export default function HomePage() {
         className="retro-panel"
         aria-labelledby="heading-top-supporters"
         data-section="top-pro-supporters"
+        style={panelFrameStyle}
       >
+        <ThemePanelOrnaments />
         <div className="retro-panel-header retro-panel-header-flex">
           <h2 id="heading-top-supporters" style={{ margin: 0, fontSize: "12.5px" }}>
             <RetroIcon name="crown" size={15} /> Top Pro Supporters
@@ -122,9 +128,15 @@ export default function HomePage() {
                       </Link>
                     </div>
                   ) : (
-                    <div style={{ padding: "8px 4px", fontSize: "11px", color: "#555555" }}>
+                    <div
+                      style={{
+                        padding: "8px 4px",
+                        fontSize: "11px",
+                        color: "var(--color-text-muted)",
+                      }}
+                    >
                       <div style={{ fontWeight: 700, marginBottom: "3px" }}>Open Slot</div>
-                      <div>Phase 10 Pro Supporter rankings pending</div>
+                      <div>Supporter rankings opening soon</div>
                     </div>
                   )}
                 </div>
@@ -132,8 +144,8 @@ export default function HomePage() {
             })}
           </div>
           <p className="retro-help" style={{ marginTop: "8px" }}>
-            <strong>Honest Status:</strong> Pro Supporter memberships and verified rankings launch
-            in <strong>Phase 10</strong>. No simulated supporters or spend metrics are displayed.
+            Pro Supporter memberships and verified rankings are not open yet. No simulated
+            supporters or spend metrics are displayed.
           </p>
         </div>
       </section>
@@ -145,7 +157,7 @@ export default function HomePage() {
         data-section="welcome-and-auth"
       >
         <aside>
-          <div className="retro-panel">
+          <div className="retro-panel" style={panelFrameStyle}>
             <div className="retro-panel-header">
               <RetroIcon name="lock" size={14} />{" "}
               {session?.authenticated ? "Signed-In Member" : "Member Sign In"}
@@ -161,7 +173,13 @@ export default function HomePage() {
                     Signed in as <strong>{session.account.displayName}</strong> (
                     <code>@{session.account.username}</code>)
                   </p>
-                  <p style={{ margin: "0 0 10px", fontSize: "11px", color: "#444444" }}>
+                  <p
+                    style={{
+                      margin: "0 0 10px",
+                      fontSize: "11px",
+                      color: "var(--color-text-muted)",
+                    }}
+                  >
                     Status: <span className="retro-badge">{session.account.accountStatus}</span>
                   </p>
                   <div className="retro-actions">
@@ -210,7 +228,7 @@ export default function HomePage() {
         </aside>
 
         <div>
-          <div className="retro-panel">
+          <div className="retro-panel" style={panelFrameStyle}>
             <div className="retro-panel-header retro-panel-header-warm">
               <RetroIcon name="sparkle" size={14} /> Welcome to {title}
             </div>
@@ -234,9 +252,8 @@ export default function HomePage() {
                 </Link>
               </div>
               <p className="retro-help" style={{ margin: 0 }}>
-                Phase 3 Standard Profiles, Friends, Top Friends, Favorites, Blocks, and Member
-                Discovery are live — protected by Phase 2 Universal Moderation and server-side
-                privacy enforcement.
+                Customize your profile, connect with Friends and Top Friends, share blogs and
+                bulletins, and explore community forums with built-in privacy and safety tools.
               </p>
             </div>
           </div>
@@ -324,7 +341,9 @@ export default function HomePage() {
                     >
                       {member.displayName}
                     </Link>
-                    <div style={{ fontSize: "11px", color: "#555555" }}>@{member.username}</div>
+                    <div style={{ fontSize: "11px", color: "var(--color-text-muted)" }}>
+                      @{member.username}
+                    </div>
                     {member.headline && (
                       <p style={{ margin: "4px 0 0", fontSize: "11.5px" }}>{member.headline}</p>
                     )}
@@ -350,27 +369,43 @@ export default function HomePage() {
         <div className="retro-panel-body">
           <div className="retro-pillars-grid">
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-text-primary)",
+                }}
+              >
                 <RetroIcon name="palette" size={14} /> Classic Personal Profiles
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
-                Build your standard profile with About Me, Who I&apos;d Like to Meet, Interests,
-                Music, Movies, Gaming, and Top Friends. Full sandboxed HTML/CSS themes arrive in
-                Phase 4.
+                Build your personal profile with About Me, Who I&apos;d Like to Meet, Interests,
+                Music, Movies, Gaming, Top Friends, and custom HTML/CSS layouts in Profile Studio.
               </p>
             </div>
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-text-primary)",
+                }}
+              >
                 <RetroIcon name="shield" size={14} /> Safety &amp; Moderation First
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>
-                Every profile update and uploaded avatar passes through our Phase 2 quarantine and
-                moderation gateway before becoming publicly visible. Blocking immediately severs all
-                social connections.
+                Every profile update and uploaded avatar is checked by our safety filters before
+                becoming publicly visible. Blocking immediately severs all social connections.
               </p>
             </div>
             <div className="retro-pillar-box">
-              <h3 style={{ margin: "0 0 6px", fontSize: "12.5px", color: "#18315c" }}>
+              <h3
+                style={{
+                  margin: "0 0 6px",
+                  fontSize: "12.5px",
+                  color: "var(--ps-text-primary)",
+                }}
+              >
                 <RetroIcon name="lock" size={14} /> Privacy &amp; Minor Protection
               </h3>
               <p style={{ margin: 0, fontSize: "11.5px" }}>

@@ -90,6 +90,7 @@ export default tseslint.config(
       "packages/shared/**/*.{ts,tsx,js,jsx,mjs,cjs}",
       "packages/branding/**/*.{ts,tsx,js,jsx,mjs,cjs}",
       "packages/design-tokens/**/*.{ts,tsx,js,jsx,mjs,cjs}",
+      "packages/themes/**/*.{ts,tsx,js,jsx,mjs,cjs}",
       "packages/logger/**/*.{ts,tsx,js,jsx,mjs,cjs}",
     ],
     rules: {

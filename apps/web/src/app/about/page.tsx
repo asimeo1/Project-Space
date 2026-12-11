@@ -26,9 +26,9 @@ export default function AboutPage() {
           </h3>
           <ul style={{ margin: "0 0 12px", paddingLeft: "18px" }}>
             <li>
-              <strong>Universal Pre-Publication Moderation:</strong> Profile text edits and uploaded
-              avatars/banners pass through Phase 2 quarantine and automated/human moderation before
-              appearing publicly.
+              <strong>Pre-Publication Safety Review:</strong> Profile text edits and uploaded
+              avatars/banners pass through automated and human safety checks before appearing
+              publicly.
             </li>
             <li>
               <strong>Fail-Closed Minor Protection:</strong> Age assurance boundaries automatically
