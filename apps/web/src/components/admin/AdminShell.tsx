@@ -29,6 +29,7 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/communities", label: "Communities" },
   { href: "/admin/progression", label: "Progression" },
   { href: "/admin/themes", label: "Global Themes" },
+  { href: "/admin/finance", label: "Finance" },
   { href: "/admin/cases", label: "Moderation Cases" },
   { href: "/admin/enforcements", label: "Enforcement Actions" },
   { href: "/admin/appeals", label: "Appeals" },

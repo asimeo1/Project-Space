@@ -217,6 +217,31 @@ const API_MUTABLE_TABLES = [
   "portfolio_items",
   "portfolio_item_media",
   "portfolio_item_engagements",
+  "payment_products",
+  "payment_pricing_versions",
+  "payment_provider_configs",
+  "financial_config_revisions",
+  "exchange_rate_snapshots",
+  "crypto_receiving_destinations",
+  "payment_invoices",
+  "crypto_address_allocations",
+  "payment_attempts",
+  "payment_provider_events",
+  "crypto_blockchain_observations",
+  "crypto_transaction_allocations",
+  "financial_ledger_accounts",
+  "payment_exceptions",
+  "payment_security_signals",
+  "payment_refunds",
+  "payment_disputes",
+  "membership_entitlement_grants",
+  "supporter_milestone_configs",
+  "supporter_recognition_profiles",
+  "supporter_leaderboard_snapshots",
+  "supporter_leaderboard_entries",
+  "discord_account_links",
+  "discord_sync_jobs",
+  "payment_support_cases",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -232,6 +257,10 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "xp_ledger",
   "progression_admin_actions",
   "theme_admin_actions",
+  "payment_verification_records",
+  "financial_ledger_transactions",
+  "financial_ledger_postings",
+  "financial_audit_events",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -269,6 +298,11 @@ const OPS_READONLY_METADATA_TABLES = [
   "global_themes",
   "global_theme_versions",
   "global_theme_assets",
+  "payment_products",
+  "payment_pricing_versions",
+  "payment_provider_configs",
+  "financial_ledger_accounts",
+  "supporter_milestone_configs",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -961,6 +995,19 @@ export async function provisionDatabaseRoles(
     await client.query(
       `GRANT SELECT ON "app"."portfolio_item_media", "app"."portfolio_item_engagements" TO ${workerIdent}`,
     );
+    // Phase 10 Financial, Entitlement, Blockchain Monitoring, Supporter Leaderboard & Discord Sync worker grants:
+    // Strict least-privilege: append-only ledger & audit tables get INSERT+SELECT ONLY (zero UPDATE/DELETE);
+    // zero access to account credentials, sessions, MFA secrets, private messages, or drafts.
+    await client.query(
+      `GRANT SELECT ON "app"."payment_products", "app"."payment_pricing_versions", "app"."financial_ledger_accounts", "app"."supporter_milestone_configs", "app"."crypto_receiving_destinations", "app"."crypto_address_allocations", "app"."exchange_rate_snapshots" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT ON "app"."payment_verification_records", "app"."financial_ledger_transactions", "app"."financial_ledger_postings", "app"."financial_audit_events" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs" TO ${workerIdent}`,
+    );
+    await client.query(`GRANT DELETE ON "app"."supporter_leaderboard_entries" TO ${workerIdent}`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

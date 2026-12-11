@@ -85,11 +85,20 @@ export class StudioAssetsService {
   private seededOnce = false;
   private achievementEntitlementChecker:
     ((userId: string, assetSlug: string) => Promise<boolean>) | null = null;
+  private supporterEntitlementChecker:
+    ((userId: string, entitlementTier: string, assetSlug: string) => Promise<boolean>) | null =
+    null;
 
   setAchievementEntitlementChecker(
     fn: (userId: string, assetSlug: string) => Promise<boolean>,
   ): void {
     this.achievementEntitlementChecker = fn;
+  }
+
+  setSupporterEntitlementChecker(
+    fn: (userId: string, entitlementTier: string, assetSlug: string) => Promise<boolean>,
+  ): void {
+    this.supporterEntitlementChecker = fn;
   }
 
   async isAssetEntitledForUser(
@@ -99,9 +108,12 @@ export class StudioAssetsService {
   ): Promise<boolean> {
     if (isAssetTierEntitledForUser(entitlementTier)) return true;
     // Phase 9 unlocks `achievement`-tier cosmetic assets when genuinely earned.
-    // `pro_supporter` remains STRICTLY FAIL-CLOSED until Phase 10 billing launch!
     if (entitlementTier === "achievement" && userId && this.achievementEntitlementChecker) {
       return this.achievementEntitlementChecker(userId, assetSlug);
+    }
+    // Phase 10 unlocks `pro_supporter` & milestone collections when backed by active entitlement grants.
+    if (entitlementTier === "pro_supporter" && userId && this.supporterEntitlementChecker) {
+      return this.supporterEntitlementChecker(userId, entitlementTier, assetSlug);
     }
     return false;
   }

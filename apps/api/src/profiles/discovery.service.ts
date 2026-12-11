@@ -15,6 +15,42 @@ export interface MemberDirectoryCard {
 const DEFAULT_NEW_MEMBER_WINDOW_DAYS = 7;
 
 export class DiscoveryService {
+  private supporterLeaderboardProvider:
+    | ((viewerUserId: string | null) => Promise<
+        Array<{
+          rank: number;
+          userId: string;
+          username: string | null;
+          displayName: string;
+          avatarUrl: string | null;
+          isAnonymous: boolean;
+          hasProBadge: boolean;
+          highestMilestoneSlug: string | null;
+          highestMilestoneName: string | null;
+          recognizedUsdMinor: number | null;
+        }>
+      >)
+    | null = null;
+
+  setSupporterLeaderboardProvider(
+    fn: (viewerUserId: string | null) => Promise<
+      Array<{
+        rank: number;
+        userId: string;
+        username: string | null;
+        displayName: string;
+        avatarUrl: string | null;
+        isAnonymous: boolean;
+        hasProBadge: boolean;
+        highestMilestoneSlug: string | null;
+        highestMilestoneName: string | null;
+        recognizedUsdMinor: number | null;
+      }>
+    >,
+  ): void {
+    this.supporterLeaderboardProvider = fn;
+  }
+
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly visibilityPolicy: ProfileVisibilityPolicyService,
@@ -282,17 +318,20 @@ export class DiscoveryService {
       });
     }
 
+    const supporterItems = this.supporterLeaderboardProvider
+      ? await this.supporterLeaderboardProvider(viewerId).catch(() => [])
+      : [];
+
     return {
       topProSupporters: {
         slots: 5,
-        phase10Pending: true,
-        statusLabel: "Phase 10 Monetization & Pro Supporter Rankings Not Yet Enabled",
-        items: [] as Array<{
-          rank: number;
-          username: string;
-          displayName: string;
-          avatarUrl: string | null;
-        }>,
+        phase10Pending: false,
+        title: "Top Project Space Supporters",
+        statusLabel:
+          supporterItems.length > 0
+            ? `${supporterItems.length} of 5 verified supporter slots filled`
+            : "Open supporter spotlight — verified adult supporters who opt in appear here.",
+        items: supporterItems,
       },
       newMembers: {
         slots: 3,

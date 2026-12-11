@@ -469,6 +469,89 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     key: "themes.audit.read",
     description: "Inspect append-only global theme administrative audit history",
   },
+  // Phase 10: Narrowly scoped Financial Administration & Security RBAC (zero default moderator access)
+  {
+    key: "finance.overview.read",
+    description: "Inspect authoritative financial overview metrics and provider/blockchain health",
+  },
+  {
+    key: "finance.transactions.read",
+    description: "Inspect individual verified transactions, ledger postings, and supporter totals",
+  },
+  {
+    key: "finance.invoices.read",
+    description: "Inspect payment invoices, attempts, and verification evidence",
+  },
+  {
+    key: "finance.support.manage",
+    description:
+      "Triage and respond to member payment support cases without altering ledger balances",
+  },
+  {
+    key: "finance.reconcile.execute",
+    description:
+      "Execute evidence-backed manual payment reconciliation and complimentary Pro grants (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.refunds.request",
+    description: "Submit full or partial refund requests for independent approval (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.refunds.approve",
+    description:
+      "Approve and submit refunds or record externally verified crypto refunds (separation of duties, step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.disputes.manage",
+    description:
+      "Manage payment disputes, chargeback evidence, and dispute resolution reconciliation",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.reports.read",
+    description: "Query filtered financial reports and reconciliation summaries",
+  },
+  {
+    key: "finance.reports.export",
+    description: "Generate formula-safe audited financial CSV/JSON exports (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.products.configure",
+    description: "Manage versioned Pro pricing, support presets, and product terms (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.rewards.configure",
+    description:
+      "Configure supporter milestones, reward bundles, and commercial quota versions (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.destinations.manage",
+    description:
+      "Propose and approve watch-only cryptocurrency receiving destinations (owner-level, dual approval, step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.providers.configure",
+    description:
+      "Configure payment provider availability, maintenance switches, and confirmation policies (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.security.investigate",
+    description:
+      "Inspect confidential payment security signals, holds, and fraud escalations (step-up MFA)",
+    requiresStepUp: true,
+  },
+  {
+    key: "finance.audit.read",
+    description: "Inspect immutable financial audit events and configuration approval history",
+  },
   { key: "audit.read", description: "Inspect privileged administrative audit logs" },
 ] as const;
 
@@ -500,8 +583,10 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
     key: ROLE_KEYS.superAdmin,
     name: "Super Administrator",
     description:
-      "Senior administrator excluding owner-only destructive platform configuration controls (proposed default).",
-    permissions: ALL_PERMISSION_KEYS.filter((k) => k !== "platform.config"),
+      "Senior administrator excluding owner-only destructive platform configuration and receiving wallet controls (proposed default).",
+    permissions: ALL_PERMISSION_KEYS.filter(
+      (k) => k !== "platform.config" && k !== "finance.destinations.manage",
+    ),
   },
   {
     key: ROLE_KEYS.admin,
@@ -686,19 +771,21 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
     key: ROLE_KEYS.supportAgent,
     name: "Support Agent",
     description:
-      "Account support with basic lookup, session revocation, and non-privileged profile help (proposed default).",
+      "Account support with basic lookup, session revocation, and non-privileged profile/payment support help (proposed default).",
     permissions: [
       "users.lookup.basic",
       "users.edit.limited",
       "users.sessions.revoke",
       "progression.ledger.read",
+      "finance.invoices.read",
+      "finance.support.manage",
     ],
   },
   {
     key: ROLE_KEYS.businessAnalyst,
     name: "Business Analyst",
     description:
-      "Aggregated non-PII business metrics and billing read access only (proposed default).",
+      "Aggregated non-PII business metrics and billing/financial read access only (proposed default).",
     permissions: [
       "analytics.aggregated",
       "billing.read",
@@ -708,6 +795,8 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "communities.overview.read",
       "communities.analytics.read",
       "progression.overview.read",
+      "finance.overview.read",
+      "finance.reports.read",
     ],
   },
   {

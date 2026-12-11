@@ -43,3 +43,4 @@ export * from "./profile-modules.js";
 export * from "./forums.js";
 export * from "./realtime.js";
 export * from "./progression.js";
+export * from "./payments.js";

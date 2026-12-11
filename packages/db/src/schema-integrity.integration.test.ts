@@ -429,7 +429,7 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       // 5. Upgrade forward from approved foundation 0003 -> 0004..0015 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4 + 5 + 6)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(23);
+      expect(afterLatest.migrations).toHaveLength(24);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -585,6 +585,36 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "portfolio_items",
           "profile_guestbook_entries",
           "profile_page_translations",
+          // Phase 10: Payments, Lifetime Pro, Watch-Only Crypto, Supporter Ecosystem & Financial Admin (29 tables)
+          "payment_products",
+          "payment_pricing_versions",
+          "payment_provider_configs",
+          "financial_config_revisions",
+          "exchange_rate_snapshots",
+          "crypto_receiving_destinations",
+          "payment_invoices",
+          "crypto_address_allocations",
+          "payment_attempts",
+          "payment_provider_events",
+          "crypto_blockchain_observations",
+          "crypto_transaction_allocations",
+          "payment_verification_records",
+          "financial_ledger_accounts",
+          "financial_ledger_transactions",
+          "financial_ledger_postings",
+          "payment_exceptions",
+          "payment_security_signals",
+          "payment_refunds",
+          "payment_disputes",
+          "membership_entitlement_grants",
+          "supporter_milestone_configs",
+          "supporter_recognition_profiles",
+          "supporter_leaderboard_snapshots",
+          "supporter_leaderboard_entries",
+          "discord_account_links",
+          "discord_sync_jobs",
+          "payment_support_cases",
+          "financial_audit_events",
         ].sort(),
       );
 

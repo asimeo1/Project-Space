@@ -1,0 +1,785 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { AdminShell, useAdminContext } from "../../../components/admin/AdminShell";
+import { financeAdminRequest, formatUsdMinor } from "../../../lib/payments-api";
+
+type FinanceAdminViewKey =
+  | "overview"
+  | "ledger_integrity"
+  | "transactions"
+  | "invoices"
+  | "invoice_inspector"
+  | "pro_members"
+  | "complimentary_pro"
+  | "supporters"
+  | "crypto_invoices"
+  | "exchange_rates"
+  | "exceptions"
+  | "support_cases"
+  | "manual_reconcile"
+  | "refunds"
+  | "disputes"
+  | "entitlements"
+  | "discord_sync"
+  | "receiving_wallets"
+  | "providers"
+  | "products_pricing"
+  | "security_alerts"
+  | "audit_exports";
+
+const FINANCE_VIEWS: ReadonlyArray<{ id: FinanceAdminViewKey; label: string }> = [
+  { id: "overview", label: "1. Financial Overview" },
+  { id: "ledger_integrity", label: "2. Ledger Integrity" },
+  { id: "transactions", label: "3. Transactions" },
+  { id: "invoices", label: "4. Invoices" },
+  { id: "invoice_inspector", label: "5. Invoice Inspector" },
+  { id: "pro_members", label: "6. Pro Memberships" },
+  { id: "complimentary_pro", label: "7. Complimentary Pro" },
+  { id: "supporters", label: "8. Supporters & Tiers" },
+  { id: "crypto_invoices", label: "9. Crypto Invoices" },
+  { id: "exchange_rates", label: "10. Rate Snapshots" },
+  { id: "exceptions", label: "11. Payment Exceptions" },
+  { id: "support_cases", label: "12. Support Cases" },
+  { id: "manual_reconcile", label: "13. Manual Reconcile" },
+  { id: "refunds", label: "14. Refunds (2-Step)" },
+  { id: "disputes", label: "15. Disputes & Chargebacks" },
+  { id: "entitlements", label: "16. Entitlement Grants" },
+  { id: "discord_sync", label: "17. Discord Sync Jobs" },
+  { id: "receiving_wallets", label: "18. Watch-Only Wallets" },
+  { id: "providers", label: "19. Provider Configs" },
+  { id: "products_pricing", label: "20. Products & Pricing" },
+  { id: "security_alerts", label: "21. Security Alerts" },
+  { id: "audit_exports", label: "22. Audit Logs & CSV" },
+];
+
+function FinanceAdminWorkspace() {
+  const { rbac, openStepUpDialog } = useAdminContext();
+  const [activeView, setActiveView] = useState<FinanceAdminViewKey>("overview");
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const [overview, setOverview] = useState<Record<string, unknown> | null>(null);
+  const [transactions, setTransactions] = useState<Array<Record<string, unknown>>>([]);
+  const [invoices, setInvoices] = useState<Array<Record<string, unknown>>>([]);
+  const [inspectedInvoiceId, setInspectedInvoiceId] = useState("");
+  const [inspectedInvoice, setInspectedInvoice] = useState<Record<string, unknown> | null>(null);
+  const [supportersData, setSupportersData] = useState<Record<string, unknown> | null>(null);
+  const [exceptionsData, setExceptionsData] = useState<Record<string, unknown> | null>(null);
+  const [refundsDisputes, setRefundsDisputes] = useState<Record<string, unknown> | null>(null);
+  const [entitlementsDiscord, setEntitlementsDiscord] = useState<Record<string, unknown> | null>(
+    null,
+  );
+  const [configData, setConfigData] = useState<Record<string, unknown> | null>(null);
+  const [auditLogs, setAuditLogs] = useState<Array<Record<string, unknown>>>([]);
+  const [exportedCsv, setExportedCsv] = useState<string | null>(null);
+
+  // Forms for privileged step-up actions
+  const [compUserId, setCompUserId] = useState("");
+  const [compReason, setCompReason] = useState("");
+  const [recInvoiceId, setRecInvoiceId] = useState("");
+  const [recEvidence, setRecEvidence] = useState("");
+  const [recAmountMinor, setRecAmountMinor] = useState("500");
+  const [recReason, setRecReason] = useState("");
+  const [refInvoiceId, setRefInvoiceId] = useState("");
+  const [refKind, setRefKind] = useState<"full" | "partial">("full");
+  const [refAmountMinor, setRefAmountMinor] = useState("500");
+  const [refReason, setRefReason] = useState("");
+  const [refTxHash, setRefTxHash] = useState("");
+
+  const loadViewData = useCallback(async (view: FinanceAdminViewKey) => {
+    setLoading(true);
+    setErrorMsg(null);
+
+    if (view === "overview" || view === "ledger_integrity" || view === "security_alerts") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/overview");
+      if (res.ok) setOverview(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "transactions") {
+      const res = await financeAdminRequest<{ items: Array<Record<string, unknown>> }>(
+        "/transactions?limit=50",
+      );
+      if (res.ok) setTransactions(res.data.items);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "invoices" || view === "crypto_invoices") {
+      const qs = view === "crypto_invoices" ? "?cryptoOnly=true&limit=50" : "?limit=50";
+      const res = await financeAdminRequest<{ items: Array<Record<string, unknown>> }>(
+        `/invoices${qs}`,
+      );
+      if (res.ok) setInvoices(res.data.items);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "pro_members" || view === "supporters" || view === "complimentary_pro") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/supporters");
+      if (res.ok) setSupportersData(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "exceptions" || view === "support_cases") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/exceptions");
+      if (res.ok) setExceptionsData(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "refunds" || view === "disputes") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/refunds-disputes");
+      if (res.ok) setRefundsDisputes(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "entitlements" || view === "discord_sync") {
+      const res = await financeAdminRequest<Record<string, unknown>>("/entitlements-discord");
+      if (res.ok) setEntitlementsDiscord(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (
+      view === "receiving_wallets" ||
+      view === "providers" ||
+      view === "products_pricing" ||
+      view === "exchange_rates"
+    ) {
+      const res = await financeAdminRequest<Record<string, unknown>>("/config");
+      if (res.ok) setConfigData(res.data);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else if (view === "audit_exports") {
+      const res = await financeAdminRequest<{ items: Array<Record<string, unknown>> }>(
+        "/audit-logs?limit=100",
+      );
+      if (res.ok) setAuditLogs(res.data.items);
+      else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    }
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    if (rbac) {
+      void loadViewData(activeView);
+    }
+  }, [rbac, activeView, loadViewData]);
+
+  async function handleInspectInvoice(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inspectedInvoiceId.trim()) return;
+    setErrorMsg(null);
+    const res = await financeAdminRequest<Record<string, unknown>>(
+      `/invoices/${encodeURIComponent(inspectedInvoiceId.trim())}`,
+    );
+    if (res.ok) setInspectedInvoice(res.data);
+    else setErrorMsg(`${res.error.code}: ${res.error.message}`);
+  }
+
+  async function handleGrantCompPro(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest("/complimentary-pro", {
+      method: "POST",
+      csrfToken: rbac.csrfToken,
+      body: { targetUserId: compUserId.trim(), reason: compReason.trim() },
+    });
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg("Complimentary Pro granted ($0 supporter credit; audited).");
+      setCompUserId("");
+      setCompReason("");
+      await loadViewData("complimentary_pro");
+    }
+  }
+
+  async function handleManualReconcile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest("/reconcile", {
+      method: "POST",
+      csrfToken: rbac.csrfToken,
+      body: {
+        invoiceId: recInvoiceId.trim(),
+        evidenceRef: recEvidence.trim(),
+        verifiedAmountMinor: Number(recAmountMinor),
+        reason: recReason.trim(),
+      },
+    });
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg("Manual reconciliation verified, recorded in ledger, and audited.");
+      setRecInvoiceId("");
+      setRecEvidence("");
+      setRecReason("");
+    }
+  }
+
+  async function handleRequestRefund(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rbac?.csrfToken) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    const res = await financeAdminRequest("/refunds/request", {
+      method: "POST",
+      csrfToken: rbac.csrfToken,
+      body: {
+        invoiceId: refInvoiceId.trim(),
+        refundKind: refKind,
+        amountMinor: Number(refAmountMinor),
+        reason: refReason.trim(),
+        externalCryptoTxHash: refTxHash.trim() || undefined,
+      },
+    });
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setStatusMsg("Refund request submitted for independent second-staff approval.");
+      setRefInvoiceId("");
+      setRefReason("");
+      setRefTxHash("");
+      await loadViewData("refunds");
+    }
+  }
+
+  async function handleExportCsv() {
+    setErrorMsg(null);
+    const res = await financeAdminRequest<{ filename: string; rowCount: number; csv: string }>(
+      "/reports/export.csv",
+    );
+    if (!res.ok) {
+      if (res.error.code === "MFA_STEP_UP_REQUIRED") openStepUpDialog();
+      setErrorMsg(`${res.error.code}: ${res.error.message}`);
+    } else {
+      setExportedCsv(res.data.csv);
+      setStatusMsg(`Exported ${res.data.rowCount} formula-sanitized rows (${res.data.filename}).`);
+    }
+  }
+
+  const hasFinanceRead = rbac?.permissions.some((p) => p.startsWith("finance.")) ?? false;
+
+  if (rbac && !hasFinanceRead) {
+    return (
+      <div className="admin-panel" role="alert" data-testid="finance-rbac-denied">
+        <div className="admin-panel-head">
+          <h2 className="admin-panel-title">Financial Administration Access Denied</h2>
+          <span className="admin-badge admin-badge-danger">FINANCE_RBAC_REQUIRED</span>
+        </div>
+        <div className="admin-panel-body">
+          <p style={{ marginTop: 0 }}>
+            Your staff roles ({rbac.roleKeys.join(", ")}) do not include any <code>finance.*</code>{" "}
+            permissions. Moderators and non-financial staff have zero default access to financial
+            data or reconciliation workflows.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="finance-admin-workspace">
+      <div className="admin-panel" style={{ marginBottom: 12 }}>
+        <div className="admin-panel-head">
+          <h2 className="admin-panel-title">
+            Financial Administration — Isolated Verdana Portal (22 Operational Views)
+          </h2>
+          <span className="admin-badge">Zero Global Public Themes · Strict RBAC + Step-Up MFA</span>
+        </div>
+        <div className="admin-panel-body">
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "6px",
+            }}
+          >
+            {FINANCE_VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                data-testid={`finance-view-${v.id}`}
+                className={`admin-btn ${activeView === v.id ? "" : "admin-btn-secondary"}`}
+                onClick={() => setActiveView(v.id)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="admin-banner admin-banner-error" role="alert" style={{ marginBottom: 10 }}>
+          {errorMsg}
+        </div>
+      )}
+      {statusMsg && (
+        <div className="admin-banner" role="status" style={{ marginBottom: 10 }}>
+          {statusMsg}
+        </div>
+      )}
+
+      {loading && (
+        <div className="admin-panel">
+          <div className="admin-panel-body">Loading server-authoritative financial data...</div>
+        </div>
+      )}
+
+      {!loading &&
+        (activeView === "overview" ||
+          activeView === "ledger_integrity" ||
+          activeView === "security_alerts") &&
+        overview && (
+          <div className="admin-panel" data-testid="finance-panel-overview">
+            <div className="admin-panel-head">
+              <h3 className="admin-panel-title">
+                {activeView === "ledger_integrity"
+                  ? "Double-Entry Ledger Integrity & Trial Balance"
+                  : activeView === "security_alerts"
+                    ? "Financial Security Signals & Open Exception Queue"
+                    : "Financial Overview (Genuine vs Synthetic Strictly Separated)"}
+              </h3>
+              <button
+                type="button"
+                className="admin-btn admin-btn-secondary"
+                onClick={() => void loadViewData(activeView)}
+              >
+                Refresh
+              </button>
+            </div>
+            <div className="admin-panel-body">
+              <pre
+                className="admin-mono"
+                style={{
+                  background: "#f4f7fb",
+                  padding: "10px",
+                  border: "1px solid #cbd5e1",
+                  overflowX: "auto",
+                  fontSize: "11.5px",
+                }}
+              >
+                {JSON.stringify(overview, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+
+      {!loading && activeView === "transactions" && (
+        <div className="admin-panel" data-testid="finance-panel-transactions">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              Append-Only Double-Entry Ledger Transactions ({transactions.length})
+            </h3>
+          </div>
+          <div className="admin-panel-body" style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+              <thead>
+                <tr style={{ background: "#eef3fa", textAlign: "left" }}>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>ID</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Type</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Provider</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Env / Synthetic</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Occurred</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.map((t) => (
+                  <tr key={String(t.id)}>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      <code>{String(t.id).slice(0, 12)}</code>
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(t.transactionType)}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(t.providerKey ?? "-")}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(t.environment)} {t.isSyntheticTest ? "(SYNTHETIC)" : "(GENUINE)"}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(t.occurredAt ?? t.createdAt ?? "")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {!loading && (activeView === "invoices" || activeView === "crypto_invoices") && (
+        <div className="admin-panel" data-testid="finance-panel-invoices">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              {activeView === "crypto_invoices" ? "Crypto Invoices" : "All Payment Invoices"} (
+              {invoices.length})
+            </h3>
+          </div>
+          <div className="admin-panel-body" style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+              <thead>
+                <tr style={{ background: "#eef3fa", textAlign: "left" }}>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Ref</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Product</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Provider</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>USD</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Status</th>
+                  <th style={{ padding: "6px", border: "1px solid #cbd5e1" }}>Inspect</th>
+                </tr>
+              </thead>
+              <tbody>
+                {invoices.map((inv) => (
+                  <tr key={String(inv.id)}>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      <code>{String(inv.publicRef)}</code>
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(inv.productKey)}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(inv.providerKey)}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {formatUsdMinor(Number(inv.expectedAmountMinor ?? 0))}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      {String(inv.status)}
+                    </td>
+                    <td style={{ padding: "6px", border: "1px solid #cbd5e1" }}>
+                      <button
+                        type="button"
+                        className="admin-btn admin-btn-secondary"
+                        onClick={() => {
+                          setInspectedInvoiceId(String(inv.id));
+                          setActiveView("invoice_inspector");
+                        }}
+                      >
+                        Inspect
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeView === "invoice_inspector" && (
+        <div className="admin-panel" data-testid="finance-panel-inspector">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">Invoice Forensic Inspector</h3>
+          </div>
+          <div className="admin-panel-body">
+            <form
+              onSubmit={handleInspectInvoice}
+              style={{ display: "flex", gap: "8px", marginBottom: "10px" }}
+            >
+              <input
+                type="text"
+                className="admin-input"
+                placeholder="Invoice UUID..."
+                value={inspectedInvoiceId}
+                onChange={(e) => setInspectedInvoiceId(e.target.value)}
+                style={{ minWidth: "300px" }}
+              />
+              <button type="submit" className="admin-btn">
+                Inspect Invoice
+              </button>
+            </form>
+            {inspectedInvoice && (
+              <pre
+                className="admin-mono"
+                style={{
+                  background: "#f4f7fb",
+                  padding: "10px",
+                  border: "1px solid #cbd5e1",
+                  overflowX: "auto",
+                  fontSize: "11.5px",
+                }}
+              >
+                {JSON.stringify(inspectedInvoice, null, 2)}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeView === "complimentary_pro" && (
+        <div className="admin-panel" data-testid="finance-panel-comp-pro">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              Grant Complimentary Lifetime Pro ($0 Supporter Credit · Step-Up MFA · No Self-Grant)
+            </h3>
+          </div>
+          <div className="admin-panel-body">
+            <form
+              onSubmit={handleGrantCompPro}
+              style={{ display: "flex", flexDirection: "column", gap: "8px", maxWidth: "480px" }}
+            >
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Target User UUID"
+                value={compUserId}
+                onChange={(e) => setCompUserId(e.target.value)}
+              />
+              <input
+                type="text"
+                className="admin-input"
+                required
+                minLength={8}
+                placeholder="Documented reason (min 8 chars)"
+                value={compReason}
+                onChange={(e) => setCompReason(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="admin-btn">
+                  Grant Complimentary Pro
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {activeView === "manual_reconcile" && (
+        <div className="admin-panel" data-testid="finance-panel-reconcile">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              Manual Financial Reconciliation (Step-Up MFA · Evidence Ref Required · No
+              Self-Reconcile)
+            </h3>
+          </div>
+          <div className="admin-panel-body">
+            <form
+              onSubmit={handleManualReconcile}
+              style={{ display: "flex", flexDirection: "column", gap: "8px", maxWidth: "520px" }}
+            >
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Invoice UUID"
+                value={recInvoiceId}
+                onChange={(e) => setRecInvoiceId(e.target.value)}
+              />
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Independent Evidence Ref (Provider charge ID or blockchain tx hash)"
+                value={recEvidence}
+                onChange={(e) => setRecEvidence(e.target.value)}
+              />
+              <input
+                type="number"
+                className="admin-input"
+                required
+                placeholder="Verified Amount (USD cents)"
+                value={recAmountMinor}
+                onChange={(e) => setRecAmountMinor(e.target.value)}
+              />
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Detailed audit reason"
+                value={recReason}
+                onChange={(e) => setRecReason(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="admin-btn">
+                  Execute Audited Manual Reconciliation
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {activeView === "refunds" && (
+        <div className="admin-panel" data-testid="finance-panel-refunds">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              2-Step Refund Queue (Requester ≠ Approver · Zero Automated Crypto Sending)
+            </h3>
+          </div>
+          <div className="admin-panel-body">
+            <form
+              onSubmit={handleRequestRefund}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                maxWidth: "520px",
+                marginBottom: "14px",
+              }}
+            >
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Invoice UUID"
+                value={refInvoiceId}
+                onChange={(e) => setRefInvoiceId(e.target.value)}
+              />
+              <select
+                className="admin-input"
+                value={refKind}
+                onChange={(e) => setRefKind(e.target.value as "full" | "partial")}
+              >
+                <option value="full">Full Refund</option>
+                <option value="partial">Partial Refund</option>
+              </select>
+              <input
+                type="number"
+                className="admin-input"
+                required
+                placeholder="Refund Amount (USD cents)"
+                value={refAmountMinor}
+                onChange={(e) => setRefAmountMinor(e.target.value)}
+              />
+              <input
+                type="text"
+                className="admin-input"
+                placeholder="External Treasury Crypto Tx Hash (required for crypto refunds)"
+                value={refTxHash}
+                onChange={(e) => setRefTxHash(e.target.value)}
+              />
+              <input
+                type="text"
+                className="admin-input"
+                required
+                placeholder="Documented Refund Reason"
+                value={refReason}
+                onChange={(e) => setRefReason(e.target.value)}
+              />
+              <div>
+                <button type="submit" className="admin-btn">
+                  Submit Refund Request
+                </button>
+              </div>
+            </form>
+            {refundsDisputes && (
+              <pre
+                className="admin-mono"
+                style={{
+                  background: "#f4f7fb",
+                  padding: "10px",
+                  border: "1px solid #cbd5e1",
+                  overflowX: "auto",
+                  fontSize: "11.5px",
+                }}
+              >
+                {JSON.stringify(refundsDisputes, null, 2)}
+              </pre>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!loading &&
+        (activeView === "pro_members" ||
+          activeView === "supporters" ||
+          activeView === "exceptions" ||
+          activeView === "support_cases" ||
+          activeView === "disputes" ||
+          activeView === "entitlements" ||
+          activeView === "discord_sync" ||
+          activeView === "receiving_wallets" ||
+          activeView === "providers" ||
+          activeView === "products_pricing" ||
+          activeView === "exchange_rates") && (
+          <div className="admin-panel" data-testid={`finance-panel-${activeView}`}>
+            <div className="admin-panel-head">
+              <h3 className="admin-panel-title">
+                {FINANCE_VIEWS.find((v) => v.id === activeView)?.label}
+              </h3>
+            </div>
+            <div className="admin-panel-body">
+              <pre
+                className="admin-mono"
+                style={{
+                  background: "#f4f7fb",
+                  padding: "10px",
+                  border: "1px solid #cbd5e1",
+                  overflowX: "auto",
+                  fontSize: "11.5px",
+                }}
+              >
+                {JSON.stringify(
+                  activeView === "pro_members" || activeView === "supporters"
+                    ? supportersData
+                    : activeView === "exceptions" || activeView === "support_cases"
+                      ? exceptionsData
+                      : activeView === "disputes"
+                        ? refundsDisputes
+                        : activeView === "entitlements" || activeView === "discord_sync"
+                          ? entitlementsDiscord
+                          : configData,
+                  null,
+                  2,
+                )}
+              </pre>
+            </div>
+          </div>
+        )}
+
+      {!loading && activeView === "audit_exports" && (
+        <div className="admin-panel" data-testid="finance-panel-audit-exports">
+          <div className="admin-panel-head">
+            <h3 className="admin-panel-title">
+              Append-Only Financial Audit Trail &amp; Formula-Safe CSV Export
+            </h3>
+            <button
+              type="button"
+              className="admin-btn"
+              onClick={() => void handleExportCsv()}
+              data-testid="finance-export-csv-btn"
+            >
+              Generate Formula-Safe CSV Export (Step-Up MFA)
+            </button>
+          </div>
+          <div className="admin-panel-body">
+            {exportedCsv && (
+              <div style={{ marginBottom: "12px" }}>
+                <strong>Audited Formula-Safe CSV Preview:</strong>
+                <pre
+                  className="admin-mono"
+                  style={{
+                    background: "#f0fdf4",
+                    padding: "8px",
+                    border: "1px solid #166534",
+                    overflowX: "auto",
+                    fontSize: "11px",
+                    maxHeight: "200px",
+                  }}
+                >
+                  {exportedCsv}
+                </pre>
+              </div>
+            )}
+            <pre
+              className="admin-mono"
+              style={{
+                background: "#f4f7fb",
+                padding: "10px",
+                border: "1px solid #cbd5e1",
+                overflowX: "auto",
+                fontSize: "11.5px",
+              }}
+            >
+              {JSON.stringify(auditLogs, null, 2)}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AdminFinancePage() {
+  return (
+    <AdminShell title="Financial Administration">
+      <FinanceAdminWorkspace />
+    </AdminShell>
+  );
+}
