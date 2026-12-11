@@ -18,6 +18,7 @@ interface FutureFeatureNoticeProps {
 export function FutureFeatureNotice({
   activeNav,
   title,
+  plannedPhase,
   icon,
   summary,
   availableNowLinks = [
@@ -34,7 +35,7 @@ export function FutureFeatureNotice({
           <span>
             <RetroIcon name={icon} size={15} /> {title}
           </span>
-          <span className="retro-badge">Coming Soon</span>
+          <span className="retro-badge">Coming Soon · {plannedPhase}</span>
         </div>
         <div className="retro-panel-body">
           <h2 style={{ margin: "0 0 8px", fontSize: "15px" }}>{title} — Coming Soon</h2>
