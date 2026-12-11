@@ -104,6 +104,7 @@ export function ModularProfileRenderer({
   // Track whether ContactPanel was rendered inside member_summary so we always guarantee
   // protected host contact & safety actions are visible on every profile page!
   const hasMemberSummaryOnPage = pageModules.some((m) => m.type === "member_summary");
+  const hasSandboxIslandOnPage = pageModules.some((m) => m.type === "custom_html_island");
 
   function slotCountForRow(kind: ProfileLayoutRow["kind"]): number {
     if (kind === "full_width") return 1;
@@ -532,6 +533,34 @@ export function ModularProfileRenderer({
           </div>
         );
       })}
+
+      {sandboxRenderUrl && !hasSandboxIslandOnPage && (
+        <section
+          className="retro-panel public-sandbox-panel"
+          aria-label="Custom Profile Layout"
+          data-testid="public-custom-layout-section"
+        >
+          <div className="retro-panel-header retro-panel-header-flex">
+            <span>
+              <RetroIcon name="palette" size={14} /> Custom Profile Canvas (Sandboxed)
+            </span>
+            <span style={{ fontSize: "11px" }}>
+              Policy <code>{securityPolicyVersion}</code>
+            </span>
+          </div>
+          <div className="public-sandbox-frame-wrap">
+            <iframe
+              title={`${profile.user.displayName}'s Custom Profile Layout`}
+              src={sandboxRenderUrl}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              data-testid="public-custom-layout-iframe"
+              className="public-sandbox-iframe"
+              onError={onSandboxFallback}
+            />
+          </div>
+        </section>
+      )}
 
       {!hasMemberSummaryOnPage && (
         <ContactPanel

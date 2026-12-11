@@ -1281,17 +1281,20 @@ export class StudioService {
         })),
     };
 
-    const layoutV2: ProfileLayoutDocumentV2 = upgradeProfileDocumentToV2(
+    const isNativeV2 = Boolean(
       rev.canonicalDocumentJson &&
-        typeof rev.canonicalDocumentJson === "object" &&
-        (rev.canonicalDocumentJson as { schemaVersion?: number }).schemaVersion === 2
-        ? (rev.canonicalDocumentJson as unknown as ProfileLayoutDocumentV2)
-        : revDoc,
+      typeof rev.canonicalDocumentJson === "object" &&
+      (rev.canonicalDocumentJson as { schemaVersion?: number }).schemaVersion === 2,
     );
-    const compiledModuleCss = compileCanonicalModuleCss(
-      layoutV2.customCss ?? "",
-      new Set(layoutV2.modules.map((m) => m.instanceId)),
-    );
+    const layoutV2: ProfileLayoutDocumentV2 | null = isNativeV2
+      ? upgradeProfileDocumentToV2(rev.canonicalDocumentJson as unknown as ProfileLayoutDocumentV2)
+      : null;
+    const compiledModuleCss = layoutV2
+      ? compileCanonicalModuleCss(
+          layoutV2.customCss ?? "",
+          new Set(layoutV2.modules.map((m) => m.instanceId)),
+        )
+      : null;
 
     return {
       hasCustomLayout: true,
@@ -1300,7 +1303,7 @@ export class StudioService {
       canvasBackground,
       profileAppearance,
       layoutV2,
-      compiledModuleStyles: compiledModuleCss.compiledStylesByInstance,
+      compiledModuleStyles: compiledModuleCss?.compiledStylesByInstance ?? null,
     };
   }
 
