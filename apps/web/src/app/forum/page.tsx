@@ -76,14 +76,14 @@ export default function ForumIndexPage() {
         !error &&
         groups.map((group) => (
           <section key={group.id} className="retro-panel" style={{ marginTop: "12px" }}>
-            <div className="retro-panel-header">
+            <header className="retro-panel-header">
               <h2 style={{ margin: 0, fontSize: "12.5px" }}>{group.name}</h2>
               {group.description && (
                 <p style={{ margin: "2px 0 0", fontSize: "11px", opacity: 0.9 }}>
                   {group.description}
                 </p>
               )}
-            </div>
+            </header>
             <div className="retro-panel-body" style={{ padding: 0 }}>
               <table className="retro-table" style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead>
