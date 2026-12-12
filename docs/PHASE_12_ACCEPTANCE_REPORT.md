@@ -42,6 +42,7 @@
 | Commit | Role |
 |---|---|
 | `c1a1e45` | Ancestry reconcile with `main` (docs conflicts resolved keeping Phase 12 + Phase 11 Accepted status) |
+| `c6205547121bf73401a9abde1998d0a1ef91139f` | Post-tag release documentation tip (acceptance/roadmap/progress/Decision Register/PRR); tag remains on `1d54e57` |
 
 No post-merge CI failures; no code defect fixes required for release.
 
