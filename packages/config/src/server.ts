@@ -112,6 +112,11 @@ export const authConfigSchema = z
       /** Resend API key — never logged; empty means adapter fails closed at send time. */
       resendApiKey: z.string(),
       resendApiBaseUrl: z.string().min(1),
+      /**
+       * Svix webhook signing secret (`whsec_…`). Empty means the webhook HTTP endpoint
+       * fails closed (503) — never processes unsigned events. Live delivery remains inactive.
+       */
+      resendWebhookSecret: z.string(),
     }),
     breachedPassword: z.object({
       mode: z.enum(["disabled_local", "hibp_k_anonymity"]),
@@ -760,6 +765,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         mailpitApiUrl: env.LOCAL_MAILPIT_API_URL ?? "http://127.0.0.1:8025",
         resendApiKey: env.RESEND_API_KEY ?? "",
         resendApiBaseUrl: env.RESEND_API_BASE_URL ?? "https://api.resend.com",
+        resendWebhookSecret: env.RESEND_WEBHOOK_SECRET ?? "",
       },
       breachedPassword: {
         mode: (env.BREACHED_PASSWORD_CHECK_MODE ?? "disabled_local") as

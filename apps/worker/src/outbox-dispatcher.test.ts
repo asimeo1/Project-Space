@@ -30,6 +30,7 @@ describe("OutboxEmailDispatcher and transports", () => {
       mailpitApiUrl: "http://127.0.0.1:8025",
       resendApiKey: "",
       resendApiBaseUrl: "https://api.resend.com",
+      resendWebhookSecret: "",
     });
     expect(transport).toBeInstanceOf(UnconfiguredOutboxEmailTransport);
     await expect(

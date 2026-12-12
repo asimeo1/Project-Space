@@ -269,12 +269,11 @@ export function createEmailDeliveryProvider(
 /**
  * Svix-style webhook signature verification for Resend delivery events.
  *
- * Honest scope: this is a **pure verifier** for local/CI fixtures and future wiring.
- * There is **no HTTP webhook controller mounted** in Phase 13 — bounce/complaint handling
- * remains incomplete until an authenticated route is added and activated under the
- * Production Activation Matrix (G07).
+ * Used by `POST /v1/webhooks/email/resend` (raw-body verify-before-parse).
+ * Endpoint remains inactive without `RESEND_WEBHOOK_SECRET` (fail-closed).
+ * Live Resend delivery stays gated by Production Activation Matrix G07.
  *
- * Expected headers (Resend/Svix naming — confirm against live docs before activation):
+ * Expected headers (official Resend/Svix):
  * `svix-id`, `svix-timestamp`, `svix-signature` (`v1,<base64-hmac>` space-separated).
  */
 export function verifyResendWebhookSignature(input: {

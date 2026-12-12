@@ -38,8 +38,8 @@
 
 1. Configure staging `EMAIL_PROVIDER=resend` with scoped key; send one verification mail via outbox.
 2. Confirm `Idempotency-Key` header on provider logs; retry same outbox row does not double-deliver.
-3. Deliver a signed bounce/complaint fixture to the **future** webhook route using `verifyResendWebhookSignature` — reject forged signatures.
-4. **Current code honesty:** verifier exists; **HTTP webhook controller is not mounted** — step 3 cannot pass until the route ships.
+3. Deliver a signed bounce/complaint event to `POST /v1/webhooks/email/resend` with valid Svix headers — reject forged, replayed, malformed, expired, and duplicate events; confirm suppression + outbox `delivery_outcome` reconciliation.
+4. **Current code honesty:** route is mounted and covered by local/CI fixtures; **live Resend delivery and webhook secret remain inactive** (fail-closed without `RESEND_WEBHOOK_SECRET`). EA-04 still requires a real staging account/DNS activation before external pass.
 
 ## EA-05 — Managed Redis Lua rate-limit fail-closed
 

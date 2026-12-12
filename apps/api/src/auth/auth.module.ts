@@ -33,6 +33,7 @@ import {
   AUTH_REGISTRATION_SERVICE,
   AUTH_SESSION_SERVICE,
   AUTH_TOKEN_SERVICE,
+  RESEND_WEBHOOK_SERVICE,
 } from "./auth.tokens.js";
 import { AccountEligibilityService } from "./account-eligibility.service.js";
 import { AccountSecurityService } from "./account-security.service.js";
@@ -192,6 +193,8 @@ import {
   LaunchInvitesAdminController,
 } from "../admin/phase13/launch-invites-admin.controller.js";
 import { LaunchInvitesService } from "./launch-invites.service.js";
+import { ResendWebhookController } from "./resend-webhook.controller.js";
+import { ResendWebhookService } from "./resend-webhook.service.js";
 import { ReadinessController } from "../admin/phase12/readiness.controller.js";
 import { ReadinessService } from "../admin/phase12/readiness.service.js";
 import { FinanceAdminController } from "../payments/finance-admin.controller.js";
@@ -400,6 +403,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       maintenanceGate,
     );
     const launchInvitesService = new LaunchInvitesService(dbHandle);
+    const resendWebhookService = new ResendWebhookService(dbHandle);
     const loginService = new LoginService(
       dbHandle,
       config,
@@ -840,6 +844,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ReadinessController,
         MaintenanceController,
         LaunchInvitesAdminController,
+        ResendWebhookController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -930,6 +935,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: CRITICAL_INCIDENTS_SERVICE, useFactory: () => criticalIncidentsService },
         { provide: STAFF_INVITES_SERVICE, useFactory: () => staffInvitesService },
         { provide: LAUNCH_INVITES_SERVICE, useFactory: () => launchInvitesService },
+        { provide: RESEND_WEBHOOK_SERVICE, useFactory: () => resendWebhookService },
         { provide: CREATORS_SERVICE, useFactory: () => creatorsService },
         { provide: ANALYTICS_SERVICE, useFactory: () => analyticsService },
         { provide: SEO_ADMIN_SERVICE, useFactory: () => seoAdminService },
@@ -1026,6 +1032,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         CRITICAL_INCIDENTS_SERVICE,
         STAFF_INVITES_SERVICE,
         LAUNCH_INVITES_SERVICE,
+        RESEND_WEBHOOK_SERVICE,
         CREATORS_SERVICE,
         ANALYTICS_SERVICE,
         SEO_ADMIN_SERVICE,

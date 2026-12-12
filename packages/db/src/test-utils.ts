@@ -162,6 +162,8 @@ export const OWNED_APP_TABLES = [
   "ops_alert_rules",
   "ops_structured_events",
   "outbox_events",
+  "email_suppressions",
+  "email_webhook_events",
   "payment_attempts",
   "payment_disputes",
   "payment_exceptions",

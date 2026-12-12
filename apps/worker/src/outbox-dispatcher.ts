@@ -1,6 +1,6 @@
 import net from "node:net";
 import type { AuthConfig, PublicConfig, ServerConfig } from "@retro-social/config";
-import { formatSafeOutboxError, outboxEvents } from "@retro-social/db";
+import { emailSuppressions, formatSafeOutboxError, outboxEvents } from "@retro-social/db";
 import {
   and,
   eq,
@@ -9,6 +9,17 @@ import {
   type AuthOutboxEmailEventType,
   type DbHandle,
 } from "@retro-social/db/client";
+
+/** Persist only charset-safe provider message ids (Resend UUIDs; local ids sanitized). */
+export function sanitizeProviderMessageId(raw: string): string | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^<|>$/g, "")
+    .replace(/[^A-Za-z0-9._:-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 128);
+  return cleaned.length >= 1 ? cleaned : null;
+}
 
 export const AUTH_EMAIL_OUTBOX_EVENT_TYPES: readonly AuthOutboxEmailEventType[] = [
   "auth.email.verification_requested",
@@ -386,7 +397,36 @@ export class OutboxEmailDispatcher {
           outboxKeyRing: this.config.auth?.outboxEncryption,
         });
 
-        await this.transport.send({
+        const recipientNormalized = content.recipientEmail.trim().toLowerCase();
+        const suppressed = await this.dbHandle.db
+          .select({ id: emailSuppressions.id })
+          .from(emailSuppressions)
+          .where(
+            and(
+              eq(emailSuppressions.emailNormalized, recipientNormalized),
+              eq(emailSuppressions.active, true),
+            ),
+          )
+          .limit(1);
+        if (suppressed.length > 0) {
+          const publishedAt = new Date(Math.max(now.getTime(), Date.now()));
+          await this.dbHandle.db
+            .update(outboxEvents)
+            .set({
+              status: "published",
+              attemptCount: nextAttempt,
+              nextAttemptAt: null,
+              lastError: "suppressed_recipient",
+              publishedAt,
+              deliveryOutcome: "suppressed",
+              deliveryOutcomeAt: publishedAt,
+            })
+            .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
+          summary.published += 1;
+          continue;
+        }
+
+        const sendResult = await this.transport.send({
           to: content.recipientEmail,
           subject: content.subject,
           textBody: content.textBody,
@@ -403,6 +443,7 @@ export class OutboxEmailDispatcher {
             nextAttemptAt: null,
             lastError: null,
             publishedAt,
+            providerMessageId: sanitizeProviderMessageId(sendResult.messageId),
           })
           .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
 

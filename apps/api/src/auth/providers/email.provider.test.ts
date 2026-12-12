@@ -156,7 +156,7 @@ describe("ResendEmailDeliveryProvider", () => {
   });
 });
 
-describe("verifyResendWebhookSignature (fixture-only; no HTTP route mounted)", () => {
+describe("verifyResendWebhookSignature", () => {
   const secret = "whsec_" + Buffer.from("phase13-resend-webhook-secret").toString("base64");
   const payload = JSON.stringify({ type: "email.delivered", data: { email_id: "re_1" } });
   const svixId = "msg_test_1";

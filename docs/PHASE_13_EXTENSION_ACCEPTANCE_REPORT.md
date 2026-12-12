@@ -30,6 +30,7 @@ Targeted final assurance addressing documented gaps in Phase 13 acceptance, requ
 | SimHash / blog quality weights | `packages/moderation/src/blogs/blog-quality.test.ts` (direct) | PASS |
 | Age-assurance boundaries | `apps/api/src/auth/providers/age-assurance.boundary.test.ts` | PASS |
 | Resend send + webhook verifier | `apps/api/src/auth/providers/email.provider.test.ts` | PASS |
+| Resend HTTP webhook route | `phase13-resend-webhook.integration.test.ts` + unit schema tests | PASS |
 | SA-001 header matrix | `apps/web/src/lib/security-headers.test.ts` | PASS |
 | Invite replay / concurrency / revoke | `phase13-launch-invites.integration.test.ts` (4 tests) | PASS |
 | Multilingual synthetic moderation | `packages/moderation/src/synthetic-multilingual-corpus.test.ts` | PASS |
@@ -61,14 +62,15 @@ Expanded offline corpus (EN / BG Cyrillic / JA kana+kanji / mixed-script obfusca
 |---|---|
 | Resend send adapter | Implemented + mock contract tests (incl. 429/timeout/malformed) |
 | Resend webhook signature | `verifyResendWebhookSignature` tested |
-| Resend HTTP webhook route | **Not mounted** — explicitly incomplete |
+| Resend HTTP webhook route | **Mounted** at `POST /v1/webhooks/email/resend` — fail-closed without `RESEND_WEBHOOK_SECRET`; live delivery **not** activated |
+| Migration `0028` | Idempotent webhook ledger + recipient suppressions + outbox delivery_outcome columns |
 | Vercel / Fly / Redis / R2 / monitoring | Prep/docs only — not activated |
 | Age vendor | Unset; synthetic stub forbidden outside local |
 
 ## 7. Hard stops retained
 
-- No merge to `main`, no release tag, no public deploy  
-- No hosted Supabase migrate (`0004`–`0027`)  
+- No public deploy; no live Resend/DNS/account activation  
+- No hosted Supabase migrate (`0004`–`0028`)  
 - No purchases; Resend/moderation/age/antibot inactive  
 - No real-user invite-only enablement; `PUBLIC-REGISTRATION` Unset  
 - `FINANCE-PRODUCTION-ACTIVATION-GATE` Unset  
@@ -78,9 +80,10 @@ Expanded offline corpus (EN / BG Cyrillic / JA kana+kanji / mixed-script obfusca
 | Check | Result |
 |---|---|
 | Extension implementation tip | `201c903` (includes prettier/typecheck/auth-ui follow-ups on `646a970`) |
-| Remote CI | [`48973247643`](https://github.com/asimeo1/Project-Space/actions/runs/48973247643) |
-| Remote CI jobs 6/6 | **PASS** |
+| Remote CI (extension tip) | [`48973247643`](https://github.com/asimeo1/Project-Space/actions/runs/48973247643) 6/6 |
 | Prior baseline tip | `c2345e3` / CI `48968138517` 6/6 |
+| Owner-accepted tip before webhook closure | `5e9988b` / CI `48973791758` 6/6 |
+| Resend webhook completion | Local suite green (format/typecheck/lint/unit/build/security + DB/API/worker integration) — tip CI recorded at release closure |
 
 ## 9. Remaining blockers (precise)
 
@@ -89,8 +92,9 @@ Expanded offline corpus (EN / BG Cyrillic / JA kana+kanji / mixed-script obfusca
 | Hosted migrate | Owner `HOSTED-MIGRATION-APPROVAL` + EA backup/restore |
 | Vercel cookie/IP matrix | EA-01/EA-02 not run on hosted topology |
 | Managed Redis multi-instance WS | EA-03; Redis not provisioned |
-| Resend activation + webhook route | No account/DNS; HTTP handler missing |
+| Resend live activation | Account/DNS/domain/SPF-DKIM + G07; webhook route exists but inactive without secrets |
 | Age/moderation vendors | Unset; synthetic ≠ production accuracy |
 | Finance / public registration | Hard-stop Unset gates |
 | WORM audit archive | SA-005 / PRR #14 |
 | Legal policy publication | Drafts only |
+| EA-01…EA-05 | Explicitly **unexecuted** — see `PHASE_13_EXTERNAL_ACCEPTANCE_TESTS.md` |
