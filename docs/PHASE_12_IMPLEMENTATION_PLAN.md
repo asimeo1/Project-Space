@@ -1,6 +1,6 @@
 # Phase 12 — Production Infrastructure & Hardening Implementation Plan
 
-**Status:** **Implementation-on-branch** (local only, **uncommitted**, **not merged**, **not deployed**). Hosted Supabase untouched.  
+**Status:** **Implementation-complete on branch** (tip **`6e15ee8`**, remote CI `48953528392` **6/6**; **not merged**, **not tagged**, **not deployed**). Hosted Supabase untouched.  
 **Branch:** `phase-12-production-infrastructure`  
 **Baseline:** `main` at release commit **`c9fdf57`**, tag **`v0.13.0-admin-expansion`** (Phase 11 merged via `906baf8`; CI `48938385098` 6/6).  
 **Immutable source:** `docs/ORIGINAL_MASTER_SPECIFICATION.md`; `docs/IMPLEMENTATION_ROADMAP.md` (Phase 12 — Hardening); `docs/PRODUCTION_READINESS_REGISTER.md` (PRR #1–#36).  
