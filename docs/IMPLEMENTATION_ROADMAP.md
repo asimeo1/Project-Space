@@ -74,7 +74,7 @@ WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.
 ### Phase 13 — Final platform assurance & controlled launch preparation
 Internal → alpha → moderated beta → gradual public (architecture prepared; stages not auto-advanced).  
 **Done when:** Safety eval passed; monitoring live; owner-authorized activation gates recorded.  
-**Status:** **Implementation-complete on branch** `phase-13-final-platform-assurance` (baseline `ced9f33` / `v0.14.0-production-infrastructure`; **not merged, not tagged, not deployed**). Local deliverables: audit/security/algorithm docs, Resend adapter, invite-only registration (`0027`), age-assurance architecture, Vercel + Fly samples, Supabase migrate rehearsal docs, budget/activation/launch packages. Hosted Supabase untouched; finance/public-reg Unset. Local CI completion ≠ production readiness.  
+**Status:** **Implementation-complete on branch** `phase-13-final-platform-assurance` tip `40980c7` (baseline `ced9f33` / `v0.14.0-production-infrastructure`; remote CI `48967039029` **6/6**; **not merged, not tagged, not deployed**). Local deliverables: audit/security/algorithm docs, Resend adapter, invite-only registration (`0027`, 227 `app` tables), age-assurance architecture, Vercel + Fly samples, Supabase migrate rehearsal docs, budget/activation/launch packages. Hosted Supabase untouched; finance/public-reg Unset. Local/remote CI ≠ production readiness.  
 **Plan / acceptance:** [`PHASE_13_IMPLEMENTATION_PLAN.md`](PHASE_13_IMPLEMENTATION_PLAN.md) · [`PHASE_13_ACCEPTANCE_REPORT.md`](PHASE_13_ACCEPTANCE_REPORT.md) · [`OWNER_DECISION_PACKAGE_PHASE_13.md`](OWNER_DECISION_PACKAGE_PHASE_13.md).
 
 ## Working agreements

@@ -77,9 +77,9 @@
 | DB integration | **32/32 PASS** (PG disposable; 227 app tables / 28 migrations) |
 | API integration | **105/105 PASS** (incl. Phase 13 invites 2/2) |
 | Worker integration | **26/26 PASS** |
-| Remote CI run | _fill after push_ |
-| Remote CI jobs 6/6 | _fill after push_ |
-| Tip commit | _fill after commit_ |
+| Remote CI run | [`48967039029`](https://github.com/asimeo1/Project-Space/actions/runs/48967039029) |
+| Remote CI jobs 6/6 | **PASS** (verify; DB PG16/17; API+Worker PG16/17; Browser E2E) |
+| Tip commit (implementation) | `40980c7` |
 
 ---
 
