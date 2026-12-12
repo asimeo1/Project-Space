@@ -28,6 +28,13 @@ import {
   ProgressionFraudWorker,
   ProgressionReconciliationWorker,
 } from "./phase9-workers.js";
+import {
+  DiscordSyncWorker,
+  FinancialReconciliationWorker,
+  InvoiceExpiryWorker,
+  PaymentRewardOutboxWorker,
+  SupporterLeaderboardWorker,
+} from "./phase10-workers.js";
 
 async function main() {
   const config = loadServerConfig();
@@ -403,6 +410,56 @@ async function main() {
         p9ReconcileRunning = false;
       });
   }, 900_000);
+
+  // Phase 10 Financial Infrastructure, Supporter Leaderboard & Discord Sync workers
+  const invoiceExpiryWorker = new InvoiceExpiryWorker(dbHandle);
+  const paymentRewardOutboxWorker = new PaymentRewardOutboxWorker(dbHandle);
+  const supporterLeaderboardWorker = new SupporterLeaderboardWorker(dbHandle, config.public.appEnv);
+  const discordSyncWorker = new DiscordSyncWorker(dbHandle, config.public.appEnv);
+  const financialReconciliationWorker = new FinancialReconciliationWorker(dbHandle);
+
+  let p10RewardsRunning = false;
+  setInterval(() => {
+    if (!ready || p10RewardsRunning) return;
+    p10RewardsRunning = true;
+    void (async () => {
+      const rewardRes = await paymentRewardOutboxWorker.runBatch();
+      const discordRes = await discordSyncWorker.runBatch();
+      if (rewardRes.claimed > 0 || discordRes.processed > 0) {
+        logger.info("worker_phase10_rewards_discord", { rewardRes, discordRes });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase10_rewards_discord_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p10RewardsRunning = false;
+      });
+  }, 5_000);
+
+  let p10MaintenanceRunning = false;
+  setInterval(() => {
+    if (!ready || p10MaintenanceRunning) return;
+    p10MaintenanceRunning = true;
+    void (async () => {
+      const expRes = await invoiceExpiryWorker.runBatch();
+      const boardRes = await supporterLeaderboardWorker.runBatch();
+      const recRes = await financialReconciliationWorker.runBatch();
+      if (expRes.expiredCount > 0 || recRes.unbalancedCount > 0) {
+        logger.info("worker_phase10_maintenance", { expRes, boardRes, recRes });
+      }
+    })()
+      .catch((err: unknown) => {
+        logger.error("worker_phase10_maintenance_error", {
+          error: err instanceof Error ? err.message : "unknown",
+        });
+      })
+      .finally(() => {
+        p10MaintenanceRunning = false;
+      });
+  }, 60_000);
 
   setInterval(() => {
     if (!ready) return;

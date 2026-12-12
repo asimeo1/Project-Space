@@ -141,6 +141,32 @@ import { PortfolioController } from "../portfolios/portfolio.controller.js";
 import { PortfolioService } from "../portfolios/portfolio.service.js";
 import { createMediaTranscodeAdapter } from "../portfolios/media-transcode.adapter.js";
 import { MEDIA_TRANSCODE_ADAPTER, PORTFOLIO_SERVICE } from "../portfolios/portfolio.tokens.js";
+import { seedPhase10Catalogue } from "@retro-social/db";
+import { CryptoPaymentAdapterService } from "../payments/crypto/crypto-payment.adapter.js";
+import { MembershipEntitlementAndSupporterService } from "../payments/entitlements-supporters.service.js";
+import { FinanceAdminController } from "../payments/finance-admin.controller.js";
+import { FinanceAdminService } from "../payments/finance-admin.service.js";
+import { FinancialLedgerService } from "../payments/financial-ledger.service.js";
+import { PaymentOrchestratorService } from "../payments/payment-orchestrator.service.js";
+import {
+  PaymentSecurityService,
+  PaymentVerificationService,
+} from "../payments/payment-verification.service.js";
+import { PaymentsController } from "../payments/payments.controller.js";
+import {
+  FINANCE_ADMIN_SERVICE,
+  PAYMENT_CRYPTO_ADAPTER,
+  PAYMENT_ENTITLEMENT_SERVICE,
+  PAYMENT_FIAT_ADAPTERS,
+  PAYMENT_LEDGER_SERVICE,
+  PAYMENT_ORCHESTRATOR_SERVICE,
+  PAYMENT_SECURITY_SERVICE,
+  PAYMENT_VERIFICATION_SERVICE,
+} from "../payments/payments.tokens.js";
+import {
+  PayPalPaymentAdapter,
+  StripePaymentAdapter,
+} from "../payments/providers/fiat-providers.adapter.js";
 import {
   THEME_ADMIN_SERVICE,
   THEME_CDN_PURGE_ADAPTER,
@@ -219,12 +245,24 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     @Optional() @Inject(AUTH_OWNS_DB_HANDLE) private readonly ownsDbHandle?: boolean,
     @Optional() @Inject(AUTH_PASSWORD_SERVICE) private readonly passwordService?: PasswordService,
     @Optional() @Inject(MEDIA_STORAGE_CLIENT) private readonly mediaStorage?: S3MediaStorageClient,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: ServerConfig,
   ) {}
 
   async onModuleInit(): Promise<void> {
     if (this.passwordService) {
       // Pre-warm dummy Argon2id hash during startup; failures do not poison future lazy retries.
       await this.passwordService.warmUpDummyHash().catch(() => {});
+    }
+    if (this.dbHandle && this.config) {
+      const env =
+        this.config.public.appEnv === "local" ||
+        this.config.public.appEnv === "staging" ||
+        this.config.public.appEnv === "production"
+          ? this.config.public.appEnv
+          : "local";
+      await seedPhase10Catalogue(this.dbHandle.db, {
+        environment: process.env.APP_ENV === "test" ? "test" : env,
+      }).catch(() => {});
     }
   }
 
@@ -592,6 +630,78 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     );
     const mediaTranscodeAdapter = createMediaTranscodeAdapter(config.public.appEnv);
 
+    // Phase 10: Financial Infrastructure, Lifetime Pro, Crypto Payments, Supporter Ecosystem & Admin
+    const paymentAppEnv = config.public.appEnv;
+    const financialLedgerService = new FinancialLedgerService(dbHandle);
+    const paymentVerificationService = new PaymentVerificationService(dbHandle);
+    const paymentSecurityService = new PaymentSecurityService(dbHandle);
+    const stripePaymentAdapter = new StripePaymentAdapter(
+      paymentAppEnv,
+      config.public.publicOrigin,
+    );
+    const paypalPaymentAdapter = new PayPalPaymentAdapter(
+      paymentAppEnv,
+      config.public.publicOrigin,
+    );
+    const fiatAdaptersBundle = {
+      stripe: stripePaymentAdapter,
+      paypal: paypalPaymentAdapter,
+    };
+    const cryptoPaymentAdapter = new CryptoPaymentAdapterService(dbHandle, paymentAppEnv);
+    const paymentEntitlementService = new MembershipEntitlementAndSupporterService(
+      dbHandle,
+      financialLedgerService,
+      enforcementService,
+      paymentAppEnv,
+      config.public.publicOrigin,
+    );
+    const paymentOrchestratorService = new PaymentOrchestratorService(
+      dbHandle,
+      financialLedgerService,
+      paymentVerificationService,
+      paymentSecurityService,
+      fiatAdaptersBundle,
+      cryptoPaymentAdapter,
+      paymentEntitlementService,
+      enforcementService,
+      paymentAppEnv,
+      config.public.publicOrigin,
+    );
+    const financeAdminService = new FinanceAdminService(
+      dbHandle,
+      financialLedgerService,
+      paymentOrchestratorService,
+      paymentEntitlementService,
+      cryptoPaymentAdapter,
+      fiatAdaptersBundle,
+    );
+
+    // Wire Phase 10 entitlements into Studio Assets, Portfolios & Public Discovery!
+    studioAssetsService.setSupporterEntitlementChecker((uid, tier, assetSlug) =>
+      paymentEntitlementService.isUserEntitledToSupporterAsset(uid, tier, assetSlug),
+    );
+    portfolioService.setQuotaResolver((uid) =>
+      paymentEntitlementService.resolveEffectiveCommercialQuotas(uid),
+    );
+    discoveryService.setSupporterLeaderboardProvider(async (viewerId) => {
+      const board = await paymentEntitlementService.getPublicSupporterLeaderboard({
+        viewerUserId: viewerId,
+        limit: 5,
+      });
+      return board.items.map((item) => ({
+        rank: item.rank,
+        userId: item.userId ?? `anon-${item.rank}`,
+        username: item.username,
+        displayName: item.displayName,
+        avatarUrl: item.avatarUrl,
+        isAnonymous: item.isAnonymous,
+        hasProBadge: item.hasProBadge,
+        highestMilestoneSlug: item.highestMilestoneSlug,
+        highestMilestoneName: item.highestMilestoneName,
+        recognizedUsdMinor: item.verifiedLifetimeSupportCents,
+      }));
+    });
+
     return {
       module: AuthModule,
       controllers: [
@@ -627,6 +737,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         ThemesController,
         ThemesAdminController,
         PortfolioController,
+        PaymentsController,
+        FinanceAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -706,6 +818,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: THEME_ADMIN_SERVICE, useFactory: () => themeAdminService },
         { provide: PORTFOLIO_SERVICE, useFactory: () => portfolioService },
         { provide: MEDIA_TRANSCODE_ADAPTER, useFactory: () => mediaTranscodeAdapter },
+        { provide: PAYMENT_LEDGER_SERVICE, useFactory: () => financialLedgerService },
+        { provide: PAYMENT_VERIFICATION_SERVICE, useFactory: () => paymentVerificationService },
+        { provide: PAYMENT_SECURITY_SERVICE, useFactory: () => paymentSecurityService },
+        { provide: PAYMENT_FIAT_ADAPTERS, useFactory: () => fiatAdaptersBundle },
+        { provide: PAYMENT_CRYPTO_ADAPTER, useFactory: () => cryptoPaymentAdapter },
+        { provide: PAYMENT_ENTITLEMENT_SERVICE, useFactory: () => paymentEntitlementService },
+        { provide: PAYMENT_ORCHESTRATOR_SERVICE, useFactory: () => paymentOrchestratorService },
+        { provide: FINANCE_ADMIN_SERVICE, useFactory: () => financeAdminService },
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -779,6 +899,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         THEME_ADMIN_SERVICE,
         PORTFOLIO_SERVICE,
         MEDIA_TRANSCODE_ADAPTER,
+        PAYMENT_LEDGER_SERVICE,
+        PAYMENT_VERIFICATION_SERVICE,
+        PAYMENT_SECURITY_SERVICE,
+        PAYMENT_FIAT_ADAPTERS,
+        PAYMENT_CRYPTO_ADAPTER,
+        PAYMENT_ENTITLEMENT_SERVICE,
+        PAYMENT_ORCHESTRATOR_SERVICE,
+        FINANCE_ADMIN_SERVICE,
       ],
     };
   }

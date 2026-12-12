@@ -32,6 +32,15 @@ const FORUM_MOD_PASSWORD = "ForumMod_Phase7_Secure_Pass_2026!";
 const P8_ADMIN_USERNAME = "e2e_p8_admin";
 const P8_ADMIN_EMAIL = "e2e_p8_admin@example.test";
 const P8_ADMIN_PASSWORD = "Phase8Admin_Secure_Pass_2026!";
+const P10_SUPPORTER_USERNAME = "e2e_p10_supporter";
+const P10_SUPPORTER_EMAIL = "e2e_p10_supporter@example.test";
+const P10_SUPPORTER_PASSWORD = "Phase10Supporter_Secure_Pass_2026!";
+const P10_FINANCE_USERNAME = "e2e_p10_finance";
+const P10_FINANCE_EMAIL = "e2e_p10_finance@example.test";
+const P10_FINANCE_PASSWORD = "Phase10Finance_Secure_Pass_2026!";
+const P10_MOD_USERNAME = "e2e_p10_mod";
+const P10_MOD_EMAIL = "e2e_p10_mod@example.test";
+const P10_MOD_PASSWORD = "Phase10Mod_Secure_Pass_2026!";
 
 const SHARED_ENV = {
   ...process.env,
@@ -96,6 +105,12 @@ const SHARED_ENV = {
   E2E_FORUM_MOD_PASSWORD: FORUM_MOD_PASSWORD,
   E2E_P8_ADMIN_USERNAME: P8_ADMIN_USERNAME,
   E2E_P8_ADMIN_PASSWORD: P8_ADMIN_PASSWORD,
+  E2E_P10_SUPPORTER_USERNAME: P10_SUPPORTER_USERNAME,
+  E2E_P10_SUPPORTER_PASSWORD: P10_SUPPORTER_PASSWORD,
+  E2E_P10_FINANCE_USERNAME: P10_FINANCE_USERNAME,
+  E2E_P10_FINANCE_PASSWORD: P10_FINANCE_PASSWORD,
+  E2E_P10_MOD_USERNAME: P10_MOD_USERNAME,
+  E2E_P10_MOD_PASSWORD: P10_MOD_PASSWORD,
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
@@ -180,6 +195,8 @@ async function main() {
       import { seedPhase6Catalogue } from "./src/phase6-seed.ts";
       import { seedPhase7ForumCatalogue } from "./src/phase7-seed.ts";
       import { seedPhase8CommunitiesAndMessaging } from "./src/phase8-seed.ts";
+      import { seedPhase9Progression } from "./src/phase9-seed.ts";
+      import { seedPhase10Catalogue } from "./src/phase10-seed.ts";
       (async () => {
         const db = await createMigratedTestDb(process.env.TEST_DATABASE_URL);
         await truncateAllAppTables(db);
@@ -188,6 +205,8 @@ async function main() {
         await seedPhase6Catalogue(db.pool);
         await seedPhase7ForumCatalogue(db.pool);
         await seedPhase8CommunitiesAndMessaging(db.db, { localEligibilityMode: true });
+        await seedPhase9Progression(db.db);
+        await seedPhase10Catalogue(db.db, { environment: "local" });
         await db.db.insert(legalPolicies).values([
           { policyType: "terms_of_service", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },
           { policyType: "privacy_policy", policyVersion: "2026-12-01", effectiveAt: new Date("2026-12-01T00:00:00Z") },
@@ -232,7 +251,7 @@ async function main() {
         "-e",
         `
       import { createDb, eq } from "@retro-social/db/client";
-      import { credentials, evaluateAgeState, mfaFactors, roleAssignmentHistory, roles, userAgeState, userEmails, userRoles, users } from "@retro-social/db";
+      import { ageAssuranceRecords, credentials, evaluateAgeState, mfaFactors, roleAssignmentHistory, roles, userAgeState, userEmails, userRoles, users } from "@retro-social/db";
       import { PasswordService } from "./src/auth/password.service.ts";
       (async () => {
         const db = createDb({ connectionString: process.env.TEST_DATABASE_URL });
@@ -385,6 +404,106 @@ async function main() {
           required: true,
           createdAt: now,
           updatedAt: now,
+        });
+        // Seed Phase 10 independent E2E accounts (verified adult supporter, owner finance admin, non-finance moderator)
+        const [ownerRole] = await db.db.select().from(roles).where(eq(roles.key, "owner")).limit(1);
+        const seedP10User = async (opts) => {
+          const hash = await pwService.hashPassword(opts.password);
+          const [row] = await db.db.insert(users).values({
+            username: opts.username,
+            usernameNormalized: opts.username.toLowerCase(),
+            displayName: opts.displayName,
+            accountStatus: "active",
+            emailVerifiedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          }).returning({ id: users.id });
+          await db.db.insert(userEmails).values({
+            userId: row.id,
+            email: opts.email,
+            emailNormalized: opts.email,
+            isPrimary: true,
+            verifiedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+          const [assurance] = await db.db.insert(ageAssuranceRecords).values({
+            userId: row.id,
+            provider: "synthetic_local",
+            status: "verified",
+            confidence: 99,
+            evidenceMeta: { e2e: true },
+          }).returning({ id: ageAssuranceRecords.id });
+          const verifiedAgeEval = evaluateAgeState({
+            dateOfBirth: "1990-05-15",
+            ageAssuranceStatus: "verified",
+            ageAssuranceConfidence: 99,
+            verifiedAssuranceRecordId: assurance.id,
+            asOfDate: now,
+            manualAgeLock: false,
+          });
+          await db.db.insert(userAgeState).values({
+            userId: row.id,
+            dateOfBirth: "1990-05-15",
+            ageEligibility: verifiedAgeEval.ageEligibility,
+            ageBand: verifiedAgeEval.ageBand,
+            ageAssuranceStatus: verifiedAgeEval.ageAssuranceStatus,
+            ageAssuranceConfidence: verifiedAgeEval.ageAssuranceConfidence,
+            verifiedAssuranceRecordId: assurance.id,
+            ageRestrictions: verifiedAgeEval.ageRestrictions,
+            manualAgeLock: false,
+            reconciledAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+          await db.db.insert(credentials).values({
+            userId: row.id,
+            passwordHash: hash,
+            passwordAlgo: "argon2id",
+            passwordChangedAt: now,
+            failedLoginCount: 0,
+            createdAt: now,
+            updatedAt: now,
+          });
+          if (opts.roleId) {
+            await db.db.insert(userRoles).values({
+              userId: row.id,
+              roleId: opts.roleId,
+              assignedAt: now,
+              assignedByUserId: null,
+            });
+            await db.db.insert(mfaFactors).values({
+              userId: row.id,
+              method: "totp",
+              secretEncrypted: null,
+              keyVersion: null,
+              verifiedAt: null,
+              required: true,
+              createdAt: now,
+              updatedAt: now,
+            });
+          }
+        };
+        await seedP10User({
+          username: process.env.E2E_P10_SUPPORTER_USERNAME,
+          email: "${P10_SUPPORTER_EMAIL}",
+          displayName: "E2E Phase 10 Supporter",
+          password: process.env.E2E_P10_SUPPORTER_PASSWORD,
+          roleId: null,
+        });
+        await seedP10User({
+          username: process.env.E2E_P10_FINANCE_USERNAME,
+          email: "${P10_FINANCE_EMAIL}",
+          displayName: "E2E Phase 10 Finance Owner",
+          password: process.env.E2E_P10_FINANCE_PASSWORD,
+          roleId: ownerRole.id,
+        });
+        await seedP10User({
+          username: process.env.E2E_P10_MOD_USERNAME,
+          email: "${P10_MOD_EMAIL}",
+          displayName: "E2E Phase 10 Moderator",
+          password: process.env.E2E_P10_MOD_PASSWORD,
+          roleId: modRole.id,
         });
         await db.close();
       })().catch((err) => { console.error(err); process.exit(1); });

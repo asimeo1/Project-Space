@@ -507,7 +507,7 @@ describe("Phase 3 Public Platform, Standard Profiles, Social Graph, Privacy & Di
 
     // Landing showcases: honest Phase 10 empty Top Pro Supporters + real completed Alice in New Members!
     const showcaseRes = await request(app.getHttpServer()).get("/v1/landing/showcases").expect(200);
-    expect(showcaseRes.body.topProSupporters.phase10Pending).toBe(true);
+    expect(showcaseRes.body.topProSupporters.phase10Pending).toBe(false);
     expect(showcaseRes.body.topProSupporters.items).toEqual([]);
     expect(showcaseRes.body.newMembers.items.map((m: { username: string }) => m.username)).toEqual([
       "social_alice",

@@ -136,11 +136,10 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
       0,
     );
 
-    // Navigate to honest upcoming destination and layouts destination (no developer phase labels)
+    // Navigate to live Supporter Leaderboard and layouts destination (no developer phase labels)
     await viewMore.click();
     await expect(page).toHaveURL(/\/leaderboards\/supporters/);
-    await expect(page.getByText(/Coming Soon/i).first()).toBeVisible();
-    await expect(page.getByText(/Not Open Yet/i).first()).toBeVisible();
+    await expect(page.getByText(/Top Project Space Supporters Leaderboard/i).first()).toBeVisible();
     await expect(page.locator("body")).not.toContainText(/Phase 10/i);
 
     await page.goto("/layouts");

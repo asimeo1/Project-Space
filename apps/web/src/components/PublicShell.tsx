@@ -219,6 +219,7 @@ export function PublicShell({
                 <Link href="/friends">Friends</Link>
                 <Link href="/favorites">Favorites</Link>
                 <Link href="/settings/appearance">Appearance</Link>
+                <Link href="/account/billing">Billing</Link>
                 <Link href="/account/security">Security</Link>
                 {session.isStaff && <Link href="/admin">Admin</Link>}
                 <button

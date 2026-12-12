@@ -162,6 +162,20 @@
       "when": 1798700000000,
       "tag": "0022_phase9_5_modular_profiles_and_portfolios",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798800000000,
+      "tag": "0023_phase10_payments_supporter_ecosystem",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798900000000,
+      "tag": "0024_phase10_verification_assurance_engine",
+      "breakpoints": true
     }
   ]
 }

@@ -55,12 +55,14 @@ XP ledger, levels, ranks, achievements, general leaderboard, anti-farm, plus **B
 **Done when:** Client cannot grant XP; idempotent events; blog XP farming prevented.
 
 ### Phase 10 — Pro Supporters
-Stripe, entitlements, exclusive assets, supporter leaderboard, landing showcases.  
-**Done when:** Rank by level/XP only; ineligible excluded; free creative path intact; Pro Supporter payments do not boost organic blog rankings.
+Stripe, entitlements, exclusive assets, supporter leaderboard, landing showcases, watch-only crypto, 14-layer verification engine.  
+**Done when:** Rank by level/XP only; ineligible excluded; free creative path intact; Pro Supporter payments do not boost organic blog rankings.  
+**Status:** Merged to `main` as **implementation-complete** (`v0.12.0-payments-implementation-complete`). Production activation pending; `FINANCE-PRODUCTION-ACTIVATION-GATE` Unset; external validation milestone outstanding; all live methods fail-closed.
 
 ### Phase 11 — Admin expansion
-Full departments including the **Blogs administration department** (`REQ-BLOG-021`, 13 views, `blogs.*` RBAC, audited ranking/AI config), analytics, SEO, billing views, logs.  
-**Done when:** Permission-scoped data; no fabricated metrics; private blog inspection properly restricted.
+Full departments including critical incidents, conversation investigations, creator accounts, filtering depth, analytics, SEO, billing **read/ops** views, notifications admin, platform config, central logs; Blogs admin gap closure (`REQ-BLOG-021`).  
+**Done when:** Permission-scoped data; no fabricated metrics; private content inspection properly restricted.  
+**Plan:** [`PHASE_11_IMPLEMENTATION_PLAN.md`](PHASE_11_IMPLEMENTATION_PLAN.md) — **awaiting owner approval; implementation not started.**
 
 ### Phase 12 — Hardening
 WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.  

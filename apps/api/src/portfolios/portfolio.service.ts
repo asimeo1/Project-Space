@@ -29,6 +29,35 @@ const MAX_ITEMS_PER_COLLECTION = 60;
 const MAX_MEDIA_ATTACHMENTS_PER_ITEM = 8;
 
 export class PortfolioService {
+  private quotaResolver:
+    | ((userId: string) => Promise<{
+        maxPortfolioCollections: number;
+        maxItemsPerCollection: number;
+        maxAttachmentsPerItem: number;
+      }>)
+    | null = null;
+
+  setQuotaResolver(
+    fn: (userId: string) => Promise<{
+      maxPortfolioCollections: number;
+      maxItemsPerCollection: number;
+      maxAttachmentsPerItem: number;
+    }>,
+  ): void {
+    this.quotaResolver = fn;
+  }
+
+  private async resolveUserQuotas(userId: string) {
+    if (this.quotaResolver) {
+      return this.quotaResolver(userId);
+    }
+    return {
+      maxPortfolioCollections: MAX_COLLECTIONS_PER_USER,
+      maxItemsPerCollection: MAX_ITEMS_PER_COLLECTION,
+      maxAttachmentsPerItem: MAX_MEDIA_ATTACHMENTS_PER_ITEM,
+    };
+  }
+
   constructor(
     private readonly dbHandle: DbHandle,
     private readonly moderationGateway: ModerationGatewayService,
@@ -488,11 +517,12 @@ export class PortfolioService {
       .select({ n: sql<number>`count(*)::int` })
       .from(portfolioCollections)
       .where(eq(portfolioCollections.ownerUserId, session.userId));
-    if ((countRow?.n ?? 0) >= MAX_COLLECTIONS_PER_USER) {
+    const quotas = await this.resolveUserQuotas(session.userId);
+    if ((countRow?.n ?? 0) >= quotas.maxPortfolioCollections) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
         code: "PORTFOLIO_COLLECTION_LIMIT_EXCEEDED",
-        message: `Maximum ${MAX_COLLECTIONS_PER_USER} portfolio collections allowed per member.`,
+        message: `Maximum ${quotas.maxPortfolioCollections} portfolio collections allowed per member.`,
       });
     }
 
@@ -598,16 +628,17 @@ export class PortfolioService {
       .select({ n: sql<number>`count(*)::int` })
       .from(portfolioItems)
       .where(eq(portfolioItems.collectionId, col.id));
-    if ((itemCountRow?.n ?? 0) >= MAX_ITEMS_PER_COLLECTION) {
+    const quotas = await this.resolveUserQuotas(session.userId);
+    if ((itemCountRow?.n ?? 0) >= quotas.maxItemsPerCollection) {
       throw new AuthApiError({
         statusCode: HttpStatus.BAD_REQUEST,
         code: "PORTFOLIO_ITEM_LIMIT_EXCEEDED",
-        message: `Maximum ${MAX_ITEMS_PER_COLLECTION} items allowed per portfolio collection.`,
+        message: `Maximum ${quotas.maxItemsPerCollection} items allowed per portfolio collection.`,
       });
     }
 
     // Verify every attached mediaObjectId is owned by the creator and approved in Phase 2 quarantine
-    const attachments = (body.mediaAttachments ?? []).slice(0, MAX_MEDIA_ATTACHMENTS_PER_ITEM);
+    const attachments = (body.mediaAttachments ?? []).slice(0, quotas.maxAttachmentsPerItem);
     if (attachments.length > 0) {
       const ids = [...new Set(attachments.map((a) => a.mediaObjectId))];
       const ownedMedia = await this.dbHandle.db

@@ -117,7 +117,12 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
       req.path.startsWith("/v1/admin/") ||
       req.path === "/v1/appeals" ||
       req.path.startsWith("/v1/appeals/");
-    if (isProtectedSecurityRoute) {
+    const isSensitiveFinancialRoute =
+      req.path === "/v1/account/billing" ||
+      req.path.startsWith("/v1/account/billing/") ||
+      req.path === "/v1/payments/invoices" ||
+      req.path.startsWith("/v1/payments/invoices/");
+    if (isProtectedSecurityRoute || isSensitiveFinancialRoute) {
       applyAuthSecurityHeaders(res);
     }
 
@@ -207,7 +212,9 @@ export function createAuthBodyLimitAndHeadersMiddleware() {
         return;
       }
 
-      const rawText = Buffer.concat(chunks).toString("utf8").trim();
+      const rawBuffer = Buffer.concat(chunks);
+      (req as AuthRequest & { rawBody?: Buffer }).rawBody = rawBuffer;
+      const rawText = rawBuffer.toString("utf8").trim();
       if (!rawText) {
         req.body = {};
         next();

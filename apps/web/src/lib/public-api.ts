@@ -96,12 +96,19 @@ export interface LandingShowcasesResponse {
   topProSupporters: {
     slots: number;
     phase10Pending: boolean;
+    title?: string;
     statusLabel: string;
     items: Array<{
       rank: number;
-      username: string;
+      userId?: string;
+      username: string | null;
       displayName: string;
       avatarUrl: string | null;
+      isAnonymous?: boolean;
+      hasProBadge?: boolean;
+      highestMilestoneSlug?: string | null;
+      highestMilestoneName?: string | null;
+      recognizedUsdMinor?: number | null;
     }>;
   };
   newMembers: {

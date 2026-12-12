@@ -9,6 +9,7 @@ import { RetroIcon } from "../RetroIcon";
 import { useTheme } from "../themes/ThemeProvider";
 import { authApiRequest, type AuthSessionResponse } from "../../lib/auth-api";
 import { progressionArtworkSrc } from "../../lib/phase9-api";
+import { fetchUserSupporterBadges, type UserSupporterBadgesResponse } from "../../lib/payments-api";
 import { fetchProfileTranslations, type ProfileTranslationItem } from "../../lib/portfolio-api";
 import {
   buildFullWidthProfileAreaStyle,
@@ -48,6 +49,7 @@ export function PersonalProfileView({
 }) {
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [profile, setProfile] = useState<PublicProfileResponse | null>(null);
+  const [supporterBadges, setSupporterBadges] = useState<UserSupporterBadgesResponse | null>(null);
   const [customLayout, setCustomLayout] = useState<PublicUserLayoutResponse | null>(null);
   const [translations, setTranslations] = useState<ProfileTranslationItem[]>([]);
   const [activeLocale, setActiveLocale] = useState<string>("en");
@@ -147,6 +149,8 @@ export function PersonalProfileView({
             "Custom profile layout is temporarily unavailable; displaying the Standard Profile automatically.",
           );
         }
+        const badgeRes = await fetchUserSupporterBadges(username);
+        setSupporterBadges(badgeRes.ok ? badgeRes.data : null);
         if (profRes.data.profile.bannerMediaId) {
           const bRes = await publicApiRequest<MediaAccessResponse>(
             `/media/${encodeURIComponent(profRes.data.profile.bannerMediaId)}/access?variant=display`,
@@ -517,6 +521,60 @@ export function PersonalProfileView({
                       )}
                     </div>
                   </section>
+
+                  {supporterBadges &&
+                    (supporterBadges.hasProBadge ||
+                      (!supporterBadges.hideMilestoneBadges &&
+                        supporterBadges.highestMilestoneName)) && (
+                      <section
+                        className="retro-panel"
+                        aria-label="Official Project Space Supporter Status"
+                        data-testid="host-profile-supporter-badges"
+                      >
+                        <div className="retro-panel-header">
+                          <RetroIcon name="crown" size={14} /> Official Supporter Recognition
+                        </div>
+                        <div
+                          className="retro-panel-body"
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            gap: "6px",
+                            fontSize: "11.5px",
+                          }}
+                        >
+                          {supporterBadges.hasProBadge && (
+                            <span
+                              data-testid="official-pro-badge"
+                              style={{
+                                fontWeight: 700,
+                                padding: "2px 7px",
+                                border: "1px solid #1e4b8f",
+                                background: "#e7f0fb",
+                                color: "#142238",
+                              }}
+                            >
+                              ★ Project Space Pro
+                            </span>
+                          )}
+                          {!supporterBadges.hideMilestoneBadges &&
+                            supporterBadges.highestMilestoneName && (
+                              <span
+                                data-testid="official-supporter-milestone-badge"
+                                style={{
+                                  fontWeight: 700,
+                                  padding: "2px 7px",
+                                  border: "1px solid #8a641b",
+                                  background: "#fef6e4",
+                                  color: "#523a0b",
+                                }}
+                              >
+                                {supporterBadges.highestMilestoneName}
+                              </span>
+                            )}
+                        </div>
+                      </section>
+                    )}
 
                   {profile.progression && profile.progression.visible && (
                     <section
