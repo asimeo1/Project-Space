@@ -106,8 +106,10 @@ describe("Phase 1C + 1D retro auth & MFA frontend invariants", () => {
     expect(securityPage).toContain("window.history.replaceState");
 
     const nextCfg = readFileSync(join(__dirname, "../next.config.ts"), "utf8");
-    expect(nextCfg).toContain("Referrer-Policy");
-    expect(nextCfg).toContain("no-referrer");
+    expect(nextCfg).toContain("buildWebSecurityHeaderRules");
+    const headerRules = readFileSync(join(__dirname, "lib/security-headers.ts"), "utf8");
+    expect(headerRules).toContain("Referrer-Policy");
+    expect(headerRules).toContain("no-referrer");
   });
 
   it("preserves semantic landmarks, skip link, focus-visible styling, and @retro-social/branding usage", () => {
