@@ -14,11 +14,13 @@
 
 | Item | Value |
 |---|---|
-| Verified implementation tip | `1992244cad4c40fc56fdca7618ddfbe84207dcb3` (`test(admin): align overview honesty assertion with Phase 11 metrics routing`) |
+| Branch tip (docs) | `bbab9198dc4d96540745e6d623c3eb660ddc96f3` (`docs(phase11): record verified tip and remote CI 6/6 for acceptance`) |
+| Verified code tip | `1992244cad4c40fc56fdca7618ddfbe84207dcb3` (`test(admin): align overview honesty assertion with Phase 11 metrics routing`) |
 | Prior feature commit | `25c721c` (`feat(phase11): implement administrative expansion on dedicated branch`) |
 | Merge commit to `main` | **N/A — not merged** |
 | Local verification suite | **PASS** — format, typecheck, lint, unit, build, security:audit, security:secrets; DB integration (all); Phase 11 API integration 10/10; Playwright `e2e/phase11-admin.spec.ts` 2/2 |
-| Remote CI run (branch) | **PASS 6/6** — [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) (CI #94) on `1992244cad4c40fc56fdca7618ddfbe84207dcb3` |
+| Remote CI run (branch tip) | **PASS 6/6** — [run `48926467223`](https://github.com/asimeo1/Project-Space/actions/runs/48926467223) (CI #95) on `bbab919` |
+| Remote CI run (code tip) | **PASS 6/6** — [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) (CI #94) on `1992244` |
 | Remote CI run (`main`) | **N/A — not merged** |
 | Release tag | **N/A — not tagged** |
 
@@ -168,7 +170,7 @@ Additional Phase 6 view retained: `12. Scheduled & Official` (staff-restricted o
 - [ ] Owner reviews workstream matrix (§2) and accepts Implemented/Partial classifications
 - [ ] Owner confirms non-negotiables (§5) including Unset finance activation gate
 - [x] Local verification pass completed (see §1)
-- [x] Remote CI 6/6 green on branch ([run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) on `1992244`)
+- [x] Remote CI 6/6 green on branch ([run `48926467223`](https://github.com/asimeo1/Project-Space/actions/runs/48926467223) on tip `bbab919`; prior code tip `1992244` / [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344))
 - [ ] Explicit approval to merge `phase-11-admin-expansion` → `main` (separate from this report)
 - [ ] Hosted Supabase migration remains **blocked** until Item #1 owner approval
 
