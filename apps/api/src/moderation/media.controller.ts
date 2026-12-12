@@ -27,6 +27,10 @@ import {
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { MediaQuarantineService } from "./media-quarantine.service.js";
+import {
+  MaintenanceEnforcementGuard,
+  RequireMaintenanceOpen,
+} from "../admin/phase12/maintenance-gate.js";
 import { MEDIA_QUARANTINE_SERVICE } from "./moderation.tokens.js";
 
 const uuidParamSchema = z.string().uuid();
@@ -68,7 +72,8 @@ export class MediaController {
 
   @Post("uploads/initiate")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @RateLimitAction("social_write")
   async initiateUpload(@Req() req: AuthRequest, @Body() body: unknown) {
@@ -78,7 +83,8 @@ export class MediaController {
 
   @Post("uploads/:mediaId/complete")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @RateLimitAction("social_write")
   async completeUpload(

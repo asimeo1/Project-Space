@@ -237,7 +237,50 @@ function includesAny(value: string, markers: string[]): boolean {
   return markers.some((m) => lower.includes(m.toLowerCase()));
 }
 
-function assertSafeNonLocalConfig(cfg: ServerConfig): void {
+const FINANCE_ENV_PREFIX = /^(STRIPE|PAYPAL|FINANCE|CRYPTO|PAYMENT|PAYMENTS|DISCORD)_/i;
+const LOCAL_SETTLEMENT_ENV_NAME =
+  /(LOCAL_SETTLEMENT|LOCAL_SIMULAT|SYNTHETIC_(PAYMENT|FINANCE|SETTLEMENT)|PAYMENTS?_SIMULAT|SIMULATE_(PAYMENT|SETTLEMENT))/i;
+const SYNTHETIC_FINANCE_MARKERS = [
+  "synthetic",
+  "local_dev_only",
+  "whsec_local",
+  "ppwh_local",
+  "acct_local",
+  "local-dev-only",
+];
+/** Finance/Discord envelope keys read directly by API services; must be strong if provided. */
+const FINANCE_KEY_ENV_NAMES = ["FINANCE_DESCRIPTOR_ENCRYPTION_KEY", "DISCORD_TOKEN_ENCRYPTION_KEY"];
+
+function isTruthyFlag(value: string | undefined): boolean {
+  const v = value?.trim().toLowerCase() ?? "";
+  return v !== "" && v !== "0" && v !== "false" && v !== "no" && v !== "off";
+}
+
+function hostOf(value: string): string {
+  try {
+    return new URL(value).hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    return "";
+  }
+}
+
+/** Loopback, unspecified, `.local`/`.localhost`, or Docker-host aliases — never valid outside local. */
+function hostIsLocalOnly(host: string): boolean {
+  if (!host) return false;
+  return (
+    host === "localhost" ||
+    host === "0.0.0.0" ||
+    host === "::1" ||
+    host === "::" ||
+    host === "host.docker.internal" ||
+    /^127\./.test(host) ||
+    host.endsWith(".local") ||
+    host.endsWith(".localhost") ||
+    host === "local"
+  );
+}
+
+function assertSafeNonLocalConfig(cfg: ServerConfig, env_: NodeJS.ProcessEnv = {}): void {
   const env = cfg.public.appEnv;
 
   if (env === "staging" || env === "production") {
@@ -353,14 +396,9 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
         "PUBLIC_REGISTRATION_ENABLED must remain false in staging/production until age-assurance/legal approval",
       );
     }
-    if (nonLocalFailures.length > 0 && env === "staging") {
-      throw new ConfigValidationError(
-        `Unsafe staging configuration:\n- ${nonLocalFailures.join("\n- ")}`,
-      );
-    }
-    if (env !== "production") return;
-
-    const failures: string[] = [...nonLocalFailures];
+    // Phase 12 Workstream B: staging is production-like. Every check below applies to BOTH
+    // staging and production (fail closed); only the error label differs.
+    const failures: string[] = nonLocalFailures;
 
     if (includesAny(cfg.databaseUrl, DEV_DB_MARKERS)) {
       failures.push("DATABASE_URL looks like a development credential");
@@ -380,17 +418,103 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     if (cfg.corsOrigins.includes("*")) {
       failures.push("Wildcard CORS origin is forbidden with credentialed auth");
     }
+    if (cfg.corsOrigins.length === 0) {
+      failures.push("CORS_ORIGINS (or PUBLIC_ORIGIN) must list at least one explicit https origin");
+    }
+    for (const origin of cfg.corsOrigins) {
+      if (origin === "*") continue;
+      if (origin.toLowerCase() === "null") {
+        failures.push("CORS_ORIGINS must not include the opaque 'null' origin");
+        continue;
+      }
+      if (!origin.startsWith("https://")) {
+        failures.push("CORS_ORIGINS entries must be https origins in staging/production");
+      }
+      if (hostIsLocalOnly(hostOf(origin))) {
+        failures.push(
+          "CORS_ORIGINS must not include loopback or .local origins in staging/production",
+        );
+      }
+      if (cfg.public.sandboxOrigin && origin === cfg.public.sandboxOrigin) {
+        failures.push("SANDBOX_ORIGIN must never be a credentialed CORS origin");
+      }
+    }
     if (!cfg.cookieSecure) {
-      failures.push("Authentication cookies must be Secure in production");
+      failures.push("Authentication cookies must be Secure in staging/production");
     }
     if (cfg.cookieSameSite === "none") {
       failures.push("SameSite=None cookies are forbidden for first-party same-origin auth");
     }
     if (!cfg.public.publicOrigin.startsWith("https://")) {
-      failures.push("PUBLIC_ORIGIN must be https in production");
+      failures.push("PUBLIC_ORIGIN must be https in staging/production");
     }
     if (!cfg.public.sandboxOrigin.startsWith("https://")) {
-      failures.push("SANDBOX_ORIGIN must be https in production");
+      failures.push("SANDBOX_ORIGIN must be https in staging/production");
+    }
+    if (hostIsLocalOnly(hostOf(cfg.public.publicOrigin))) {
+      failures.push("PUBLIC_ORIGIN must not be a loopback or .local host in staging/production");
+    }
+    if (hostIsLocalOnly(hostOf(cfg.public.sandboxOrigin))) {
+      failures.push("SANDBOX_ORIGIN must not be a loopback or .local host in staging/production");
+    }
+    if (isTruthyFlag(env_.ALLOW_INSECURE_DB_URL)) {
+      failures.push("ALLOW_INSECURE_DB_URL is forbidden in staging/production");
+    }
+
+    // Local-only datastore / object-storage endpoints (S3Mock, loopback Postgres/Redis)
+    if (hostIsLocalOnly(hostOf(cfg.s3.endpoint)) || /s3mock/i.test(cfg.s3.endpoint)) {
+      failures.push(
+        "S3_ENDPOINT points at a loopback/.local/S3Mock endpoint (local object storage is forbidden in staging/production)",
+      );
+    } else if (!cfg.s3.endpoint.startsWith("https://")) {
+      failures.push("S3_ENDPOINT must be https in staging/production");
+    }
+    if (hostIsLocalOnly(hostOf(cfg.databaseUrl))) {
+      failures.push("DATABASE_URL host is loopback/.local (local database forbidden)");
+    }
+    if (hostIsLocalOnly(hostOf(cfg.redisUrl))) {
+      failures.push("REDIS_URL host is loopback/.local (local Redis forbidden)");
+    }
+
+    // Mailpit / local SMTP leakage outside local (explicit env only; defaults are harmless when
+    // the provider is unconfigured/postmark but explicit values signal copied local config).
+    for (const name of ["LOCAL_SMTP_HOST", "LOCAL_SMTP_PORT", "LOCAL_MAILPIT_API_URL"] as const) {
+      if (env_[name]?.trim()) {
+        failures.push(`${name} (Mailpit/local SMTP) must not be set in staging/production`);
+      }
+    }
+    if (
+      cfg.auth.email.provider === "postmark" &&
+      hostIsLocalOnly(cfg.auth.email.fromAddress.split("@").pop()?.trim().toLowerCase() ?? "")
+    ) {
+      failures.push("EMAIL_FROM_ADDRESS must use a real sending domain, not a .local address");
+    }
+
+    // Synthetic finance / local settlement markers (Phase 10 fail-closed carry-forward)
+    for (const [name, rawValue] of Object.entries(env_)) {
+      const value = rawValue?.trim() ?? "";
+      if (!value) continue;
+      if (LOCAL_SETTLEMENT_ENV_NAME.test(name)) {
+        // Boolean-style switch: only an enabling value is a violation (explicit "false" is fine).
+        if (!isTruthyFlag(value)) continue;
+        failures.push(
+          `${name} enables synthetic/local settlement and is forbidden in staging/production`,
+        );
+        continue;
+      }
+      if (FINANCE_ENV_PREFIX.test(name)) {
+        if (/_LOCAL_/i.test(name)) {
+          failures.push(`${name} is a local-only synthetic finance variable and must not be set`);
+        } else if (includesAny(value, SYNTHETIC_FINANCE_MARKERS)) {
+          failures.push(`${name} contains a synthetic/local finance marker`);
+        }
+      }
+    }
+    for (const name of FINANCE_KEY_ENV_NAMES) {
+      const value = env_[name]?.trim();
+      if (value && (value.length < 32 || includesAny(value, PLACEHOLDER_SECRETS))) {
+        failures.push(`${name} is placeholder or shorter than 32 chars`);
+      }
     }
     try {
       const pub = new URL(cfg.public.publicOrigin);
@@ -452,9 +576,7 @@ function assertSafeNonLocalConfig(cfg: ServerConfig): void {
     }
     if (failures.length > 0) {
       // Never include secret values in the error message
-      throw new ConfigValidationError(
-        `Unsafe production configuration:\n- ${failures.join("\n- ")}`,
-      );
+      throw new ConfigValidationError(`Unsafe ${env} configuration:\n- ${failures.join("\n- ")}`);
     }
   }
 }
@@ -689,7 +811,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     },
   });
 
-  assertSafeNonLocalConfig(cfg);
+  assertSafeNonLocalConfig(cfg, env);
   return cfg;
 }
 

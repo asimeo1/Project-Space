@@ -369,3 +369,34 @@ describe("AuthRateLimitService (unit)", () => {
     ).rejects.toBeInstanceOf(RateLimitUnavailableError);
   });
 });
+
+/**
+ * Phase 12 Workstream G: staging/production must keep the same fail-closed Redis contract.
+ * Config validation already rejects local Redis markers outside local/test; this suite asserts
+ * the rate-limiter itself never degrades to allow-on-outage regardless of APP_ENV label.
+ */
+describe("Phase 12 rate-limit fail-closed (staging/production contract)", () => {
+  for (const appEnv of ["staging", "production"] as const) {
+    it(`${appEnv}: Redis outage remains RateLimitUnavailableError (never allow)`, async () => {
+      void appEnv;
+      const brokenRedis = {
+        eval: async () => {
+          throw new Error("READONLY You can't write against a read only replica.");
+        },
+      } as unknown as Redis;
+      const svc = new AuthRateLimitService(brokenRedis, DEFAULT_LIMITS, TEST_RL_SECRET);
+      await expect(
+        svc.consumeSingleBucket({
+          control: "login",
+          dimension: "ip",
+          subject: "198.51.100.20",
+          limit: 30,
+          windowSeconds: 3600,
+        }),
+      ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+      await expect(
+        svc.peekFailedPassword({ identifier: "ops@example.com" }),
+      ).rejects.toBeInstanceOf(RateLimitUnavailableError);
+    });
+  }
+});

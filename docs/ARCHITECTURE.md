@@ -8,7 +8,7 @@ Modular monolith on **TypeScript + Node.js**, split into deployable processes th
 |---|---|---|
 | Web | `apps/web` | Next.js public site + admin UI |
 | API | `apps/api` | NestJS REST + Socket.IO gateway |
-| Worker | `apps/worker` | BullMQ jobs (moderation, media, email, XP) |
+| Worker | `apps/worker` | Interval pollers over Postgres (transactional outbox + job tables) for moderation, media, email, XP, payments, realtime fan-out (no BullMQ/Redis job queue) |
 | Sandbox | `apps/sandbox-renderer` | Untrusted profile/layout HTML host |
 
 Shared packages: `packages/shared` (types), `packages/db` (Drizzle schema + migrations + server client), `packages/moderation` (parsers/filters), `packages/design-tokens`, `packages/branding`, `packages/config`, `packages/logger`.
@@ -26,8 +26,8 @@ flowchart TB
   api --> pg[(PostgreSQL)]
   api --> redis[(Redis)]
   api --> s3[(Object_Storage)]
-  api --> queue[BullMQ]
-  queue --> workers[Worker_Processes]
+  api --> outbox[Postgres_Transactional_Outbox]
+  outbox --> workers[Worker_Pollers]
   workers --> pg
   workers --> s3
   workers --> modProviders[Moderation_Providers]
@@ -116,9 +116,11 @@ Stripe Billing → verified webhooks → idempotent `payment_events` → `entitl
 
 | Env | Purpose |
 |---|---|
-| local | Docker Compose: Postgres, Redis, MinIO |
-| staging | Production-like; real WAF rules in monitor mode |
-| production | Origin shielded; admin behind stronger access |
+| local | Docker Compose (loopback-bound): Postgres, Redis, S3Mock (S3-compatible), Mailpit |
+| staging | Production-like; same fail-closed config validation as production; real WAF rules in monitor mode |
+| production | Origin shielded; admin behind stronger access; object storage S3-compatible (Cloudflare R2 proposed, Decision `STORAGE` Proposed) |
+
+Separation rules and what each environment rejects: [`PRODUCTION_ENVIRONMENT_MODEL.md`](PRODUCTION_ENVIRONMENT_MODEL.md). Secrets: [`SECRETS_INVENTORY.md`](SECRETS_INVENTORY.md). Infra threats: [`INFRASTRUCTURE_THREAT_MODEL.md`](INFRASTRUCTURE_THREAT_MODEL.md).
 
 ## Security hardening emphasis
 

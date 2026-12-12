@@ -26,6 +26,7 @@
     "db:reset:test:destructive": "pnpm --filter @retro-social/db db:reset:test:destructive",
     "security:audit": "node scripts/check-dependency-audit.mjs",
     "security:secrets": "node scripts/run-gitleaks.mjs",
+    "security:containers": "node scripts/container-security-scan.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "infra:up": "docker compose up -d",

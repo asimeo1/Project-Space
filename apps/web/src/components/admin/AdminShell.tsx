@@ -43,6 +43,9 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/security-events", label: "Security Events" },
   { href: "/admin/audit-logs", label: "Audit Logs" },
   { href: "/admin/system-health", label: "System Health" },
+  { href: "/admin/logs", label: "Central Logs" },
+  { href: "/admin/infrastructure", label: "Infrastructure" },
+  { href: "/admin/readiness", label: "Production Readiness" },
 ] as const;
 
 interface AdminContextValue {
@@ -131,7 +134,7 @@ export function AdminShell({ title, children }: { title: string; children: React
         <aside className="admin-sidebar" aria-label="Administration Departments">
           <div className="admin-sidebar-brand">
             <div className="admin-sidebar-title">{brandDisplayName} Admin</div>
-            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 11</div>
+            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 12</div>
           </div>
 
           <nav className="admin-nav">

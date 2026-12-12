@@ -44,4 +44,18 @@ describe("API health (unit/smoke)", () => {
     expect(res.body.publicRegistrationEnabled).toBe(false);
     expect(JSON.stringify(res.body)).not.toMatch(/at\s+\w+\s+\(/);
   });
+
+  it("readiness reports coarse dependency states without leaking connection details", async () => {
+    const res = await request(app.getHttpServer()).get("/v1/health/ready");
+    // 200 when local Postgres+Redis are up, 503 otherwise; shape is identical either way.
+    expect([200, 503]).toContain(res.status);
+    expect(["ready", "not_ready"]).toContain(res.body.status);
+    expect(["ok", "error"]).toContain(res.body.checks.database);
+    expect(["ok", "error"]).toContain(res.body.checks.redis);
+    expect(res.status === 200).toBe(res.body.status === "ready");
+    const serialized = JSON.stringify(res.body);
+    expect(serialized).not.toContain("postgres://");
+    expect(serialized).not.toContain("redis://");
+    expect(serialized).not.toContain("local_dev_only");
+  });
 });

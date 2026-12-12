@@ -1,0 +1,221 @@
+# =============================================================================
+# DISPOSABLE PRODUCTION-LIKE *REHEARSAL* STACK — NOT staging, NOT production.
+# =============================================================================
+# Purpose: exercise the production container images (apps/*/Dockerfile) and the full
+# api + web + worker + sandbox-renderer + Postgres + Redis + S3-compatible topology on one
+# workstation, so build/boot/health/migrate procedures can be rehearsed before touching any
+# hosted environment. See docs/runbooks/DEPLOYMENT_REHEARSAL.md.
+#
+# HONEST LABELLING (read before editing):
+#   * Application services run with APP_ENV=local. The config loader only accepts
+#     local | staging | production, and staging/production deliberately REJECT every value below
+#     (loopback origins, S3Mock, container-local datastores, in-memory email, synthetic
+#     moderation, local key rings...). That rejection is the point: this stack can never be
+#     mistaken for, or promoted to, a hosted environment.
+#   * Containers are built from the PRODUCTION Dockerfiles (NODE_ENV=production, non-root
+#     uid 10001), so image/boot/health behaviour is production-like. Configuration is NOT.
+#   * Every credential here is a throwaway, rehearsal-only value (marker: production_like_test).
+#     Real secrets must never be placed in this file. Override locally via shell env if wanted.
+#   * Separate from docker-compose.yml (local dev): distinct project name, volumes, network and
+#     host ports, so both stacks can run side by side and never share data.
+#   * Everything is published on 127.0.0.1 ONLY. Services inside the compose network listen on
+#     0.0.0.0 (required for container networking); the host-side bind is what restricts exposure.
+#   * Database: `retrosocial_test_prodlike_rehearsal` as non-superuser `retrosocial_test`. The
+#     name must satisfy the repo's migration guard (packages/db/src/db-guard.ts), which rejects
+#     names containing `production`; "prodlike" is the production-like marker instead.
+#
+# Usage:  node scripts/production-like-up.mjs      (build + start + wait for health)
+#         docker compose -f docker-compose.production-like.yml down -v   (destroy everything)
+# =============================================================================
+
+name: project-space-prodlike
+
+x-rehearsal-app-env: &rehearsal-app-env
+  APP_ENV: local
+  NODE_ENV: production
+  LOG_LEVEL: info
+  # Datastores — compose-internal service names, throwaway rehearsal credentials.
+  DATABASE_URL: postgres://retrosocial_test:production_like_test_db_pw_rehearsal_only_8f3a1c@postgres:5432/retrosocial_test_prodlike_rehearsal
+  REDIS_URL: redis://:production_like_test_redis_pw_rehearsal_only_9d2e47@redis:6379
+  S3_ENDPOINT: http://s3mock:9090
+  S3_REGION: us-east-1
+  S3_ACCESS_KEY_ID: production_like_test_s3_access
+  S3_SECRET_ACCESS_KEY: production_like_test_s3_secret_rehearsal_only
+  S3_BUCKET_APPROVED: approved
+  S3_BUCKET_QUARANTINE: quarantine
+  S3_FORCE_PATH_STYLE: "true"
+  # Rehearsal-only secrets (>= 32 chars, mutually distinct as the loader requires).
+  SESSION_SECRET: production_like_test_session_value_rehearsal_only_00000001
+  RATE_LIMIT_KEY_SECRET: production_like_test_ratelimit_value_rehearsal_only_0002
+  SANDBOX_RENDER_SIGNING_SECRET: production_like_test_sandbox_signing_value_rehearsal_only_0003
+  MSG_SEARCH_HMAC_SECRET: production_like_test_msg_search_value_rehearsal_only_000004
+  MFA_ENCRYPTION_KEYS: "v1:1111111111111111111111111111111111111111111111111111111111111111"
+  MFA_ACTIVE_KEY_VERSION: v1
+  OUTBOX_ENCRYPTION_KEYS: "v1:2222222222222222222222222222222222222222222222222222222222222222"
+  OUTBOX_ACTIVE_KEY_VERSION: v1
+  MSG_ENCRYPTION_KEYS: "v1:3333333333333333333333333333333333333333333333333333333333333333"
+  MSG_ACTIVE_KEY_VERSION: v1
+  # Browser-facing loopback origins. Different hostnames (127.0.0.1 vs localhost) so the
+  # sandbox renderer is a distinct browser origin from the authenticated app.
+  PUBLIC_ORIGIN: http://127.0.0.1:53000
+  SANDBOX_ORIGIN: http://localhost:53005
+  CORS_ORIGINS: http://127.0.0.1:53000
+  # Rehearsal behaviour: no real outbound email, registration stays closed.
+  EMAIL_PROVIDER: in_memory_test
+  PUBLIC_REGISTRATION_ENABLED: "false"
+  COOKIE_SECURE: "false"
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    ports:
+      - "127.0.0.1:55433:5432"
+    environment:
+      # Bootstrap superuser: used ONLY by the entrypoint to run init-production-like.sql.
+      POSTGRES_USER: rehearsal_pg_admin
+      POSTGRES_PASSWORD: production_like_test_pg_admin_pw_rehearsal_only_7b10
+      POSTGRES_DB: postgres
+    volumes:
+      - prodlike_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init-production-like.sql:/docker-entrypoint-initdb.d/01-init-production-like.sql:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "PGPASSWORD=production_like_test_db_pw_rehearsal_only_8f3a1c pg_isready -h 127.0.0.1 -U retrosocial_test -d retrosocial_test_prodlike_rehearsal",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7.4.1-alpine
+    ports:
+      - "127.0.0.1:56379:6379"
+    command:
+      ["redis-server", "--requirepass", "production_like_test_redis_pw_rehearsal_only_9d2e47"]
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "redis-cli -a production_like_test_redis_pw_rehearsal_only_9d2e47 ping | grep -q PONG",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # S3-compatible object storage (adobe/s3mock, same image/version as docker-compose.yml).
+  s3mock:
+    image: adobe/s3mock:3.12.0
+    ports:
+      - "127.0.0.1:59090:9090"
+    environment:
+      initialBuckets: approved,quarantine
+      retainFilesOnExit: "false"
+    # Image has limited tooling; host-side health is checked by scripts/production-like-up.mjs.
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: project-space/api:production-like
+    init: true
+    ports:
+      - "127.0.0.1:53001:3001"
+    environment:
+      <<: *rehearsal-app-env
+      API_HOST: 0.0.0.0
+      API_PORT: "3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3mock:
+        condition: service_started
+    healthcheck:
+      # Readiness (DB + Redis connectivity) rather than the image's liveness-only default.
+      # It runs `select 1` / PING only; it does NOT prove migrations are applied — that is
+      # verified by the migrate step in docs/runbooks/DEPLOYMENT_REHEARSAL.md.
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: project-space/worker:production-like
+    init: true
+    environment:
+      <<: *rehearsal-app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3mock:
+        condition: service_started
+    # No HTTP port and no container healthcheck (see apps/worker/Dockerfile). The worker exits
+    # non-zero if Redis is unreachable at startup; DB-schema errors surface in its logs until
+    # migrations are applied.
+    restart: "no"
+
+  sandbox:
+    build:
+      context: .
+      dockerfile: apps/sandbox-renderer/Dockerfile
+    image: project-space/sandbox-renderer:production-like
+    init: true
+    ports:
+      - "127.0.0.1:53005:3005"
+    environment:
+      # The sandbox renderer receives NO database, Redis, session, or S3 credentials by design.
+      APP_ENV: local
+      NODE_ENV: production
+      SANDBOX_HOST: 0.0.0.0
+      SANDBOX_PORT: "3005"
+      SANDBOX_API_INTERNAL_ORIGIN: http://api:3001
+      SANDBOX_RENDER_SIGNING_SECRET: production_like_test_sandbox_signing_value_rehearsal_only_0003
+      SANDBOX_FRAME_ANCESTORS: "'self' http://127.0.0.1:53000"
+      SANDBOX_IMG_SRC_ORIGINS: "'self' http://127.0.0.1:53000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        # Baked into `next build` (rewrites + frame-src CSP). Origins only, no secrets.
+        API_INTERNAL_ORIGIN: http://api:3001
+        SANDBOX_ORIGIN: http://localhost:53005
+        NEXT_PUBLIC_SANDBOX_ORIGIN: http://localhost:53005
+    image: project-space/web:production-like
+    init: true
+    ports:
+      - "127.0.0.1:53000:3000"
+    environment:
+      APP_ENV: local
+      NODE_ENV: production
+      PUBLIC_ORIGIN: http://127.0.0.1:53000
+      SANDBOX_ORIGIN: http://localhost:53005
+      NEXT_PUBLIC_SANDBOX_ORIGIN: http://localhost:53005
+      API_INTERNAL_ORIGIN: http://api:3001
+      API_PUBLIC_PATH: /api
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  prodlike_pgdata:

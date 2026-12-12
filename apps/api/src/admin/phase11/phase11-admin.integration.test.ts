@@ -4,11 +4,13 @@ import {
   ageAssuranceRecords,
   auditLogs,
   evaluateAgeState,
+  mfaFactors,
   outboxEvents,
   platformConfigRevisions,
   rolePermissions,
   roles,
   seoSiteSettings,
+  sessions,
   staffInvites,
   userAgeState,
   userEmails,
@@ -295,9 +297,12 @@ describeDb("Phase 11 admin expansion integration (real PostgreSQL)", () => {
   });
 
   // ---------------------------------------------------------------------------------------------
-  it("staff invites: hashed single-use token, hierarchy enforced, accept stub grants nothing", async () => {
+  it("staff invites: hashed single-use token, hierarchy enforced, accept requires verified-email session", async () => {
     const actor = staffSession(adminUserId);
-    const email = `new.hire.${Date.now()}@example.test`;
+    const suffix = Date.now().toString(36);
+    const inviteeName = `p11_invitee_${suffix}`;
+    const inviteeId = await createUser(inviteeName, { adult: true });
+    const email = `${inviteeName}@example.test`;
 
     await expect(
       invites.createInvite(
@@ -346,20 +351,190 @@ describeDb("Phase 11 admin expansion integration (real PostgreSQL)", () => {
       ),
     ).rejects.toMatchObject({ code: "STAFF_INVITE_ALREADY_PENDING" });
 
-    const accepted = await invites.acceptInvite(created.inviteToken, CTX);
+    // Anonymous accept is refused and does NOT consume the token.
+    await expect(invites.acceptInvite(created.inviteToken, CTX, undefined)).rejects.toMatchObject({
+      code: "AUTHENTICATION_REQUIRED",
+    });
+
+    // A different account (valid session, wrong verified email) cannot consume the token.
+    await expect(
+      invites.acceptInvite(created.inviteToken, CTX, staffSession(analystUserId)),
+    ).rejects.toMatchObject({ code: "STAFF_INVITE_ACCOUNT_MISMATCH" });
+    const [stillPending] = await adminHandle.db
+      .select({ acceptedAt: staffInvites.acceptedAt })
+      .from(staffInvites)
+      .where(eq(staffInvites.id, created.id));
+    expect(stillPending!.acceptedAt).toBeNull();
+
+    // Live session for the invitee, to prove it is revoked on accept.
+    const inviteeSessionId = randomUUID();
+    await adminHandle.db.insert(sessions).values({
+      id: inviteeSessionId,
+      userId: inviteeId,
+      tokenHash: hashTokenSha256(`sess-${inviteeSessionId}`),
+      idleExpiresAt: new Date(Date.now() + 3_600_000),
+      absoluteExpiresAt: new Date(Date.now() + 7_200_000),
+    } as never);
+
+    const ordinarySession = {
+      ...staffSession(inviteeId),
+      sessionPrivilegeTier: "user",
+      mfaVerifiedAt: null,
+      isStaffAccount: false,
+    } as unknown as ValidatedSessionContext;
+    const accepted = await invites.acceptInvite(created.inviteToken, CTX, ordinarySession);
     expect(accepted).toMatchObject({
       accepted: true,
+      roleKey: "moderator",
+      roleGranted: true,
+      staffAccessActive: false,
+      mfaEnrolmentRequired: true,
       nextStep: "mfa_enrolment_required",
-      roleGranted: false,
       passwordSet: false,
     });
+
+    // Role granted, MFA factor REQUIRED + UNVERIFIED (matches RbacService.assignRole gate).
+    const [modRole] = await adminHandle.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(eq(roles.key, "moderator"));
+    const granted = await adminHandle.db
+      .select({ id: userRoles.id })
+      .from(userRoles)
+      .where(and(eq(userRoles.userId, inviteeId), eq(userRoles.roleId, modRole!.id)));
+    expect(granted.length).toBe(1);
+    const factors = await adminHandle.db
+      .select({ verifiedAt: mfaFactors.verifiedAt, required: mfaFactors.required })
+      .from(mfaFactors)
+      .where(eq(mfaFactors.userId, inviteeId));
+    expect(factors).toHaveLength(1);
+    expect(factors[0]!.required).toBe(true);
+    expect(factors[0]!.verifiedAt).toBeNull();
+
+    // Pre-existing sessions are revoked.
+    const [revokedSession] = await adminHandle.db
+      .select({ revokedAt: sessions.revokedAt })
+      .from(sessions)
+      .where(eq(sessions.id, inviteeSessionId));
+    expect(revokedSession!.revokedAt).not.toBeNull();
+
+    // An ordinary (user-tier / non-MFA) session never yields staff privileges post-accept.
+    await expect(incidents.listIncidents(ordinarySession, {}, CTX)).rejects.toMatchObject({
+      code: "STAFF_MFA_SESSION_REQUIRED",
+    });
+
     // Single use.
-    await expect(invites.acceptInvite(created.inviteToken, CTX)).rejects.toMatchObject({
-      code: "INVALID_OR_EXPIRED_STAFF_INVITE",
-    });
-    await expect(invites.acceptInvite("not-a-real-token", CTX)).rejects.toMatchObject({
-      code: "INVALID_OR_EXPIRED_STAFF_INVITE",
-    });
+    await expect(
+      invites.acceptInvite(created.inviteToken, CTX, ordinarySession),
+    ).rejects.toMatchObject({ code: "INVALID_OR_EXPIRED_STAFF_INVITE" });
+    await expect(
+      invites.acceptInvite("not-a-real-token", CTX, ordinarySession),
+    ).rejects.toMatchObject({ code: "INVALID_OR_EXPIRED_STAFF_INVITE" });
+  });
+
+  it("staff invites: expiry, revocation, unverified email, and lost inviter authority block accept", async () => {
+    const actor = staffSession(adminUserId);
+    const suffix = Date.now().toString(36);
+    const asUser = (userId: string) =>
+      ({
+        ...staffSession(userId),
+        sessionPrivilegeTier: "user",
+        mfaVerifiedAt: null,
+        isStaffAccount: false,
+      }) as unknown as ValidatedSessionContext;
+
+    // Expired.
+    const expiredName = `p11_exp_${suffix}`;
+    const expiredId = await createUser(expiredName, { adult: true });
+    const expired = await invites.createInvite(
+      actor,
+      { email: `${expiredName}@example.test`, roleKey: "moderator", reason: "Expiry test invite." },
+      CTX,
+    );
+    await expect(
+      invites.acceptInvite(
+        expired.inviteToken,
+        CTX,
+        asUser(expiredId),
+        new Date(Date.now() + 73 * 3_600_000),
+      ),
+    ).rejects.toMatchObject({ code: "INVALID_OR_EXPIRED_STAFF_INVITE" });
+
+    // Revoked.
+    const revokedName = `p11_rev_${suffix}`;
+    const revokedId = await createUser(revokedName, { adult: true });
+    const revoked = await invites.createInvite(
+      actor,
+      { email: `${revokedName}@example.test`, roleKey: "moderator", reason: "Revocation test." },
+      CTX,
+    );
+    await invites.revokeInvite(actor, revoked.id, { reason: "Revoked before acceptance." }, CTX);
+    await expect(
+      invites.acceptInvite(revoked.inviteToken, CTX, asUser(revokedId)),
+    ).rejects.toMatchObject({ code: "INVALID_OR_EXPIRED_STAFF_INVITE" });
+
+    // Unverified invited email on the account.
+    const unverifiedName = `p11_unv_${suffix}`;
+    const unverifiedId = await createUser(unverifiedName, { adult: true });
+    await adminHandle.db
+      .update(userEmails)
+      .set({ verifiedAt: null })
+      .where(eq(userEmails.userId, unverifiedId));
+    const unverified = await invites.createInvite(
+      actor,
+      {
+        email: `${unverifiedName}@example.test`,
+        roleKey: "moderator",
+        reason: "Unverified email test.",
+      },
+      CTX,
+    );
+    await expect(
+      invites.acceptInvite(unverified.inviteToken, CTX, asUser(unverifiedId)),
+    ).rejects.toMatchObject({ code: "STAFF_INVITE_ACCOUNT_MISMATCH" });
+
+    // Non-adult / age-ineligible invitee cannot be onboarded.
+    const minorName = `p11_noage_${suffix}`;
+    const minorId = await createUser(minorName, { adult: false });
+    const noAge = await invites.createInvite(
+      actor,
+      { email: `${minorName}@example.test`, roleKey: "moderator", reason: "Age gate test." },
+      CTX,
+    );
+    await expect(
+      invites.acceptInvite(noAge.inviteToken, CTX, asUser(minorId)),
+    ).rejects.toMatchObject({ code: "AGE_ELIGIBILITY_REQUIRED" });
+
+    // Inviter loses authority (demoted to moderator) after issuing the invite -> accept denied.
+    const demotedInviter = await createUser(`p11_dinv_${suffix}`, { adult: true });
+    await grantRole(demotedInviter, "admin");
+    const lateName = `p11_late_${suffix}`;
+    const lateId = await createUser(lateName, { adult: true });
+    const late = await invites.createInvite(
+      staffSession(demotedInviter),
+      {
+        email: `${lateName}@example.test`,
+        roleKey: "moderator",
+        reason: "Inviter will be demoted.",
+      },
+      CTX,
+    );
+    const [adminRole] = await adminHandle.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(eq(roles.key, "admin"));
+    await adminHandle.db
+      .update(userRoles)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(userRoles.userId, demotedInviter), eq(userRoles.roleId, adminRole!.id)));
+    await expect(invites.acceptInvite(late.inviteToken, CTX, asUser(lateId))).rejects.toMatchObject(
+      { code: "INVITER_AUTHORITY_LOST" },
+    );
+    const [lateRow] = await adminHandle.db
+      .select({ acceptedAt: staffInvites.acceptedAt })
+      .from(staffInvites)
+      .where(eq(staffInvites.id, late.id));
+    expect(lateRow!.acceptedAt).toBeNull();
   });
 
   // ---------------------------------------------------------------------------------------------

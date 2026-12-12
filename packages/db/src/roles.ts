@@ -255,6 +255,9 @@ const API_MUTABLE_TABLES = [
   "filter_false_positive_reviews",
   "filter_detection_daily_stats",
   "analytics_daily_snapshots",
+  // Phase 12 operational hardening (mutable definitions/state only; events are append-only below).
+  "ops_alert_rules",
+  "platform_maintenance_state",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -276,6 +279,8 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "financial_ledger_postings",
   "financial_audit_events",
   "critical_incident_timeline_events",
+  // Phase 12: database-grant append-only (NOT WORM / not tamper-proof; see PRR item #14).
+  "ops_structured_events",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */

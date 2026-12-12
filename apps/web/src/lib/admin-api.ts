@@ -2255,3 +2255,197 @@ export function resolveFilterFalsePositive(
     { method: "POST", body: input, csrfToken },
   );
 }
+
+// ---- Phase 12 operational departments --------------------------------------
+
+export type OpsLogSource = "ops_structured_events" | "security_events" | "audit_logs";
+export type OpsLogSeverity = "debug" | "info" | "warning" | "error" | "critical";
+export type OpsLogSourceStatus = "ok" | "zero" | "unavailable" | "excluded_by_filter";
+
+export interface OpsLogEntry {
+  id: string;
+  source: OpsLogSource;
+  sourceLabel: string;
+  createdAt: string;
+  severity: OpsLogSeverity;
+  severityDerived: boolean;
+  service: string | null;
+  category: string;
+  outcome: string | null;
+  message: string;
+  requestId: string | null;
+  correlationId: string | null;
+  environment: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface OpsLogsResponse {
+  generatedAt: string;
+  environment: string;
+  limit: number;
+  offset: number;
+  total: number | null;
+  partial: boolean;
+  sources: Array<{
+    source: OpsLogSource;
+    label: string;
+    status: OpsLogSourceStatus;
+    total: number | null;
+  }>;
+  items: OpsLogEntry[];
+  redaction: { policy: string; applied: boolean; note: string };
+  severityMapping: { note: string };
+  integrity: {
+    tamperEvident: boolean;
+    hashChain: string;
+    wormArchive: string;
+    externalLogSink: string;
+    note: string;
+  };
+}
+
+export function fetchOpsLogs(
+  params: {
+    source?: OpsLogSource;
+    severity?: OpsLogSeverity;
+    service?: string;
+    category?: string;
+    outcome?: string;
+    q?: string;
+    from?: string;
+    to?: string;
+    limit?: number;
+    offset?: number;
+  } = {},
+) {
+  return adminFetch<OpsLogsResponse>(`/api/admin/logs${qsOf(params)}`);
+}
+
+export type InfraState =
+  "healthy" | "degraded" | "unavailable" | "not_configured" | "unknown" | "stale";
+
+export interface InfraComponentDto {
+  key: string;
+  label: string;
+  state: InfraState;
+  detail: string;
+  evidence: "live_probe" | "database_query" | "runtime_config" | "none";
+  metrics?: Record<string, number | string | null>;
+}
+
+export interface InfrastructureResponse {
+  checkedAt: string;
+  environment: string;
+  overall: InfraState;
+  counts: Record<InfraState, number>;
+  components: InfraComponentDto[];
+  publicRegistrationEnabled: boolean | null;
+  notice: string;
+}
+
+export function fetchInfrastructure() {
+  return adminFetch<InfrastructureResponse>("/api/admin/infrastructure");
+}
+
+export interface MaintenanceFlags {
+  maintenanceMode: boolean;
+  registrationDisabled: boolean;
+  uploadsDisabled: boolean;
+  financeInvoicesDisabled: boolean;
+  readOnlyMode: boolean;
+}
+
+export interface MaintenanceStateResponse {
+  persisted: boolean;
+  id: string | null;
+  flags: MaintenanceFlags;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  environment: string;
+  effective: { publicRegistrationOpen: boolean; publicRegistrationConfigGate: boolean };
+  safeguards: {
+    canEnablePublicRegistration: boolean;
+    canActivateFinance: boolean;
+    note: string;
+    clearingLockedFlags: string;
+  };
+  enforcement: { status: string; note: string };
+  changed?: boolean;
+}
+
+export function fetchMaintenanceState() {
+  return adminFetch<MaintenanceStateResponse>("/api/admin/ops/maintenance");
+}
+
+export function updateMaintenanceState(
+  input: Partial<MaintenanceFlags> & { reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<MaintenanceStateResponse>("/api/admin/ops/maintenance", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export type ReadinessStatus =
+  | "implemented_local"
+  | "partial_local"
+  | "fail_closed"
+  | "not_configured"
+  | "owner_decision_required"
+  | "external_pending";
+
+export interface ReadinessItemDto {
+  id: number;
+  title: string;
+  status: ReadinessStatus;
+  gates: {
+    staging: "blocker" | "non_blocker";
+    production: "blocker" | "non_blocker";
+    publicRegistration: "blocker" | "non_blocker";
+  };
+  evidence: string;
+  runtimeObservation?: string;
+  decisionRefs: string[];
+}
+
+export interface ReadinessResponse {
+  generatedAt: string;
+  environment: string;
+  source: string;
+  registerReference: string;
+  itemCount: number;
+  summary: {
+    byStatus: Record<ReadinessStatus, number>;
+    blockers: { staging: number; production: number; publicRegistration: number };
+    stagingReady: boolean;
+    productionReady: boolean;
+    publicRegistrationReady: boolean;
+  };
+  disclaimers: string[];
+  items: ReadinessItemDto[];
+}
+
+export function fetchReadiness() {
+  return adminFetch<ReadinessResponse>("/api/admin/readiness");
+}
+
+/**
+ * Accept a staff invitation as the signed-in invitee (account must own the invited, verified email).
+ * Grants the role with a required, unverified MFA factor; staff access stays inactive until MFA is
+ * verified and all existing sessions are revoked server-side.
+ */
+export function acceptStaffInvite(token: string, csrfToken: string) {
+  return adminFetch<{
+    accepted: true;
+    inviteId: string;
+    roleKey: string;
+    roleGranted: true;
+    staffAccessActive: false;
+    mfaEnrolmentRequired: true;
+    nextStep: "mfa_enrolment_required";
+    sessionsRevoked: true;
+    message: string;
+  }>("/api/auth/staff-invites/accept", { method: "POST", body: { token }, csrfToken });
+}

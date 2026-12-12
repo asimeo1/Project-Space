@@ -173,6 +173,22 @@ import {
   StaffInvitesController,
 } from "../admin/phase11/staff-invites.controller.js";
 import { StaffInvitesService } from "../admin/phase11/staff-invites.service.js";
+import { CentralLogsController } from "../admin/phase12/central-logs.controller.js";
+import { CentralLogsService } from "../admin/phase12/central-logs.service.js";
+import { InfrastructureController } from "../admin/phase12/infrastructure.controller.js";
+import { InfrastructureService } from "../admin/phase12/infrastructure.service.js";
+import { MaintenanceController } from "../admin/phase12/maintenance.controller.js";
+import { MaintenanceService } from "../admin/phase12/maintenance.service.js";
+import { MaintenanceEnforcementGuard, MaintenanceGate } from "../admin/phase12/maintenance-gate.js";
+import {
+  CENTRAL_LOGS_SERVICE,
+  INFRASTRUCTURE_SERVICE,
+  MAINTENANCE_GATE,
+  MAINTENANCE_SERVICE,
+  READINESS_SERVICE,
+} from "../admin/phase12/phase12.tokens.js";
+import { ReadinessController } from "../admin/phase12/readiness.controller.js";
+import { ReadinessService } from "../admin/phase12/readiness.service.js";
 import { FinanceAdminController } from "../payments/finance-admin.controller.js";
 import { FinanceAdminService } from "../payments/finance-admin.service.js";
 import { FinancialLedgerService } from "../payments/financial-ledger.service.js";
@@ -365,6 +381,8 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       csrfService,
     );
     const rbacService = new RbacService(dbHandle, config);
+    // Phase 12: restrictive-only request-path gate over app.platform_maintenance_state.
+    const maintenanceGate = new MaintenanceGate(dbHandle, config.public.appEnv);
     const registrationService = new RegistrationService(
       dbHandle,
       config,
@@ -374,6 +392,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       antiBotProvider,
       breachedPasswordChecker,
       ageAssuranceProvider,
+      maintenanceGate,
     );
     const loginService = new LoginService(
       dbHandle,
@@ -720,6 +739,24 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
     const platformConfigService = new PlatformConfigService(dbHandle, rbacService);
     const filterFalsePositiveService = new FilterFalsePositiveService(dbHandle, rbacService);
 
+    // Phase 12: operational departments (central logs, infrastructure health, readiness register,
+    // maintenance flags). Read-mostly; maintenance flags are restrictive locks only and can never
+    // enable public registration or payment/finance activation.
+    const centralLogsService = new CentralLogsService(dbHandle, rbacService, config.public.appEnv);
+    const infrastructureService = new InfrastructureService(
+      dbHandle,
+      rbacService,
+      adminPortalService,
+      config,
+    );
+    const readinessService = new ReadinessService(rbacService, config);
+    const maintenanceService = new MaintenanceService(
+      dbHandle,
+      rbacService,
+      config.public.appEnv,
+      config.publicRegistrationEnabled,
+    );
+
     // Wire Phase 10 entitlements into Studio Assets, Portfolios & Public Discovery!
     studioAssetsService.setSupporterEntitlementChecker((uid, tier, assetSlug) =>
       paymentEntitlementService.isUserEntitledToSupporterAsset(uid, tier, assetSlug),
@@ -792,6 +829,10 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         NotificationsAdminController,
         PlatformConfigController,
         FilterFalsePositiveController,
+        CentralLogsController,
+        InfrastructureController,
+        ReadinessController,
+        MaintenanceController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -887,6 +928,12 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: NOTIFICATIONS_ADMIN_SERVICE, useFactory: () => notificationsAdminService },
         { provide: PLATFORM_CONFIG_SERVICE, useFactory: () => platformConfigService },
         { provide: FILTER_FALSE_POSITIVE_SERVICE, useFactory: () => filterFalsePositiveService },
+        { provide: CENTRAL_LOGS_SERVICE, useFactory: () => centralLogsService },
+        { provide: INFRASTRUCTURE_SERVICE, useFactory: () => infrastructureService },
+        { provide: READINESS_SERVICE, useFactory: () => readinessService },
+        { provide: MAINTENANCE_SERVICE, useFactory: () => maintenanceService },
+        { provide: MAINTENANCE_GATE, useFactory: () => maintenanceGate },
+        MaintenanceEnforcementGuard,
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -976,6 +1023,11 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         NOTIFICATIONS_ADMIN_SERVICE,
         PLATFORM_CONFIG_SERVICE,
         FILTER_FALSE_POSITIVE_SERVICE,
+        CENTRAL_LOGS_SERVICE,
+        INFRASTRUCTURE_SERVICE,
+        READINESS_SERVICE,
+        MAINTENANCE_SERVICE,
+        MAINTENANCE_GATE,
       ],
     };
   }
