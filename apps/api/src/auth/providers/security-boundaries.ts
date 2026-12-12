@@ -200,7 +200,9 @@ export class LocalTestAgeAssuranceStub implements AgeAssuranceProvider {
     }
   }
 
-  async assessInitialRegistration(): Promise<AgeAssuranceAssessment> {
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
     // Even the isolated local stub does NOT forge trusted verified status without an assurance record.
     return {
       provider: this.providerName,

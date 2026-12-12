@@ -841,7 +841,11 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
     ).rejects.toThrow(/No production email provider/);
 
     expect(() => new LocalTestAgeAssuranceStub("production")).toThrow(/forbidden/);
-    expect(await new DobOnlyAgeAssuranceProvider().assessInitialRegistration()).toEqual({
+    expect(
+      await new DobOnlyAgeAssuranceProvider().assessInitialRegistration({
+        dateOfBirth: "1990-01-01",
+      }),
+    ).toEqual({
       provider: "dob_only_unverified",
       status: "self_declared",
       confidence: null,
