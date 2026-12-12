@@ -31,6 +31,11 @@ export const outboxEvents = appSchema.table(
     idempotencyKey: text("idempotency_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     publishedAt: timestamp("published_at", { withTimezone: true }),
+    /** Provider message id (e.g. Resend email_id) recorded after successful publish. */
+    providerMessageId: text("provider_message_id"),
+    /** Observational delivery outcome from authenticated webhooks; does not unwind published. */
+    deliveryOutcome: text("delivery_outcome"),
+    deliveryOutcomeAt: timestamp("delivery_outcome_at", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("outbox_events_event_id_uidx").on(t.eventId),
@@ -38,9 +43,16 @@ export const outboxEvents = appSchema.table(
       .on(t.idempotencyKey)
       .where(sql`${t.idempotencyKey} is not null`),
     index("outbox_events_pending_idx").on(t.status, t.createdAt),
+    index("outbox_events_provider_message_id_idx")
+      .on(t.providerMessageId)
+      .where(sql`${t.providerMessageId} is not null`),
     check(
       "outbox_events_status_chk",
       sql`${t.status} in ('pending','processing','published','failed','dead')`,
+    ),
+    check(
+      "outbox_events_delivery_outcome_chk",
+      sql`${t.deliveryOutcome} is null or ${t.deliveryOutcome} in ('sent','delivered','delivery_delayed','bounced','complained','failed','suppressed')`,
     ),
     check(
       "outbox_events_event_type_chk",

@@ -29,7 +29,7 @@
 | `0004`–`0025` | Phases 1C–11 (auth sessions, RBAC/MFA, safety, moderation, profiles, studio, assets, social, forums, messaging, progression, themes, portfolios, payments, verification engine, admin expansion) | **Not applied** |
 | `0026_phase12_ops_hardening` | Phase 12: `ops_structured_events`, `ops_alert_rules`, `platform_maintenance_state`; RBAC `ops.*` permissions; least-privilege grants | **Not applied** (branch, uncommitted) |
 
-Expected end state with all migrations: **27 journal rows (`0000`–`0026`), 224 `app` tables, 0 `public` tables.**
+Expected end state with all migrations on Phase 13 branch: **28 journal rows (`0000`–`0027`), 227 `app` tables, 0 `public` tables.**
 
 Baseline journal hashes (must match byte-for-byte; verified identical to the working tree on this branch):
 

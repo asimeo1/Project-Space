@@ -306,9 +306,9 @@ export function normalizeTextForModeration(rawText: string): NormalizedTextRepre
     }
   }
 
-  // Tokenize into lowercase alphanumeric tokens.
+  // Tokenize into lowercase letter/number tokens (Unicode-aware so BG/JA phrases match).
   const spacedTokens = skeleton
-    .replace(/[^a-z0-9\s]+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
     .trim()
     .split(/\s+/)
     .filter((t) => t.length > 0);
@@ -326,7 +326,7 @@ export function normalizeTextForModeration(rawText: string): NormalizedTextRepre
   }
   const spacingEvasionSuspected = singleCharRuns > 0 || /([a-z][._\-*]){3,}[a-z]/.test(canonical);
 
-  const compacted = skeleton.replace(/[^a-z0-9]+/g, "");
+  const compacted = skeleton.replace(/[^\p{L}\p{N}]+/gu, "");
 
   return {
     originalLength,
@@ -367,7 +367,7 @@ function normalizePattern(pattern: string): {
 } {
   const bounded = pattern.slice(0, MAX_PATTERN_LENGTH).normalize("NFKC").toLowerCase().trim();
   const tokens = bounded
-    .replace(/[^a-z0-9\s]+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
     .trim()
     .split(/\s+/)
     .filter((t) => t.length > 0);
@@ -563,6 +563,39 @@ export function evaluateTextFilters(input: {
   const matches: TextFilterMatch[] = [];
   const exemptedMatches: TextFilterMatch[] = [];
 
+  // Unicode letter/number tokens from canonical text (preserves BG/JA; confusable skeleton
+  // still used for Latin lookalike evasion via normalized.spacedTokens).
+  const unicodeTokens = normalized.canonical
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t.length > 0);
+
+  const tokenHaystacks = [normalized.spacedTokens, unicodeTokens] as const;
+
+  function tokensMatch(needle: readonly string[]): boolean {
+    if (tokenHaystacks.some((hay) => containsTokenSequence(hay, needle))) return true;
+    // Languages without whitespace (e.g. JA) often yield a single token; allow substring
+    // containment of the normalised phrase inside canonical/skeleton text.
+    if (needle.length >= 1) {
+      const joined = needle.join("");
+      if (
+        joined.length >= 2 &&
+        (normalized.canonical.includes(joined) || normalized.skeleton.includes(joined))
+      ) {
+        return true;
+      }
+      const spaced = needle.join(" ");
+      if (
+        spaced.length >= 2 &&
+        (normalized.canonical.includes(spaced) || normalized.skeleton.includes(spaced))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Detect whether ordinary profanity is present (informational; NEVER punishes by itself).
   const ordinaryProfanityDetected = ORDINARY_PROFANITY_TERMS.some((term) =>
     containsTokenSequence(normalized.spacedTokens, [term]),
@@ -584,7 +617,7 @@ export function evaluateTextFilters(input: {
     let contextualCueMatched: string | undefined;
 
     if (rule.matchStrategy === "exact_word") {
-      if (containsTokenSequence(normalized.spacedTokens, normPattern.tokens)) {
+      if (tokensMatch(normPattern.tokens)) {
         matchedVia =
           normalized.obfuscationSignals.confusableSubstitutionCount > 0 ||
           normalized.obfuscationSignals.repeatedCharCollapseCount > 0
@@ -599,7 +632,7 @@ export function evaluateTextFilters(input: {
         matchedVia = "evasion_compacted";
       }
     } else if (rule.matchStrategy === "phrase") {
-      if (containsTokenSequence(normalized.spacedTokens, normPattern.tokens)) {
+      if (tokensMatch(normPattern.tokens)) {
         matchedVia =
           normalized.obfuscationSignals.confusableSubstitutionCount > 0 ? "skeleton" : "canonical";
       } else if (
@@ -612,7 +645,7 @@ export function evaluateTextFilters(input: {
       }
     } else if (rule.matchStrategy === "contextual") {
       const baseMatched =
-        containsTokenSequence(normalized.spacedTokens, normPattern.tokens) ||
+        tokensMatch(normPattern.tokens) ||
         (normPattern.compacted.length >= 5 &&
           normalized.obfuscationSignals.spacingEvasionSuspected &&
           compactedCollapsed.includes(normPattern.collapsed));

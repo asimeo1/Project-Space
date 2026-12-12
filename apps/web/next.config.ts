@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { buildWebSecurityHeaderRules } from "./src/lib/security-headers";
 
 /**
  * Same-origin API preference: browser calls /api/* on the web origin;
@@ -28,20 +29,8 @@ const nextConfig: NextConfig = {
     return config;
   },
   async headers() {
-    const hostCspFrameLock = `frame-src ${sandboxOrigin}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`;
-    return [
-      {
-        source:
-          "/(login|register|verify-email|forgot-password|reset-password|account/:path*|settings/:path*|mfa/:path*|admin|admin/:path*|appeals|appeals/:path*|profile/edit|profile/studio|friends|favorites|layouts/:path*|u/:path*|forum|forum/:path*|messages|messages/:path*|groups|groups/:path*)",
-        headers: [
-          { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "Cache-Control", value: "no-store" },
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
-          { key: "Content-Security-Policy", value: hostCspFrameLock },
-        ],
-      },
-    ];
+    // Phase 13 SA-001: global baseline + no-store on sensitive routes (unit-tested).
+    return buildWebSecurityHeaderRules(sandboxOrigin);
   },
   async rewrites() {
     return [

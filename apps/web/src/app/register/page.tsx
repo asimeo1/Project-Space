@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, type FormEvent } from "react";
 import { RestrictedStatePanel } from "../../components/RestrictedStatePanel";
 import { RetroChrome } from "../../components/RetroChrome";
 import {
@@ -13,8 +14,16 @@ import {
 
 const LOCAL_POLICY_VERSION = "2026-12-01";
 
-export default function RegisterPage() {
-  const [registrationEnabled, setRegistrationEnabled] = useState<boolean | null>(null);
+function RegisterForm() {
+  const searchParams = useSearchParams();
+  const inviteFromQuery = useMemo(() => {
+    const raw = searchParams.get("invite")?.trim() ?? "";
+    return raw.length >= 32 && raw.length <= 128 ? raw : "";
+  }, [searchParams]);
+
+  const [publicRegistrationEnabled, setPublicRegistrationEnabled] = useState<boolean | null>(null);
+  const [inviteOnlyEnabled, setInviteOnlyEnabled] = useState(false);
+  const [inviteToken, setInviteToken] = useState(inviteFromQuery);
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -27,12 +36,21 @@ export default function RegisterPage() {
   const [restrictedState, setRestrictedState] = useState<RestrictedAccountStateKind | null>(null);
   const [registered, setRegistered] = useState(false);
 
+  const registrationAvailable =
+    publicRegistrationEnabled === true || (inviteOnlyEnabled && inviteToken.length >= 32);
+
+  useEffect(() => {
+    setInviteToken(inviteFromQuery);
+  }, [inviteFromQuery]);
+
   useEffect(() => {
     void authApiRequest<AuthSessionResponse>("/session").then((res) => {
       if (res.ok) {
-        setRegistrationEnabled(res.data.publicRegistrationEnabled);
+        setPublicRegistrationEnabled(res.data.publicRegistrationEnabled);
+        setInviteOnlyEnabled(Boolean(res.data.inviteOnlyRegistrationEnabled));
       } else {
-        setRegistrationEnabled(false);
+        setPublicRegistrationEnabled(false);
+        setInviteOnlyEnabled(false);
       }
     });
   }, []);
@@ -71,6 +89,7 @@ export default function RegisterPage() {
         acceptedPrivacyVersion: LOCAL_POLICY_VERSION,
         acceptedCommunityRulesVersion: LOCAL_POLICY_VERSION,
         antiBotToken: `local-pass-web-${Date.now()}`,
+        ...(inviteToken ? { inviteToken } : {}),
       },
     });
     setSubmitting(false);
@@ -96,12 +115,37 @@ export default function RegisterPage() {
         <section className="retro-panel">
           <div className="retro-panel-header">Create an Account</div>
           <div className="retro-panel-body">
-            {registrationEnabled === null ? (
+            {publicRegistrationEnabled === null ? (
               <p role="status" aria-live="polite" style={{ margin: 0 }}>
                 Checking registration availability...
               </p>
-            ) : !registrationEnabled ? (
-              <RestrictedStatePanel state="registration_disabled" />
+            ) : !registrationAvailable ? (
+              <>
+                <RestrictedStatePanel state="registration_disabled" />
+                {inviteOnlyEnabled ? (
+                  <p style={{ marginTop: "12px" }}>
+                    Invite-only registration is enabled. Open your invitation link or paste a token
+                    below, then refresh this form. <Link href="/invite">Invitation help</Link>
+                  </p>
+                ) : null}
+                {inviteOnlyEnabled ? (
+                  <div className="retro-form-row" style={{ marginTop: "12px" }}>
+                    <label htmlFor="reg-invite" className="retro-label">
+                      Invitation token
+                    </label>
+                    <input
+                      id="reg-invite"
+                      name="inviteToken"
+                      type="text"
+                      autoComplete="off"
+                      value={inviteToken}
+                      onChange={(e) => setInviteToken(e.target.value.trim())}
+                      minLength={32}
+                      maxLength={128}
+                    />
+                  </div>
+                ) : null}
+              </>
             ) : registered ? (
               <div className="retro-alert retro-alert-success" role="status" aria-live="polite">
                 <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>
@@ -280,5 +324,19 @@ export default function RegisterPage() {
         </section>
       </div>
     </RetroChrome>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <RetroChrome activeSection="register">
+          <p role="status">Loading registration…</p>
+        </RetroChrome>
+      }
+    >
+      <RegisterForm />
+    </Suspense>
   );
 }

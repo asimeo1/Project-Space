@@ -1,0 +1,23 @@
+# Sample Fly.io config for sandbox-renderer — separate registrable eTLD+1 required.
+# DO NOT deploy from agents. SANDBOX-DOMAIN remains Unset until owner decision.
+
+app = "project-space-sandbox-SAMPLE"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "apps/sandbox-renderer/Dockerfile"
+
+[env]
+  APP_ENV = "staging"
+  NODE_ENV = "production"
+  PORT = "3002"
+
+[http_service]
+  internal_port = 3002
+  force_https = true
+  auto_stop_machines = false
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

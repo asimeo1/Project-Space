@@ -28,6 +28,9 @@ describe("OutboxEmailDispatcher and transports", () => {
       smtpPort: 1025,
       fromAddress: "no-reply@project-space.local",
       mailpitApiUrl: "http://127.0.0.1:8025",
+      resendApiKey: "",
+      resendApiBaseUrl: "https://api.resend.com",
+      resendWebhookSecret: "",
     });
     expect(transport).toBeInstanceOf(UnconfiguredOutboxEmailTransport);
     await expect(

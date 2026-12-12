@@ -70,6 +70,11 @@ const API_MUTABLE_TABLES = [
   "role_permissions",
   "user_roles",
   "staff_invites",
+  "launch_invites",
+  "launch_invite_redemptions",
+  "age_assurance_sessions",
+  "email_webhook_events",
+  "email_suppressions",
   "investigation_access_grants",
   "moderation_cases",
   "moderation_reports",
@@ -674,14 +679,21 @@ export async function provisionDatabaseRoles(
         "idempotency_key",
         "created_at",
         "published_at",
+        "provider_message_id",
+        "delivery_outcome",
+        "delivery_outcome_at",
       ])}), UPDATE (${columnList([
         "status",
         "attempt_count",
         "next_attempt_at",
         "last_error",
         "published_at",
+        "provider_message_id",
+        "delivery_outcome",
+        "delivery_outcome_at",
       ])}) ON "app"."outbox_events" TO ${workerIdent}`,
     );
+    await client.query(`GRANT SELECT ON "app"."email_suppressions" TO ${workerIdent}`);
     await client.query(
       `GRANT SELECT (${columnList([
         "user_id",

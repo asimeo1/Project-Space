@@ -1,6 +1,6 @@
 import net from "node:net";
 import type { AuthConfig, PublicConfig, ServerConfig } from "@retro-social/config";
-import { formatSafeOutboxError, outboxEvents } from "@retro-social/db";
+import { emailSuppressions, formatSafeOutboxError, outboxEvents } from "@retro-social/db";
 import {
   and,
   eq,
@@ -9,6 +9,17 @@ import {
   type AuthOutboxEmailEventType,
   type DbHandle,
 } from "@retro-social/db/client";
+
+/** Persist only charset-safe provider message ids (Resend UUIDs; local ids sanitized). */
+export function sanitizeProviderMessageId(raw: string): string | null {
+  const cleaned = raw
+    .trim()
+    .replace(/^<|>$/g, "")
+    .replace(/[^A-Za-z0-9._:-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 128);
+  return cleaned.length >= 1 ? cleaned : null;
+}
 
 export const AUTH_EMAIL_OUTBOX_EVENT_TYPES: readonly AuthOutboxEmailEventType[] = [
   "auth.email.verification_requested",
@@ -174,6 +185,65 @@ export class InMemoryOutboxEmailTransport implements OutboxEmailTransport {
   }
 }
 
+/**
+ * Resend outbox transport — mirrors API ResendEmailDeliveryProvider.
+ * Does not log API keys, tokens, or email bodies.
+ */
+export class ResendOutboxEmailTransport implements OutboxEmailTransport {
+  readonly providerName = "resend";
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly fromAddress: string,
+    private readonly apiBaseUrl: string = "https://api.resend.com",
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async send(message: {
+    to: string;
+    subject: string;
+    textBody: string;
+    template: string;
+    idempotencyKey: string;
+  }): Promise<{ messageId: string }> {
+    if (!this.apiKey.trim()) {
+      throw new Error(
+        "Resend API key is not configured (RESEND_API_KEY required for EMAIL_PROVIDER=resend)",
+      );
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await this.fetchImpl(`${this.apiBaseUrl.replace(/\/+$/, "")}/emails`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": message.idempotencyKey.slice(0, 256),
+        },
+        body: JSON.stringify({
+          from: this.fromAddress,
+          to: [message.to],
+          subject: message.subject,
+          text: message.textBody,
+          tags: [{ name: "template", value: message.template.slice(0, 64) }],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Resend rejected outbox send (HTTP ${res.status})`);
+      }
+      const payload = (await res.json()) as { id?: string };
+      if (!payload.id || typeof payload.id !== "string") {
+        throw new Error("Resend response missing message id");
+      }
+      return { messageId: payload.id };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export function createOutboxEmailTransport(
   appEnv: PublicConfig["appEnv"],
   emailCfg: AuthConfig["email"],
@@ -188,6 +258,13 @@ export function createOutboxEmailTransport(
   }
   if (emailCfg.provider === "in_memory_test") {
     return new InMemoryOutboxEmailTransport(appEnv);
+  }
+  if (emailCfg.provider === "resend") {
+    return new ResendOutboxEmailTransport(
+      emailCfg.resendApiKey,
+      emailCfg.fromAddress,
+      emailCfg.resendApiBaseUrl || "https://api.resend.com",
+    );
   }
   return new UnconfiguredOutboxEmailTransport();
 }
@@ -320,7 +397,36 @@ export class OutboxEmailDispatcher {
           outboxKeyRing: this.config.auth?.outboxEncryption,
         });
 
-        await this.transport.send({
+        const recipientNormalized = content.recipientEmail.trim().toLowerCase();
+        const suppressed = await this.dbHandle.db
+          .select({ id: emailSuppressions.id })
+          .from(emailSuppressions)
+          .where(
+            and(
+              eq(emailSuppressions.emailNormalized, recipientNormalized),
+              eq(emailSuppressions.active, true),
+            ),
+          )
+          .limit(1);
+        if (suppressed.length > 0) {
+          const publishedAt = new Date(Math.max(now.getTime(), Date.now()));
+          await this.dbHandle.db
+            .update(outboxEvents)
+            .set({
+              status: "published",
+              attemptCount: nextAttempt,
+              nextAttemptAt: null,
+              lastError: "suppressed_recipient",
+              publishedAt,
+              deliveryOutcome: "suppressed",
+              deliveryOutcomeAt: publishedAt,
+            })
+            .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
+          summary.published += 1;
+          continue;
+        }
+
+        const sendResult = await this.transport.send({
           to: content.recipientEmail,
           subject: content.subject,
           textBody: content.textBody,
@@ -337,6 +443,7 @@ export class OutboxEmailDispatcher {
             nextAttemptAt: null,
             lastError: null,
             publishedAt,
+            providerMessageId: sanitizeProviderMessageId(sendResult.messageId),
           })
           .where(and(eq(outboxEvents.id, row.id), eq(outboxEvents.status, "processing")));
 

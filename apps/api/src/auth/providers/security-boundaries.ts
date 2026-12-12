@@ -88,20 +88,106 @@ export interface AgeAssuranceAssessment {
   confidence: number | null;
 }
 
+export type AgeAssuranceAgeBand = "under_minimum" | "16_17" | "18_plus" | "unable_to_verify";
+
+export interface AgeAssuranceSessionStart {
+  provider: string;
+  sessionId: string;
+  redirectUrl: string | null;
+  expiresAt: string;
+  status: "created" | "pending";
+}
+
+export interface AgeAssuranceSessionResult {
+  provider: string;
+  sessionId: string;
+  status: "completed" | "failed" | "expired" | "revoked" | "manual_review" | "pending";
+  ageBand: AgeAssuranceAgeBand | null;
+  /** Never grants verified adult status from client claims alone. */
+  grantsVerifiedStatus: boolean;
+}
+
 export interface AgeAssuranceProvider {
   readonly providerName: string;
   assessInitialRegistration(input: { dateOfBirth: string }): Promise<AgeAssuranceAssessment>;
+  /**
+   * Phase 13: provider-independent session lifecycle.
+   * Default implementations refuse external verification until a vendor is configured.
+   */
+  startVerificationSession?(input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart>;
+  completeVerificationSession?(input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult>;
 }
 
 export class DobOnlyAgeAssuranceProvider implements AgeAssuranceProvider {
   readonly providerName = "dob_only_unverified";
 
-  async assessInitialRegistration(): Promise<AgeAssuranceAssessment> {
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
     return {
       provider: this.providerName,
       status: "self_declared",
       confidence: null,
     };
+  }
+
+  async startVerificationSession(_input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart> {
+    throw new Error(
+      "Independent age assurance is not configured (Decision Register AGE-ASSURANCE-PROVIDER Unset)",
+    );
+  }
+
+  async completeVerificationSession(_input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult> {
+    throw new Error(
+      "Independent age assurance is not configured (Decision Register AGE-ASSURANCE-PROVIDER Unset)",
+    );
+  }
+}
+
+/**
+ * Fail-closed external seam for staging/production until a vendor is Accepted and credentials supplied.
+ */
+export class ExternalUnconfiguredAgeAssuranceProvider implements AgeAssuranceProvider {
+  readonly providerName = "external_unconfigured";
+
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
+    return {
+      provider: this.providerName,
+      status: "self_declared",
+      confidence: null,
+    };
+  }
+
+  async startVerificationSession(_input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart> {
+    throw new Error(
+      "Age assurance provider is unconfigured (AGE_ASSURANCE_PROVIDER=external_unconfigured)",
+    );
+  }
+
+  async completeVerificationSession(_input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult> {
+    throw new Error(
+      "Age assurance provider is unconfigured (AGE_ASSURANCE_PROVIDER=external_unconfigured)",
+    );
   }
 }
 
@@ -114,12 +200,50 @@ export class LocalTestAgeAssuranceStub implements AgeAssuranceProvider {
     }
   }
 
-  async assessInitialRegistration(): Promise<AgeAssuranceAssessment> {
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
     // Even the isolated local stub does NOT forge trusted verified status without an assurance record.
     return {
       provider: this.providerName,
       status: "pending_vendor",
       confidence: null,
+    };
+  }
+
+  async startVerificationSession(input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart> {
+    const sessionId = `local-age-${input.userId.slice(0, 8)}-${Date.now()}`;
+    return {
+      provider: this.providerName,
+      sessionId,
+      redirectUrl: null,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      status: "pending",
+    };
+  }
+
+  async completeVerificationSession(input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult> {
+    // Synthetic local completion never grants verified adult status.
+    const band = input.callbackPayload["ageBand"];
+    const ageBand: AgeAssuranceAgeBand | null =
+      band === "16_17" ||
+      band === "18_plus" ||
+      band === "under_minimum" ||
+      band === "unable_to_verify"
+        ? band
+        : "unable_to_verify";
+    return {
+      provider: this.providerName,
+      sessionId: input.sessionId,
+      status: "completed",
+      ageBand,
+      grantsVerifiedStatus: false,
     };
   }
 }
@@ -130,6 +254,9 @@ export function createAgeAssuranceProvider(
 ): AgeAssuranceProvider {
   if (cfg.provider === "local_test_stub") {
     return new LocalTestAgeAssuranceStub(appEnv);
+  }
+  if (cfg.provider === "external_unconfigured") {
+    return new ExternalUnconfiguredAgeAssuranceProvider();
   }
   return new DobOnlyAgeAssuranceProvider();
 }

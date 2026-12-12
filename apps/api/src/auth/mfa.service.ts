@@ -759,6 +759,7 @@ export class MfaService {
               authenticated: true,
               publicRegistrationEnabled:
                 this.config.publicRegistrationEnabled && this.config.public.appEnv === "local",
+              inviteOnlyRegistrationEnabled: this.config.inviteOnlyRegistrationEnabled,
               csrfToken: this.csrfService.generateTokenForSession(txResult.issuedSession.sessionId),
               sessionScope: "standard",
               sessionPrivilegeTier: txResult.issuedSession.sessionPrivilegeTier,
@@ -1043,6 +1044,7 @@ export class MfaService {
         authenticated: true,
         publicRegistrationEnabled:
           this.config.publicRegistrationEnabled && this.config.public.appEnv === "local",
+        inviteOnlyRegistrationEnabled: this.config.inviteOnlyRegistrationEnabled,
         csrfToken,
         sessionScope: outcome.createdSession.sessionScope,
         sessionPrivilegeTier: outcome.tier,

@@ -71,9 +71,11 @@ WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.
 **Status:** **Merged to `main`** as `v0.14.0-production-infrastructure` (merge/release `1d54e57`, CI [`48955351709`](https://github.com/asimeo1/Project-Space/actions/runs/48955351709) **6/6**; feature `6e15ee8`; ancestry reconcile `c1a1e45`). Delivered: containerization + production-like rehearsal, staging/production fail-closed config guards, ops console (`/admin/{logs,infrastructure,readiness}` + maintenance flags with fail-closed request-path enforcement for registration, uploads and invoice creation), migration `0026` (224 `app` tables), runbooks, backup/restore drill and load-test harnesses, owner decision package and cost model. **Not done (still Blockers / Unset):** hosted migration, any purchase/deploy, external monitoring/alerting, production-equivalent load test, ratified runbooks/go-no-go sign-off, finance activation, public registration. Hosted Supabase untouched. Local rehearsal is **not** live production readiness.  
 **Plan / acceptance:** [`PHASE_12_IMPLEMENTATION_PLAN.md`](PHASE_12_IMPLEMENTATION_PLAN.md) · [`PHASE_12_ACCEPTANCE_REPORT.md`](PHASE_12_ACCEPTANCE_REPORT.md) · **Owner decisions (Proposed only):** [`OWNER_DECISION_PACKAGE_PHASE_12.md`](OWNER_DECISION_PACKAGE_PHASE_12.md).
 
-### Phase 13 — Controlled launch
-Internal → alpha → moderated beta → gradual public.  
-**Done when:** Safety eval passed; monitoring live.
+### Phase 13 — Final platform assurance & controlled launch preparation
+Internal → alpha → moderated beta → gradual public (architecture prepared; stages not auto-advanced).  
+**Done when:** Safety eval passed; monitoring live; owner-authorized activation gates recorded.  
+**Status:** **Implementation-complete** (not production-activated). Owner accepted Phase 13 subject to Resend webhook completion; authenticated webhook route + `0028` landed; Final Assurance Extension incorporated (187 REQ). Live Resend/age/moderation vendors inactive; EA-01…EA-05 unexecuted; hosted Supabase untouched; finance/public-reg Unset. Release tag target: `v0.15.0-final-platform-assurance` after main CI 6/6. Local/remote CI ≠ production readiness.  
+**Plan / acceptance:** [`PHASE_13_IMPLEMENTATION_PLAN.md`](PHASE_13_IMPLEMENTATION_PLAN.md) · [`PHASE_13_ACCEPTANCE_REPORT.md`](PHASE_13_ACCEPTANCE_REPORT.md) · [`PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`](PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md) · [`OWNER_DECISION_PACKAGE_PHASE_13.md`](OWNER_DECISION_PACKAGE_PHASE_13.md).
 
 ## Working agreements
 
