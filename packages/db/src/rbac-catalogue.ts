@@ -207,6 +207,11 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     requiresStepUp: true,
   },
   {
+    key: "launch.invites.manage",
+    description: "Create, list, and revoke controlled-launch member invitations",
+    requiresStepUp: true,
+  },
+  {
     key: "staff.roles.assign",
     description: "Assign or revoke staff roles within hierarchy and non-escalation limits",
     requiresStepUp: true,
@@ -687,6 +692,7 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "assets.revoke",
       "content.remove",
       "staff.invite",
+      "launch.invites.manage",
       "staff.roles.assign",
       "analytics.aggregated",
       "seo.manage",

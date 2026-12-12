@@ -1,0 +1,157 @@
+# Vercel Deployment Runbook (Next.js web only)
+
+**Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
+**Status:** **Draft, owner-executable, NOT rehearsed on Vercel.** `HOST-PROVIDER` is **Unset** (Vercel for web is **Proposed**). No Vercel account, project, domain or deployment exists as a result of this document. Agents do not run these steps.
+
+> ## Hard boundaries
+>
+> - **Do not deploy publicly.** Nothing in this runbook authorises a public launch. `PUBLIC_REGISTRATION_ENABLED` stays `false`; `FINANCE-PRODUCTION-ACTIVATION-GATE` and `PUBLIC-REGISTRATION` remain **Unset**.
+> - **Vercel hosts only `apps/web`.** The NestJS API, Socket.IO, workers and sandbox renderer are **not** deployed to Vercel (see §2).
+> - **Vercel behaviours below are written from general knowledge and the repo's own config. They are `Unverified` against current Vercel documentation.** Re-check each marked item in the live dashboard/docs before acting. Prices, limits and plan features are **Unknown** here.
+> - Preview deployments must never reach production data, finance, real email or real moderation vendors.
+
+---
+
+## 1. What is deployed where (Proposed)
+
+```
+Browser ──► Vercel (apps/web, Next.js 15)
+              │  /api/*  rewrite (server-side)  ─────►  Fly.io: Nest API (container)  ──► Supabase Postgres
+              │                                                      │                ──► Managed Redis (TLS+Lua)
+              │                                                      │                ──► Cloudflare R2
+Browser ──► Sandbox renderer (separate eTLD+1, Fly.io)   ◄── iframe sandbox="" from web pages
+Workers (Fly.io) ──► Supabase, Redis, R2, Resend (inactive until activated)
+```
+
+| Component | Host (Proposed) | Reason |
+|---|---|---|
+| `apps/web` | Vercel | Next.js SSR/static; owner preference |
+| `apps/api` (+ Socket.IO) | Fly.io (Railway alternative) | Persistent connections; not suited to serverless functions |
+| `apps/worker` | Fly.io | Long-running processes, FFmpeg, chain monitors |
+| `apps/sandbox-renderer` | Fly.io, **separate registrable domain** | Origin isolation for untrusted user HTML/CSS (`SANDBOX-DOMAIN` Unset) |
+
+## 2. Repository facts that drive the configuration
+
+| Fact | Source | Consequence |
+|---|---|---|
+| pnpm workspace, `packageManager: pnpm@9.15.0`, Node `>=22.14.0 <23` | root `package.json` | Pin Node 22.x and pnpm 9.15 on Vercel |
+| Web is Next `^15.1.2`, React 19 | `apps/web/package.json` | Supported Next 15 build |
+| `next.config.ts` has `transpilePackages` for `@retro-social/{branding,design-tokens,config,shared,themes}` and `outputFileTracingRoot` at repo root | `apps/web/next.config.ts` | Build needs the whole monorepo checkout (workspace packages), not just `apps/web` |
+| Browser calls `/api/*`; Next **rewrites** to `${API_INTERNAL_ORIGIN}/v1/*` | `apps/web/next.config.ts` | Same-origin API from the browser; cookies remain host-only |
+| `API_INTERNAL_ORIGIN`, `SANDBOX_ORIGIN`, `NEXT_PUBLIC_SANDBOX_ORIGIN` are read when `next.config.ts` is evaluated (**build time** for rewrites/headers in the Docker image) | `apps/web/next.config.ts`, `apps/web/Dockerfile` comments | These origins are **baked per build**. A Vercel environment/branch needs its own build with its own values; a runtime env change alone may not take effect — **verify on Vercel** |
+| Security headers are set only for an allowlist of routes | `apps/web/next.config.ts` | See `FINAL_SECURITY_AUDIT.md` **SA-001**; add a global baseline before any hosted exposure |
+| No `vercel.json` exists at baseline | repository | Phase 13 may add a **sample**; absence means defaults |
+
+## 3. Preconditions (owner)
+
+- [ ] `BRAND-DOMAIN` decided (**Unset**). Without a domain, use only the platform's default preview hostname for internal rehearsal.
+- [ ] `SANDBOX-DOMAIN` decided — a **different registrable domain** from the app (**Unset**).
+- [ ] Staging API origin exists (Fly.io staging app) and is reachable over HTTPS. **Do not** point any Vercel project at a production API until the Production Activation Matrix gates are satisfied.
+- [ ] Staging Postgres/Redis/R2/Resend are **separate** from production; no shared credentials.
+- [ ] Owner has read `FINAL_SECURITY_AUDIT.md` SA-001 and R-01/R-02.
+
+## 4. Project setup (owner, in the Vercel dashboard or CLI) — *verify each against current Vercel docs*
+
+1. Create **two Vercel projects** from the same Git repository: `…-staging` and `…-production`. (Separate projects keep env scopes, domains and protection independent.) Do **not** create the production project until Stage gates require it.
+2. **Root Directory:** `apps/web`. Enable "include source files outside of the Root Directory" (needed for workspace packages). *Unverified: exact setting name.*
+3. **Framework preset:** Next.js.
+4. **Install command:** `pnpm install --frozen-lockfile` (run from repo root context).
+5. **Build command:** `pnpm --filter @retro-social/web build` (confirm the workspace package name in `apps/web/package.json`) or `next build` from `apps/web`.
+6. **Node.js version:** 22.x. **Package manager:** pnpm 9.15 (Corepack).
+7. **Output:** default Next.js output (do **not** use the Docker `standalone` flow on Vercel).
+8. **Telemetry:** keep Next telemetry disabled (`NEXT_TELEMETRY_DISABLED=1`).
+
+## 5. Environment variables
+
+Principle: **the web app needs almost no environment.** At baseline the web source reads only `API_INTERNAL_ORIGIN`, `SANDBOX_ORIGIN`, `NEXT_PUBLIC_SANDBOX_ORIGIN` directly; `@retro-social/config` public config also reads `APP_ENV`, `BRAND_DISPLAY_NAME`, `BRAND_SLOGAN`, `PUBLIC_ORIGIN`, `API_PUBLIC_PATH`.
+
+| Variable | Scope | Value guidance | Secret? |
+|---|---|---|---|
+| `APP_ENV` | per project | `staging` on staging project; `production` only on the production project | No |
+| `API_INTERNAL_ORIGIN` | **build + runtime** | HTTPS origin of the matching Fly.io API (staging→staging) | No (origin only) |
+| `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` | build | HTTPS origin of the sandbox renderer on the **separate** domain | No |
+| `PUBLIC_ORIGIN` | per project | The web origin | No |
+| `API_PUBLIC_PATH` | per project | `/api` (default) | No |
+| `BRAND_DISPLAY_NAME`, `BRAND_SLOGAN` | per project | Leave unset until branding decided | No |
+| `NEXT_TELEMETRY_DISABLED` | all | `1` | No |
+
+**Never set on Vercel:** `DATABASE_URL*`, `SESSION_SECRET`, `RATE_LIMIT_KEY_SECRET`, `MSG_ENCRYPTION_KEYS`, `MSG_SEARCH_HMAC_SECRET`, `MFA_ENCRYPTION_KEYS`, `OUTBOX_ENCRYPTION_KEYS`, `SANDBOX_RENDER_SIGNING_KEYS`, storage keys, Resend/Stripe/PayPal/Discord/moderation/age-vendor secrets. Those belong to API/worker only. **Rule: no secret may carry a `NEXT_PUBLIC_` prefix** — everything with that prefix is inlined into browser bundles.
+
+### Audit step (run before every deploy)
+
+```bash
+# From repo root — list env reads in web and any NEXT_PUBLIC_ names
+rg -n "process\.env\.[A-Z0-9_]+" apps/web/src apps/web/next.config.ts packages/config/src/public.ts
+rg -n "NEXT_PUBLIC_" apps packages --glob '!**/node_modules/**'
+```
+Expected: only the origin/brand/env names above. Any new name must be reviewed for secrecy.
+
+## 6. Preview-deployment isolation
+
+| Rule | Why |
+|---|---|
+| Preview builds use the **staging** API origin only (or no API) — never production | Previews are reachable by anyone with the URL unless protected |
+| Do **not** add preview hostnames to the API `CORS_ORIGINS`; rely on the same-origin `/api` rewrite | Credentialed CORS allowlist must stay explicit and wildcard-free (`FINAL_SECURITY_AUDIT.md` C1/R-02) |
+| Enable deployment protection (password/SSO) on previews and staging *(verify plan availability)* | Prevent public discovery of unfinished builds |
+| No production env vars in the Preview scope | Prevents accidental production data access |
+| Preview builds must not run against the production database, finance, or real email | Phase 13 non-negotiable |
+| Sandbox origin for previews points at a **staging** sandbox | Avoid mixing untrusted-content origins |
+
+## 7. Domains and headers
+
+1. Attach domains only after `BRAND-DOMAIN` is decided. Do not change DNS in Phase 13.
+2. Terminate TLS at Vercel; HSTS policy is an owner decision (start without `preload`; `includeSubDomains` only if all subdomains are HTTPS-ready).
+3. Apply a **global** baseline for `X-Content-Type-Options`, `Referrer-Policy`, frame-ancestors (see SA-001). Confirm Vercel platform headers/caching do not override `Cache-Control: no-store` on authenticated routes — **verify**.
+4. If Cloudflare is placed in front (`CDN-WAF-ACTIVATION` Proposed), decide **either** Vercel-managed edge **or** Cloudflare proxy for the web hostname; do not stack without reading both vendors' guidance (cache/TLS/IP-forwarding interactions) — **Unverified**.
+
+## 8. Rewrite and client-IP trust (security-critical)
+
+The API's rate limiter and abuse signals depend on `resolveTrustedClientIp` and `trustedProxyHops` (`apps/api/src/auth/client-ip.ts`, `apps/api/src/bootstrap.ts`). When the browser's request is proxied Vercel → Fly.io:
+
+- [ ] Determine, in **staging**, exactly which forwarded headers reach the API and in what order.
+- [ ] Set `trustedProxyHops` to the verified hop count; never trust client-supplied `X-Forwarded-For` beyond that.
+- [ ] Verify that two different clients are rate-limited **separately** (not as one shared egress IP).
+- [ ] If the rewrite cannot preserve client identity safely, fall back to the Fly.io API behind Cloudflare with an explicit trusted-header allowlist.
+
+Until this is proven, **do not enable registration** on any hosted environment.
+
+## 9. Deployment procedure (staging only, owner-run)
+
+1. Confirm the commit SHA to deploy and that CI is green on it. CI green is **not** a readiness claim.
+2. Confirm the Fly.io staging API and sandbox are up (`/v1/health`).
+3. Trigger a **staging** deployment (Git integration or CLI). Record deployment URL, SHA, time.
+4. Smoke checks (manual): home renders; `/api/health` via rewrite returns API health; login page loads; sandbox iframe loads from the separate origin; response headers (§7); no `NEXT_PUBLIC_` secret in the built client bundle (`rg` the `.next/static` output for known secret prefixes).
+5. Verify `PUBLIC_REGISTRATION_ENABLED` is `false` on the API and that `/register` does not accept public signups.
+6. Record results in the activation matrix; do **not** promote to production.
+
+## 10. Rollback
+
+| Situation | Action |
+|---|---|
+| Bad web build | Promote/instant-roll-back to the previous deployment in the Vercel dashboard *(verify mechanism)* |
+| Bad API origin | Revert `API_INTERNAL_ORIGIN` and rebuild (build-time baked) |
+| Suspected secret exposure | Follow `docs/runbooks/SECRET_EXPOSURE.md`; rotate at the source; redeploy |
+| Anything unexpected on a hosted env | Set maintenance flags (registration/uploads/finance_invoices) via `/admin/readiness` or API; keep the system fail-closed |
+
+## 11. Verification checklist (to be completed by the owner; empty at authoring)
+
+| Check | Result | Date | By |
+|---|---|---|---|
+| Build succeeds on Vercel with Node 22.x / pnpm 9.15 | | | |
+| Rewrite reaches staging API | | | |
+| Cookie `__Host-` attributes preserved through rewrite | | | |
+| CSRF/Origin checks pass for login/logout | | | |
+| Client IP semantics verified (§8) | | | |
+| Security headers on every route class | | | |
+| No secrets in client bundle | | | |
+| Sandbox iframe on separate origin works; frame-src matches | | | |
+| Preview deployments cannot reach production | | | |
+
+## 12. Classification
+
+| Item | Classification |
+|---|---|
+| Web builds and runs in Docker/local | **Complete locally** |
+| Vercel configuration | **Draft / not rehearsed** (**Externally unverified**) |
+| Vercel↔Fly.io cookie/CSRF/IP behaviour | **Unverified** (risk R-01) |
+| Production deployment | **Blocked** (owner gates; PRR #1–#27) |

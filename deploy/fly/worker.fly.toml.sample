@@ -1,0 +1,19 @@
+# Sample Fly.io config for persistent workers — DO NOT deploy from agents.
+# Workers must NOT run as Vercel serverless / request-bound functions.
+
+app = "project-space-worker-SAMPLE"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "apps/worker/Dockerfile"
+
+[env]
+  APP_ENV = "staging"
+  NODE_ENV = "production"
+
+[processes]
+  worker = "node dist/main.js"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1024mb"

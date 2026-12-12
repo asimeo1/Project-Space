@@ -104,17 +104,20 @@ export const authConfigSchema = z
       expectedHostname: z.string(),
     }),
     email: z.object({
-      provider: z.enum(["unconfigured", "in_memory_test", "local_mailpit", "postmark"]),
+      provider: z.enum(["unconfigured", "in_memory_test", "local_mailpit", "postmark", "resend"]),
       fromAddress: z.string().min(3),
       smtpHost: z.string(),
       smtpPort: z.number().int().min(1).max(65_535),
       mailpitApiUrl: z.string(),
+      /** Resend API key — never logged; empty means adapter fails closed at send time. */
+      resendApiKey: z.string(),
+      resendApiBaseUrl: z.string().min(1),
     }),
     breachedPassword: z.object({
       mode: z.enum(["disabled_local", "hibp_k_anonymity"]),
     }),
     ageAssurance: z.object({
-      provider: z.enum(["dob_only_unverified", "local_test_stub"]),
+      provider: z.enum(["dob_only_unverified", "local_test_stub", "external_unconfigured"]),
     }),
   })
   .strict();
@@ -170,6 +173,8 @@ export const serverConfigSchema = z
     auth: authConfigSchema,
     logLevel: z.enum(["debug", "info", "warn", "error"]),
     publicRegistrationEnabled: z.boolean(),
+    /** Controlled launch path; independent of PUBLIC_REGISTRATION_ENABLED. */
+    inviteOnlyRegistrationEnabled: z.boolean(),
     retention: z.object({
       purgeEnabled: z.boolean(),
       purgeBatchSize: z.number().int().min(1).max(500),
@@ -484,10 +489,17 @@ function assertSafeNonLocalConfig(cfg: ServerConfig, env_: NodeJS.ProcessEnv = {
       }
     }
     if (
-      cfg.auth.email.provider === "postmark" &&
+      (cfg.auth.email.provider === "postmark" || cfg.auth.email.provider === "resend") &&
       hostIsLocalOnly(cfg.auth.email.fromAddress.split("@").pop()?.trim().toLowerCase() ?? "")
     ) {
       failures.push("EMAIL_FROM_ADDRESS must use a real sending domain, not a .local address");
+    }
+    if (cfg.auth.email.provider === "resend" && !cfg.auth.email.resendApiKey.trim()) {
+      // Allowed to load config without a key so staging images can boot fail-closed;
+      // the Resend adapter refuses to send until RESEND_API_KEY is present.
+      failures.push(
+        "EMAIL_PROVIDER=resend requires RESEND_API_KEY in staging/production (adapter remains inactive without owner-supplied credentials)",
+      );
     }
 
     // Synthetic finance / local settlement markers (Phase 10 fail-closed carry-forward)
@@ -741,11 +753,13 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       },
       email: {
         provider: (env.EMAIL_PROVIDER ?? (isLocal ? "local_mailpit" : "unconfigured")) as
-          "unconfigured" | "in_memory_test" | "local_mailpit" | "postmark",
+          "unconfigured" | "in_memory_test" | "local_mailpit" | "postmark" | "resend",
         fromAddress: env.EMAIL_FROM_ADDRESS ?? "no-reply@project-space.local",
         smtpHost: env.LOCAL_SMTP_HOST ?? "127.0.0.1",
         smtpPort: Number(env.LOCAL_SMTP_PORT ?? "1025"),
         mailpitApiUrl: env.LOCAL_MAILPIT_API_URL ?? "http://127.0.0.1:8025",
+        resendApiKey: env.RESEND_API_KEY ?? "",
+        resendApiBaseUrl: env.RESEND_API_BASE_URL ?? "https://api.resend.com",
       },
       breachedPassword: {
         mode: (env.BREACHED_PASSWORD_CHECK_MODE ?? "disabled_local") as
@@ -753,11 +767,17 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
       },
       ageAssurance: {
         provider: (env.AGE_ASSURANCE_PROVIDER ?? "dob_only_unverified") as
-          "dob_only_unverified" | "local_test_stub",
+          "dob_only_unverified" | "local_test_stub" | "external_unconfigured",
       },
     },
     logLevel: (env.LOG_LEVEL ?? "info") as ServerConfig["logLevel"],
     publicRegistrationEnabled: (env.PUBLIC_REGISTRATION_ENABLED ?? "false") === "true",
+    /**
+     * Invite-only registration may be enabled without flipping PUBLIC_REGISTRATION_ENABLED.
+     * Staging/production still reject PUBLIC_REGISTRATION_ENABLED=true; invite-only is the
+     * controlled-launch path (Decision Register PUBLIC-REGISTRATION remains Unset).
+     */
+    inviteOnlyRegistrationEnabled: (env.INVITE_ONLY_REGISTRATION_ENABLED ?? "false") === "true",
     retention: {
       purgeEnabled: (env.RETENTION_PURGE_ENABLED ?? "false") === "true",
       purgeBatchSize: Number(env.RETENTION_PURGE_BATCH_SIZE ?? "50"),

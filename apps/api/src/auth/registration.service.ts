@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { HttpStatus } from "@nestjs/common";
 import type { ServerConfig } from "@retro-social/config";
 import {
@@ -5,6 +6,8 @@ import {
   credentials,
   DEFAULT_FAIL_CLOSED_AGE_RESTRICTIONS,
   evaluateAgeState,
+  launchInviteRedemptions,
+  launchInvites,
   legalConsentRecords,
   legalPolicies,
   privacySettings,
@@ -23,6 +26,7 @@ import {
   lte,
   or,
   sealAuthOutboxEmailPayload,
+  sql,
   withTransaction,
   type DbHandle,
 } from "@retro-social/db/client";
@@ -92,33 +96,31 @@ export class RegistrationService {
 
   /**
    * Public registration remains disabled outside explicitly isolated local/test configuration.
+   * Staging/production reject PUBLIC_REGISTRATION_ENABLED=true at config load.
    */
   isRegistrationEnabled(): boolean {
     return this.config.publicRegistrationEnabled && this.config.public.appEnv === "local";
   }
 
+  /** Phase 13 controlled-launch path — independent of PUBLIC_REGISTRATION_ENABLED. */
+  isInviteOnlyRegistrationEnabled(): boolean {
+    return this.config.inviteOnlyRegistrationEnabled;
+  }
+
   /**
-   * Full 16-step registration pipeline:
-   * 1. Server-side registration availability gate (local-only opt-in; disabled in staging/prod).
-   * 2. Username policy + reserved/impersonation check.
-   * 3. Email canonicalisation.
-   * 4. Per-identifier rate limit (global_auth + IP already enforced before validation/DB).
-   * 5. Anti-bot verification.
-   * 6. Password policy enforcement (15..128 codepoints, <= 1024 UTF-8 bytes).
-   * 7. Breached-password screening.
-   * 8. Server-side 16+ age calculation (underage rejected without creating/activating an account).
-   * 9. Age assurance provider initial assessment (never grants adult capabilities from DOB alone).
-   * 10. Argon2id credential hashing (outside transaction).
-   * 11. Atomic transaction creating users, user_emails, credentials, user_age_state,
-   *     privacy_settings, legal_consent_records, and `auth.registration.completed`.
-   * 12. Concurrent duplicate handling via PostgreSQL unique constraints (`23505`).
+   * Full registration pipeline (public local-only OR invite-only controlled launch).
+   * Invite tokens never bypass age, anti-bot, email verification, or ToS gates.
    */
   async register(
     body: RegisterRequest,
     ctx: RegisterRequestContext,
     now: Date = new Date(),
   ): Promise<RegisterAccountResponse> {
-    if (!this.isRegistrationEnabled()) {
+    const publicOpen = this.isRegistrationEnabled();
+    const inviteOnlyOpen = this.isInviteOnlyRegistrationEnabled();
+    const requiresInvite = !publicOpen && inviteOnlyOpen;
+
+    if (!publicOpen && !inviteOnlyOpen) {
       await recordAuthSecurityEvent(this.dbHandle.db, {
         category: "auth.registration.rejected",
         outcome: "denied",
@@ -132,6 +134,15 @@ export class RegistrationService {
         statusCode: HttpStatus.FORBIDDEN,
         code: "REGISTRATION_DISABLED",
         message: "Account registration is currently disabled.",
+      });
+    }
+
+    if (requiresInvite && !body.inviteToken) {
+      await this.recordRejection(ctx, "invite_required");
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "INVITE_REQUIRED",
+        message: "A valid launch invitation is required to register.",
       });
     }
 
@@ -325,8 +336,75 @@ export class RegistrationService {
       community_standards: body.acceptedCommunityRulesVersion,
     };
 
+    const inviteTokenHash =
+      requiresInvite && body.inviteToken
+        ? createHash("sha256").update(body.inviteToken, "utf8").digest("hex")
+        : null;
+
     try {
       const created = await withTransaction(this.dbHandle.db, async (tx) => {
+        let redeemedInviteId: string | null = null;
+        if (inviteTokenHash) {
+          const [inviteRow] = await tx
+            .select({
+              id: launchInvites.id,
+              emailNormalized: launchInvites.emailNormalized,
+              maxUses: launchInvites.maxUses,
+              useCount: launchInvites.useCount,
+              expiresAt: launchInvites.expiresAt,
+              revokedAt: launchInvites.revokedAt,
+            })
+            .from(launchInvites)
+            .where(eq(launchInvites.tokenHash, inviteTokenHash))
+            .limit(1)
+            .for("update");
+
+          if (
+            !inviteRow ||
+            inviteRow.revokedAt ||
+            inviteRow.expiresAt.getTime() <= now.getTime() ||
+            inviteRow.useCount >= inviteRow.maxUses
+          ) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.FORBIDDEN,
+              code: "INVITE_INVALID",
+              message: "This invitation is invalid, expired, or already used.",
+            });
+          }
+          if (
+            inviteRow.emailNormalized &&
+            inviteRow.emailNormalized !== emailCheck.emailNormalized
+          ) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.FORBIDDEN,
+              code: "INVITE_EMAIL_MISMATCH",
+              message: "This invitation is bound to a different email address.",
+            });
+          }
+
+          const [consumed] = await tx
+            .update(launchInvites)
+            .set({ useCount: sql`${launchInvites.useCount} + 1` })
+            .where(
+              and(
+                eq(launchInvites.id, inviteRow.id),
+                isNull(launchInvites.revokedAt),
+                sql`${launchInvites.useCount} < ${launchInvites.maxUses}`,
+                sql`${launchInvites.expiresAt} > ${now}`,
+              ),
+            )
+            .returning({ id: launchInvites.id });
+
+          if (!consumed) {
+            throw new AuthApiError({
+              statusCode: HttpStatus.FORBIDDEN,
+              code: "INVITE_INVALID",
+              message: "This invitation is invalid, expired, or already used.",
+            });
+          }
+          redeemedInviteId = consumed.id;
+        }
+
         // 1. Check DB-backed reserved usernames table
         const [reservedRow] = await tx
           .select({ usernameNormalized: reservedUsernames.usernameNormalized })
@@ -397,6 +475,15 @@ export class RegistrationService {
 
         if (!userRow) {
           throw new Error("Failed to insert user row");
+        }
+
+        if (redeemedInviteId) {
+          await tx.insert(launchInviteRedemptions).values({
+            inviteId: redeemedInviteId,
+            userId: userRow.id,
+            redeemedAt: now,
+            requestId: ctx.requestId,
+          });
         }
 
         // 4. Insert primary email (unverified)
@@ -609,7 +696,8 @@ export class RegistrationService {
       | "breached_password"
       | "antibot_failed"
       | "rate_limited"
-      | "validation_failed",
+      | "validation_failed"
+      | "invite_required",
   ): Promise<void> {
     await recordAuthSecurityEvent(this.dbHandle.db, {
       category: "auth.registration.rejected",

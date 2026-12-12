@@ -617,6 +617,38 @@ describe("Phase 12 Workstream B: staging/production fail-closed hardening", () =
     ).toThrow(/PUBLIC_REGISTRATION_ENABLED must remain false/i);
   });
 
+  it("allows invite-only registration flag without enabling public registration", () => {
+    const cfg = loadServerConfig({
+      ...hostedProd,
+      INVITE_ONLY_REGISTRATION_ENABLED: "true",
+      PUBLIC_REGISTRATION_ENABLED: "false",
+    });
+    expect(cfg.inviteOnlyRegistrationEnabled).toBe(true);
+    expect(cfg.publicRegistrationEnabled).toBe(false);
+  });
+
+  it("rejects EMAIL_PROVIDER=resend in staging/production without RESEND_API_KEY", () => {
+    expect(() =>
+      loadServerConfig({
+        ...hostedProd,
+        EMAIL_PROVIDER: "resend",
+        EMAIL_FROM_ADDRESS: "noreply@example.com",
+        RESEND_API_KEY: "",
+      }),
+    ).toThrow(/RESEND_API_KEY/i);
+  });
+
+  it("accepts EMAIL_PROVIDER=resend in production when API key and real from-domain are set", () => {
+    const cfg = loadServerConfig({
+      ...hostedProd,
+      EMAIL_PROVIDER: "resend",
+      EMAIL_FROM_ADDRESS: "noreply@example.com",
+      RESEND_API_KEY: "re_test_not_a_real_key_but_long_enough",
+    });
+    expect(cfg.auth.email.provider).toBe("resend");
+    expect(cfg.auth.email.resendApiKey.length).toBeGreaterThan(0);
+  });
+
   it("never echoes secret values in aggregated hosted-config errors", () => {
     const leak = "super-secret-leak-canary-value-0123456789";
     try {

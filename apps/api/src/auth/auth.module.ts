@@ -187,6 +187,11 @@ import {
   MAINTENANCE_SERVICE,
   READINESS_SERVICE,
 } from "../admin/phase12/phase12.tokens.js";
+import {
+  LAUNCH_INVITES_SERVICE,
+  LaunchInvitesAdminController,
+} from "../admin/phase13/launch-invites-admin.controller.js";
+import { LaunchInvitesService } from "./launch-invites.service.js";
 import { ReadinessController } from "../admin/phase12/readiness.controller.js";
 import { ReadinessService } from "../admin/phase12/readiness.service.js";
 import { FinanceAdminController } from "../payments/finance-admin.controller.js";
@@ -394,6 +399,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       ageAssuranceProvider,
       maintenanceGate,
     );
+    const launchInvitesService = new LaunchInvitesService(dbHandle);
     const loginService = new LoginService(
       dbHandle,
       config,
@@ -833,6 +839,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         InfrastructureController,
         ReadinessController,
         MaintenanceController,
+        LaunchInvitesAdminController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -922,6 +929,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: FINANCE_ADMIN_SERVICE, useFactory: () => financeAdminService },
         { provide: CRITICAL_INCIDENTS_SERVICE, useFactory: () => criticalIncidentsService },
         { provide: STAFF_INVITES_SERVICE, useFactory: () => staffInvitesService },
+        { provide: LAUNCH_INVITES_SERVICE, useFactory: () => launchInvitesService },
         { provide: CREATORS_SERVICE, useFactory: () => creatorsService },
         { provide: ANALYTICS_SERVICE, useFactory: () => analyticsService },
         { provide: SEO_ADMIN_SERVICE, useFactory: () => seoAdminService },
@@ -1017,6 +1025,7 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         FINANCE_ADMIN_SERVICE,
         CRITICAL_INCIDENTS_SERVICE,
         STAFF_INVITES_SERVICE,
+        LAUNCH_INVITES_SERVICE,
         CREATORS_SERVICE,
         ANALYTICS_SERVICE,
         SEO_ADMIN_SERVICE,

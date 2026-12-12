@@ -953,6 +953,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       expect(sessionRes.body).toEqual({
         authenticated: false,
         publicRegistrationEnabled: false,
+        inviteOnlyRegistrationEnabled: false,
         csrfToken: null,
         sessionScope: null,
         account: null,

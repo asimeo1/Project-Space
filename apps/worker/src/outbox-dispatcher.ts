@@ -174,6 +174,65 @@ export class InMemoryOutboxEmailTransport implements OutboxEmailTransport {
   }
 }
 
+/**
+ * Resend outbox transport — mirrors API ResendEmailDeliveryProvider.
+ * Does not log API keys, tokens, or email bodies.
+ */
+export class ResendOutboxEmailTransport implements OutboxEmailTransport {
+  readonly providerName = "resend";
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly fromAddress: string,
+    private readonly apiBaseUrl: string = "https://api.resend.com",
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async send(message: {
+    to: string;
+    subject: string;
+    textBody: string;
+    template: string;
+    idempotencyKey: string;
+  }): Promise<{ messageId: string }> {
+    if (!this.apiKey.trim()) {
+      throw new Error(
+        "Resend API key is not configured (RESEND_API_KEY required for EMAIL_PROVIDER=resend)",
+      );
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await this.fetchImpl(`${this.apiBaseUrl.replace(/\/+$/, "")}/emails`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": message.idempotencyKey.slice(0, 256),
+        },
+        body: JSON.stringify({
+          from: this.fromAddress,
+          to: [message.to],
+          subject: message.subject,
+          text: message.textBody,
+          tags: [{ name: "template", value: message.template.slice(0, 64) }],
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`Resend rejected outbox send (HTTP ${res.status})`);
+      }
+      const payload = (await res.json()) as { id?: string };
+      if (!payload.id || typeof payload.id !== "string") {
+        throw new Error("Resend response missing message id");
+      }
+      return { messageId: payload.id };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export function createOutboxEmailTransport(
   appEnv: PublicConfig["appEnv"],
   emailCfg: AuthConfig["email"],
@@ -188,6 +247,13 @@ export function createOutboxEmailTransport(
   }
   if (emailCfg.provider === "in_memory_test") {
     return new InMemoryOutboxEmailTransport(appEnv);
+  }
+  if (emailCfg.provider === "resend") {
+    return new ResendOutboxEmailTransport(
+      emailCfg.resendApiKey,
+      emailCfg.fromAddress,
+      emailCfg.resendApiBaseUrl || "https://api.resend.com",
+    );
   }
   return new UnconfiguredOutboxEmailTransport();
 }

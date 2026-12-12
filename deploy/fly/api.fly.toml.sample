@@ -1,0 +1,27 @@
+# Sample Fly.io config for NestJS API — DO NOT deploy from agents.
+# Owner-executable only after PRODUCTION_ACTIVATION_MATRIX gates pass.
+# Copy to apps/api/fly.toml when authorizing a staging/production backend.
+
+app = "project-space-api-SAMPLE"
+primary_region = "lhr"
+
+[build]
+  dockerfile = "apps/api/Dockerfile"
+
+[env]
+  APP_ENV = "staging"
+  NODE_ENV = "production"
+  API_HOST = "0.0.0.0"
+  PORT = "3001"
+
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1024mb"

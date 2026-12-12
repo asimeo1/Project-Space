@@ -59,6 +59,11 @@ export const registerRequestSchema = z
     acceptedPrivacyVersion: z.string().regex(POLICY_VERSION_RE),
     acceptedCommunityRulesVersion: z.string().regex(POLICY_VERSION_RE),
     antiBotToken: z.string().min(1).max(4096),
+    /**
+     * Phase 13 controlled-launch invite token (opaque). Required when public registration is
+     * disabled and invite-only registration is enabled. Never logged in plaintext.
+     */
+    inviteToken: z.string().min(32).max(128).regex(OPAQUE_TOKEN_RE).optional(),
   })
   .strict()
   .refine((data) => data.password === data.passwordConfirmation, {
@@ -232,6 +237,8 @@ export interface AuthenticatedAccountSummary {
 export interface AuthSessionResponse {
   authenticated: boolean;
   publicRegistrationEnabled: boolean;
+  /** Phase 13 controlled-launch path (independent of public registration). */
+  inviteOnlyRegistrationEnabled: boolean;
   csrfToken: string | null;
   sessionScope: SessionScope | null;
   sessionPrivilegeTier?: "user" | "staff" | null;

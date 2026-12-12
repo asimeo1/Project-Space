@@ -30,6 +30,7 @@ export interface AuthenticatedAccountSummary {
 export interface AuthSessionResponse {
   authenticated: boolean;
   publicRegistrationEnabled: boolean;
+  inviteOnlyRegistrationEnabled?: boolean;
   csrfToken: string | null;
   sessionScope: "standard" | "restricted_appeals" | null;
   sessionPrivilegeTier?: "user" | "staff" | null;

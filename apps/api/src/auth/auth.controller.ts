@@ -124,9 +124,12 @@ export class AuthController {
     const requestScope = req.authRateLimitScope ?? this.rateLimitService.createRequestScope();
     const requestId = req.requestId ?? "unknown";
 
-    // Check server-side registration gate BEFORE detailed payload errors so disabled environments
-    // fail closed consistently with 403 REGISTRATION_DISABLED.
-    if (!this.registrationService.isRegistrationEnabled()) {
+    // Public registration (local-only) OR Phase 13 invite-only controlled launch.
+    // PUBLIC_REGISTRATION_ENABLED remains false in staging/production; invite-only is independent.
+    if (
+      !this.registrationService.isRegistrationEnabled() &&
+      !this.registrationService.isInviteOnlyRegistrationEnabled()
+    ) {
       await recordAuthSecurityEvent(this.dbHandle.db, {
         category: "auth.registration.rejected",
         outcome: "denied",
@@ -217,6 +220,8 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthSessionResponse> {
     const publicRegistrationEnabled = this.registrationService.isRegistrationEnabled();
+    const inviteOnlyRegistrationEnabled =
+      this.registrationService.isInviteOnlyRegistrationEnabled();
     const cookieHeader = req.headers.cookie;
 
     if (this.cookieService.hasSuspiciousSessionCookies(cookieHeader)) {
@@ -236,6 +241,7 @@ export class AuthController {
       return {
         authenticated: false,
         publicRegistrationEnabled,
+        inviteOnlyRegistrationEnabled,
         csrfToken: null,
         sessionScope: null,
         account: null,
@@ -247,6 +253,7 @@ export class AuthController {
       return {
         authenticated: false,
         publicRegistrationEnabled,
+        inviteOnlyRegistrationEnabled,
         csrfToken: null,
         sessionScope: null,
         account: null,
@@ -259,6 +266,7 @@ export class AuthController {
       return {
         authenticated: false,
         publicRegistrationEnabled,
+        inviteOnlyRegistrationEnabled,
         csrfToken: null,
         sessionScope: null,
         account: null,
@@ -270,6 +278,7 @@ export class AuthController {
     return {
       authenticated: true,
       publicRegistrationEnabled,
+      inviteOnlyRegistrationEnabled,
       csrfToken,
       sessionScope: validated.sessionScope,
       sessionPrivilegeTier: validated.sessionPrivilegeTier,

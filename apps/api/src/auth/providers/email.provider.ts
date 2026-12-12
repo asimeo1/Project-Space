@@ -171,6 +171,80 @@ export class LocalMailpitEmailProvider implements EmailDeliveryProvider {
   }
 }
 
+/**
+ * Production-compatible Resend adapter (Decision Register EMAIL-PROVIDER → Proposed Resend).
+ * Never logs API keys, reset tokens, verification links, or full email bodies.
+ * Without RESEND_API_KEY the adapter fails closed at send time.
+ */
+export class ResendEmailDeliveryProvider implements EmailDeliveryProvider {
+  readonly providerName = "resend";
+
+  constructor(
+    private readonly apiKey: string,
+    private readonly fromAddress: string,
+    private readonly apiBaseUrl: string = "https://api.resend.com",
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async sendEmail(message: TransactionalEmailMessage): Promise<EmailSendResult> {
+    if (!this.apiKey.trim()) {
+      throw new EmailDeliveryUnavailableError(
+        "Resend API key is not configured (RESEND_API_KEY required for EMAIL_PROVIDER=resend)",
+      );
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await this.fetchImpl(`${this.apiBaseUrl.replace(/\/+$/, "")}/emails`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": message.idempotencyKey.slice(0, 256),
+        },
+        body: JSON.stringify({
+          from: this.fromAddress,
+          to: [message.to],
+          subject: message.subject,
+          text: message.textBody,
+          ...(message.htmlBody ? { html: message.htmlBody } : {}),
+          tags: [{ name: "template", value: message.template.slice(0, 64) }],
+        }),
+        signal: controller.signal,
+      });
+
+      if (res.status === 429) {
+        throw new EmailDeliveryUnavailableError("Resend rate-limited the send request");
+      }
+      if (!res.ok) {
+        throw new EmailDeliveryUnavailableError(
+          `Resend rejected the send request (HTTP ${res.status})`,
+        );
+      }
+      const payload = (await res.json()) as { id?: string };
+      if (!payload.id || typeof payload.id !== "string") {
+        throw new EmailDeliveryUnavailableError("Resend response missing message id");
+      }
+      return {
+        provider: this.providerName,
+        messageId: payload.id,
+        acceptedAt: new Date().toISOString(),
+      };
+    } catch (err) {
+      if (err instanceof EmailDeliveryUnavailableError) throw err;
+      const name = err instanceof Error ? err.name : "Error";
+      throw new EmailDeliveryUnavailableError(
+        name === "AbortError"
+          ? "Resend request timed out"
+          : "Resend request failed (network or protocol error)",
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
 export function createEmailDeliveryProvider(
   appEnv: PublicConfig["appEnv"],
   cfg: AuthConfig["email"],
@@ -180,6 +254,13 @@ export function createEmailDeliveryProvider(
   }
   if (cfg.provider === "local_mailpit") {
     return new LocalMailpitEmailProvider(appEnv, cfg.smtpHost, cfg.smtpPort, cfg.fromAddress);
+  }
+  if (cfg.provider === "resend") {
+    return new ResendEmailDeliveryProvider(
+      cfg.resendApiKey,
+      cfg.fromAddress,
+      cfg.resendApiBaseUrl || "https://api.resend.com",
+    );
   }
   return new UnconfiguredEmailProvider();
 }
