@@ -74,8 +74,8 @@ WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.
 ### Phase 13 — Final platform assurance & controlled launch preparation
 Internal → alpha → moderated beta → gradual public (architecture prepared; stages not auto-advanced).  
 **Done when:** Safety eval passed; monitoring live; owner-authorized activation gates recorded.  
-**Status:** **Implementation-complete** (not production-activated). Owner accepted Phase 13 subject to Resend webhook completion; authenticated webhook route + `0028` landed; Final Assurance Extension incorporated (187 REQ). Live Resend/age/moderation vendors inactive; EA-01…EA-05 unexecuted; hosted Supabase untouched; finance/public-reg Unset. Release tag target: `v0.15.0-final-platform-assurance` after main CI 6/6. Local/remote CI ≠ production readiness.  
-**Plan / acceptance:** [`PHASE_13_IMPLEMENTATION_PLAN.md`](PHASE_13_IMPLEMENTATION_PLAN.md) · [`PHASE_13_ACCEPTANCE_REPORT.md`](PHASE_13_ACCEPTANCE_REPORT.md) · [`PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`](PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md) · [`OWNER_DECISION_PACKAGE_PHASE_13.md`](OWNER_DECISION_PACKAGE_PHASE_13.md).
+**Status:** **Merged to `main` as implementation-complete** (`v0.15.0-final-platform-assurance` → `86d57d5`; main CI `49031173725` 6/6). **Not** production-activated. Final Assurance Extension + authenticated Resend webhook (`0028`) included. Live Resend/age/moderation vendors inactive; EA-01…EA-05 unexecuted; hosted Supabase untouched; finance/public-reg Unset. Local/remote CI ≠ production readiness.  
+**Plan / acceptance / closure:** [`PHASE_13_IMPLEMENTATION_PLAN.md`](PHASE_13_IMPLEMENTATION_PLAN.md) · [`PHASE_13_ACCEPTANCE_REPORT.md`](PHASE_13_ACCEPTANCE_REPORT.md) · [`PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`](PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md) · [`PHASE_13_RELEASE_CLOSURE.md`](PHASE_13_RELEASE_CLOSURE.md) · [`OWNER_DECISION_PACKAGE_PHASE_13.md`](OWNER_DECISION_PACKAGE_PHASE_13.md).
 
 ## Working agreements
 

@@ -1,8 +1,9 @@
 # Phase 13 — Final Platform Assurance Acceptance Report
 
-**Branch:** `phase-13-final-platform-assurance`  
-**Status:** **Implementation-complete on branch** (not merged, not tagged, not deployed)  
-**Baseline:** `v0.14.0-production-infrastructure` / `1d54e57`; docs tip `ced9f33`  
+**Branch:** `phase-13-final-platform-assurance` (merged)  
+**Status:** **Implementation-complete** — tagged `v0.15.0-final-platform-assurance` (**not** production-activated / not deployed)  
+**Release / merge commit:** `86d57d5` · Feature tip: `1fa44c5`  
+**Baseline:** `v0.14.0-production-infrastructure` / `1d54e57`; pre-merge `main` `ced9f33`  
 **Date:** 2026-12-12
 
 > Local/CI completion is **not** production readiness or public launch authorization.
@@ -82,7 +83,10 @@
 | Worker integration | **26/26 PASS** |
 | Owner-accepted tip before webhook closure | `5e9988b` / [`48973791758`](https://github.com/asimeo1/Project-Space/actions/runs/48973791758) **6/6** |
 | Final Assurance Extension | Incorporated — see `PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md` |
-| Remote CI (implementation tip `40980c7`) | [`48967039029`](https://github.com/asimeo1/Project-Space/actions/runs/48967039029) **6/6** |
+| Feature tip CI (`1fa44c5`) | [`49030710200`](https://github.com/asimeo1/Project-Space/actions/runs/49030710200) **6/6** |
+| Main CI (merge/release `86d57d5`) | [`49031173725`](https://github.com/asimeo1/Project-Space/actions/runs/49031173725) **6/6** |
+| Release tag | `v0.15.0-final-platform-assurance` → `86d57d5` |
+| Closure record | `PHASE_13_RELEASE_CLOSURE.md` |
 | Remote CI (prior tip `c2345e3`) | [`48968138517`](https://github.com/asimeo1/Project-Space/actions/runs/48968138517) **6/6** |
 | Final Assurance Extension tip | `201c903` — see `PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`; CI [`48973247643`](https://github.com/asimeo1/Project-Space/actions/runs/48973247643) **6/6** |
 
