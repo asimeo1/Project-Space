@@ -3,11 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell, useAdminContext } from "../../../components/admin/AdminShell";
 import {
+  STAFF_INVITE_ROLE_OPTIONS,
   assignStaffRole,
+  createStaffInvite,
   fetchAdminStaff,
   fetchRbacCatalogue,
+  fetchStaffInvites,
   fetchStaffRoleHistory,
+  isStepUpRequiredError,
+  revokeStaffInvite,
   revokeStaffRole,
+  type StaffInviteRow,
 } from "../../../lib/admin-api";
 
 type StaffList = Awaited<ReturnType<typeof fetchAdminStaff>>;
@@ -23,6 +29,22 @@ function StaffInner() {
   const [roleKey, setRoleKey] = useState("moderator");
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  // Phase 11 staff invitations
+  const [invites, setInvites] = useState<StaffInviteRow[] | null>(null);
+  const [invStatus, setInvStatus] = useState<"pending" | "all">("pending");
+  const [invEmail, setInvEmail] = useState("");
+  const [invRole, setInvRole] = useState<string>("moderator");
+  const [invTtl, setInvTtl] = useState("24");
+  const [invReason, setInvReason] = useState("");
+  const [issuedToken, setIssuedToken] = useState<{
+    email: string;
+    roleKey: string;
+    expiresAt: string;
+    token: string;
+  } | null>(null);
+  const canInvite = rbac?.permissions.includes("staff.invite") ?? false;
+  const stepUpFresh = Boolean(rbac?.stepUpFresh);
 
   const loadAll = useCallback(async () => {
     try {
@@ -45,6 +67,80 @@ function StaffInner() {
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Listing invites requires step-up server-side, so only request it once verified.
+  const loadInvites = useCallback(async () => {
+    try {
+      setInvites((await fetchStaffInvites(invStatus)).items);
+    } catch (err) {
+      setInvites(null);
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to load staff invitations.",
+      });
+    }
+  }, [invStatus]);
+
+  useEffect(() => {
+    if (canInvite && stepUpFresh) void loadInvites();
+  }, [canInvite, stepUpFresh, loadInvites]);
+
+  async function handleCreateInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (!rbac?.csrfToken) return;
+    setFeedback(null);
+    setIssuedToken(null);
+    try {
+      const res = await createStaffInvite(
+        {
+          email: invEmail.trim(),
+          roleKey: invRole,
+          ttlHours: Number(invTtl) || undefined,
+          reason: invReason.trim(),
+        },
+        rbac.csrfToken,
+      );
+      setIssuedToken({
+        email: res.emailNormalized,
+        roleKey: res.roleKey,
+        expiresAt: res.expiresAt,
+        token: res.inviteToken,
+      });
+      setInvEmail("");
+      setInvReason("");
+      setFeedback({
+        kind: "ok",
+        text: "Invitation created. Copy the one-time token now; it cannot be shown again.",
+      });
+      await loadInvites();
+    } catch (err) {
+      if (isStepUpRequiredError(err)) openStepUpDialog();
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Invitation could not be created.",
+      });
+    }
+  }
+
+  async function handleRevokeInvite(inv: StaffInviteRow) {
+    if (!rbac?.csrfToken) return;
+    const why = window.prompt(
+      `Documented reason for revoking the invitation to ${inv.emailNormalized} (min 5 chars):`,
+    );
+    if (!why || why.trim().length < 5) return;
+    setFeedback(null);
+    try {
+      await revokeStaffInvite(inv.id, why.trim(), rbac.csrfToken);
+      setFeedback({ kind: "ok", text: "Invitation revoked." });
+      await loadInvites();
+    } catch (err) {
+      if (isStepUpRequiredError(err)) openStepUpDialog();
+      setFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Invitation could not be revoked.",
+      });
+    }
+  }
 
   async function handleAssign(e: React.FormEvent) {
     e.preventDefault();
@@ -227,6 +323,184 @@ function StaffInner() {
           </form>
         </div>
       </div>
+
+      {canInvite && (
+        <div className="admin-panel" data-testid="staff-invites-panel">
+          <div className="admin-panel-head">
+            <h2 className="admin-panel-title">Staff Invitations (Step-Up Required)</h2>
+            <span className={`admin-badge ${stepUpFresh ? "admin-badge-ok" : "admin-badge-warn"}`}>
+              Step-Up MFA: {stepUpFresh ? "Fresh" : "Needed"}
+            </span>
+          </div>
+          <div className="admin-panel-body">
+            <p style={{ marginTop: 0, fontSize: 12.5 }}>
+              Invitations are single-use, expire within 72 hours, and are bound by role hierarchy
+              (you cannot invite an equal or higher role). The token is shown <strong>once</strong>{" "}
+              for manual hand-off and is stored only as a hash. Accepting an invitation never grants
+              a role or sets a password — the invitee must enrol MFA, then an authorised staff
+              member assigns the role above.
+            </p>
+
+            {!stepUpFresh ? (
+              <div className="admin-banner admin-banner-error">
+                Invitation actions require fresh step-up MFA.{" "}
+                <button type="button" className="admin-btn" onClick={openStepUpDialog}>
+                  Verify Step-Up MFA
+                </button>
+              </div>
+            ) : (
+              <>
+                <form className="admin-toolbar" onSubmit={(e) => void handleCreateInvite(e)}>
+                  <div className="admin-field" style={{ minWidth: 240 }}>
+                    <label htmlFor="inv-email">Invitee Email</label>
+                    <input
+                      id="inv-email"
+                      type="email"
+                      className="admin-input"
+                      value={invEmail}
+                      onChange={(e) => setInvEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="inv-role">Role</label>
+                    <select
+                      id="inv-role"
+                      className="admin-select"
+                      value={invRole}
+                      onChange={(e) => setInvRole(e.target.value)}
+                    >
+                      {STAFF_INVITE_ROLE_OPTIONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor="inv-ttl">TTL hours (1–72)</label>
+                    <input
+                      id="inv-ttl"
+                      type="number"
+                      min={1}
+                      max={72}
+                      className="admin-input"
+                      style={{ width: 90 }}
+                      value={invTtl}
+                      onChange={(e) => setInvTtl(e.target.value)}
+                    />
+                  </div>
+                  <div className="admin-field" style={{ flex: 1, minWidth: 220 }}>
+                    <label htmlFor="inv-reason">Documented Reason</label>
+                    <input
+                      id="inv-reason"
+                      className="admin-input"
+                      value={invReason}
+                      onChange={(e) => setInvReason(e.target.value)}
+                      minLength={5}
+                      maxLength={500}
+                      required
+                    />
+                  </div>
+                  <button type="submit" className="admin-btn">
+                    Create Invitation
+                  </button>
+                </form>
+
+                {issuedToken && (
+                  <div className="admin-banner admin-banner-ok" data-testid="staff-invite-token">
+                    <strong>
+                      One-time token for {issuedToken.email} ({issuedToken.roleKey}), expires{" "}
+                      {new Date(issuedToken.expiresAt).toLocaleString()}:
+                    </strong>
+                    <div className="admin-mono" style={{ wordBreak: "break-all", margin: "4px 0" }}>
+                      {issuedToken.token}
+                    </div>
+                    <button
+                      type="button"
+                      className="admin-btn admin-btn-secondary"
+                      onClick={() => setIssuedToken(null)}
+                    >
+                      I have handed it off — hide token
+                    </button>
+                  </div>
+                )}
+
+                <div className="admin-toolbar" style={{ marginTop: 10 }}>
+                  <div className="admin-field">
+                    <label htmlFor="inv-status">Show</label>
+                    <select
+                      id="inv-status"
+                      className="admin-select"
+                      value={invStatus}
+                      onChange={(e) => setInvStatus(e.target.value as "pending" | "all")}
+                    >
+                      <option value="pending">Pending only</option>
+                      <option value="all">All (incl. used / revoked / expired)</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="admin-table-wrap">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Status</th>
+                        <th>Expires</th>
+                        <th>Created</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {!invites || invites.length === 0 ? (
+                        <tr>
+                          <td colSpan={6}>No invitations to show.</td>
+                        </tr>
+                      ) : (
+                        invites.map((inv) => (
+                          <tr key={inv.id}>
+                            <td>{inv.emailNormalized}</td>
+                            <td className="admin-mono">{inv.roleKey}</td>
+                            <td>
+                              <span
+                                className={`admin-badge ${
+                                  inv.status === "pending"
+                                    ? "admin-badge-warn"
+                                    : inv.status === "accepted"
+                                      ? "admin-badge-ok"
+                                      : "admin-badge-muted"
+                                }`}
+                              >
+                                {inv.status}
+                              </span>
+                            </td>
+                            <td>{new Date(inv.expiresAt).toLocaleString()}</td>
+                            <td>{new Date(inv.createdAt).toLocaleString()}</td>
+                            <td>
+                              {inv.status === "pending" ? (
+                                <button
+                                  type="button"
+                                  className="admin-btn admin-btn-danger"
+                                  onClick={() => void handleRevokeInvite(inv)}
+                                >
+                                  Revoke
+                                </button>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="admin-panel">
         <div className="admin-panel-head">

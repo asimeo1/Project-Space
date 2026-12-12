@@ -244,6 +244,17 @@ const API_MUTABLE_TABLES = [
   "payment_support_cases",
   "payment_reconciliation_runs",
   "crypto_destination_activations",
+  "critical_incidents",
+  "critical_incident_links",
+  "official_creator_designations",
+  "seo_site_settings",
+  "seo_page_overrides",
+  "notification_templates",
+  "notification_channel_configs",
+  "platform_config_revisions",
+  "filter_false_positive_reviews",
+  "filter_detection_daily_stats",
+  "analytics_daily_snapshots",
 ] as const;
 
 /** Append-only for runtime roles: INSERT + SELECT only, no UPDATE or DELETE. */
@@ -264,6 +275,7 @@ const APPEND_ONLY_AUDIT_TABLES = [
   "financial_ledger_transactions",
   "financial_ledger_postings",
   "financial_audit_events",
+  "critical_incident_timeline_events",
 ] as const;
 
 /** Non-PII operational metadata tables readable by `retro_ops_readonly` (zero audit/security/users access). */
@@ -306,6 +318,12 @@ const OPS_READONLY_METADATA_TABLES = [
   "payment_provider_configs",
   "financial_ledger_accounts",
   "supporter_milestone_configs",
+  "seo_site_settings",
+  "seo_page_overrides",
+  "notification_channel_configs",
+  "notification_templates",
+  "filter_detection_daily_stats",
+  "analytics_daily_snapshots",
 ] as const;
 
 function quoteIdent(name: string): string {
@@ -1011,6 +1029,13 @@ export async function provisionDatabaseRoles(
       `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs", "app"."payment_reconciliation_runs" TO ${workerIdent}`,
     );
     await client.query(`GRANT DELETE ON "app"."supporter_leaderboard_entries" TO ${workerIdent}`);
+    // Phase 11 admin expansion — analytics/filter daily stats writers + SEO/notification read for workers.
+    await client.query(
+      `GRANT SELECT ON "app"."seo_site_settings", "app"."seo_page_overrides", "app"."notification_templates", "app"."notification_channel_configs" TO ${workerIdent}`,
+    );
+    await client.query(
+      `GRANT SELECT, INSERT, UPDATE ON "app"."filter_detection_daily_stats", "app"."analytics_daily_snapshots" TO ${workerIdent}`,
+    );
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
 
     // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and

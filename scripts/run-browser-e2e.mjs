@@ -41,6 +41,12 @@ const P10_FINANCE_PASSWORD = "Phase10Finance_Secure_Pass_2026!";
 const P10_MOD_USERNAME = "e2e_p10_mod";
 const P10_MOD_EMAIL = "e2e_p10_mod@example.test";
 const P10_MOD_PASSWORD = "Phase10Mod_Secure_Pass_2026!";
+const P11_ADMIN_USERNAME = "e2e_p11_admin";
+const P11_ADMIN_EMAIL = "e2e_p11_admin@example.test";
+const P11_ADMIN_PASSWORD = "Phase11Admin_Secure_Pass_2026!";
+const P11_MOD_USERNAME = "e2e_p11_mod";
+const P11_MOD_EMAIL = "e2e_p11_mod@example.test";
+const P11_MOD_PASSWORD = "Phase11Mod_Secure_Pass_2026!";
 
 const SHARED_ENV = {
   ...process.env,
@@ -111,6 +117,10 @@ const SHARED_ENV = {
   E2E_P10_FINANCE_PASSWORD: P10_FINANCE_PASSWORD,
   E2E_P10_MOD_USERNAME: P10_MOD_USERNAME,
   E2E_P10_MOD_PASSWORD: P10_MOD_PASSWORD,
+  E2E_P11_ADMIN_USERNAME: P11_ADMIN_USERNAME,
+  E2E_P11_ADMIN_PASSWORD: P11_ADMIN_PASSWORD,
+  E2E_P11_MOD_USERNAME: P11_MOD_USERNAME,
+  E2E_P11_MOD_PASSWORD: P11_MOD_PASSWORD,
   NEXT_TELEMETRY_DISABLED: "1",
 };
 
@@ -503,6 +513,21 @@ async function main() {
           email: "${P10_MOD_EMAIL}",
           displayName: "E2E Phase 10 Moderator",
           password: process.env.E2E_P10_MOD_PASSWORD,
+          roleId: modRole.id,
+        });
+        // Phase 11 admin-expansion E2E accounts (dedicated so MFA enrolment is not shared with Phase 10 specs)
+        await seedP10User({
+          username: process.env.E2E_P11_ADMIN_USERNAME,
+          email: "${P11_ADMIN_EMAIL}",
+          displayName: "E2E Phase 11 Owner",
+          password: process.env.E2E_P11_ADMIN_PASSWORD,
+          roleId: ownerRole.id,
+        });
+        await seedP10User({
+          username: process.env.E2E_P11_MOD_USERNAME,
+          email: "${P11_MOD_EMAIL}",
+          displayName: "E2E Phase 11 Moderator",
+          password: process.env.E2E_P11_MOD_PASSWORD,
           roleId: modRole.id,
         });
         await db.close();

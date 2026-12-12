@@ -32,7 +32,7 @@ export interface StaffRbacContext {
 async function adminFetch<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "PATCH" | "DELETE";
+    method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     body?: unknown;
     csrfToken?: string;
   } = {},
@@ -184,6 +184,28 @@ export function fetchAdminAccounts(params: {
 
 export function fetchAdminAccountDetail(userId: string) {
   return adminFetch<{
+    /** Phase 11: null when no progression row exists (never a fabricated zero). */
+    progressionSummary?: {
+      totalXp: number;
+      currentLevel: number;
+      currentRankKey: string | null;
+      achievementsEarnedCount: number;
+      leaderboardExcluded: boolean;
+    } | null;
+    /** Phase 11: `authorized: false` when the viewer lacks billing/finance read. */
+    entitlementSummary?:
+      | {
+          authorized: true;
+          activeEntitlementKeys: string[];
+          grants: Array<{
+            entitlementKey: string;
+            grantCategory: string;
+            isComplimentary: boolean;
+            status: string;
+            grantedAt: string;
+          }>;
+        }
+      | { authorized: false; activeEntitlementKeys: null; grants: null };
     account: {
       id: string;
       publicAccountId: string;
@@ -1342,4 +1364,894 @@ export function revokeAdminLayout(layoutId: string, reason: string, csrfToken: s
     body: { reason },
     csrfToken,
   });
+}
+
+// ===========================================================================
+// Phase 11 — admin expansion client (all routes under /api/admin/* → /v1/admin/*)
+// Every write sends the CSRF token; step-up-gated routes surface MFA_STEP_UP_REQUIRED.
+// ===========================================================================
+
+/** True when the API rejected the call because fresh step-up MFA is required. */
+export function isStepUpRequiredError(err: unknown): boolean {
+  if (!(err instanceof AdminApiError)) return false;
+  return (
+    err.code === "MFA_STEP_UP_REQUIRED" ||
+    err.code === "STEP_UP_REQUIRED" ||
+    err.message.toLowerCase().includes("step-up")
+  );
+}
+
+/** True for 401/403 responses (used to render "unauthorized" instead of fabricated zeros). */
+export function isUnauthorizedError(err: unknown): boolean {
+  return err instanceof AdminApiError && (err.status === 401 || err.status === 403);
+}
+
+function qsOf(params: Record<string, string | number | boolean | undefined | null>): string {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    qs.set(k, String(v));
+  }
+  const s = qs.toString();
+  return s ? `?${s}` : "";
+}
+
+// ---- Critical incidents ----------------------------------------------------
+
+export const INCIDENT_SEVERITY_OPTIONS = ["low", "medium", "high", "critical"] as const;
+export const INCIDENT_CLASSIFICATION_OPTIONS = [
+  "child_safety",
+  "imminent_harm",
+  "platform_abuse",
+  "security_breach",
+  "legal_preservation",
+  "other_critical",
+] as const;
+export const INCIDENT_STATUS_OPTIONS = [
+  "open",
+  "triaging",
+  "investigating",
+  "escalated",
+  "resolved",
+  "reopened",
+] as const;
+export const INCIDENT_DETECTION_SOURCE_OPTIONS = [
+  "staff_manual",
+  "moderation_escalation",
+  "automated_signal",
+  "external_report",
+] as const;
+export const INCIDENT_LEGAL_STATUS_OPTIONS = [
+  "not_applicable",
+  "under_review",
+  "hold_pending_legal",
+  "reported_externally_recorded",
+  "declined_with_rationale",
+] as const;
+export const INCIDENT_LINK_TYPE_OPTIONS = [
+  "account",
+  "moderation_report",
+  "moderation_case",
+  "conversation",
+  "enforcement",
+  "evidence_item",
+  "other",
+] as const;
+
+export type IncidentSeverity = (typeof INCIDENT_SEVERITY_OPTIONS)[number];
+export type IncidentClassification = (typeof INCIDENT_CLASSIFICATION_OPTIONS)[number];
+export type IncidentStatus = (typeof INCIDENT_STATUS_OPTIONS)[number];
+export type IncidentLegalStatus = (typeof INCIDENT_LEGAL_STATUS_OPTIONS)[number];
+export type IncidentLinkType = (typeof INCIDENT_LINK_TYPE_OPTIONS)[number];
+
+export interface CriticalIncident {
+  id: string;
+  incidentRef: string;
+  severity: IncidentSeverity;
+  classification: IncidentClassification;
+  status: IncidentStatus;
+  title: string;
+  summary: string;
+  detectionSource: string;
+  assignedToUserId: string | null;
+  createdByUserId: string | null;
+  escalationLevel: number;
+  legalReporting: {
+    status: IncidentLegalStatus;
+    notes: string | null;
+    externalSubmission: "never_automated";
+  };
+  resolvedAt: string | null;
+  resolvedByUserId: string | null;
+  reopenedAt: string | null;
+  reopenedByUserId: string | null;
+  resolutionSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CriticalIncidentDetail {
+  incident: CriticalIncident;
+  timeline: Array<{
+    id: string;
+    eventType: string;
+    actorUserId: string | null;
+    body: string | null;
+    metadata: unknown;
+    createdAt: string;
+  }>;
+  links: Array<{
+    id: string;
+    linkType: IncidentLinkType;
+    targetRef: string;
+    targetUserId: string | null;
+    notes: string | null;
+    createdByUserId: string | null;
+    createdAt: string;
+  }>;
+  investigationAccessNote: string;
+}
+
+export function fetchCriticalIncidents(params: {
+  status?: string;
+  severity?: string;
+  classification?: string;
+  unassigned?: boolean;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  return adminFetch<{
+    total: number;
+    limit: number;
+    offset: number;
+    items: CriticalIncident[];
+  }>(
+    `/api/admin/incidents${qsOf({
+      status: params.status,
+      severity: params.severity,
+      classification: params.classification,
+      unassigned: params.unassigned ? "true" : undefined,
+      q: params.q,
+      limit: params.limit,
+      offset: params.offset,
+    })}`,
+  );
+}
+
+export function fetchCriticalIncidentDetail(incidentId: string) {
+  return adminFetch<CriticalIncidentDetail>(
+    `/api/admin/incidents/${encodeURIComponent(incidentId)}`,
+  );
+}
+
+export function createCriticalIncident(
+  input: {
+    severity: IncidentSeverity;
+    classification: IncidentClassification;
+    title: string;
+    summary: string;
+    detectionSource?: string;
+    assignedToUserId?: string | null;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<CriticalIncident>("/api/admin/incidents", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+function incidentPost<T>(incidentId: string, action: string, body: unknown, csrfToken: string) {
+  return adminFetch<T>(`/api/admin/incidents/${encodeURIComponent(incidentId)}/${action}`, {
+    method: "POST",
+    body,
+    csrfToken,
+  });
+}
+
+export function assignCriticalIncident(
+  incidentId: string,
+  input: { assigneeUserId: string; reason: string },
+  csrfToken: string,
+) {
+  return incidentPost<CriticalIncident>(incidentId, "assign", input, csrfToken);
+}
+
+export function escalateCriticalIncident(
+  incidentId: string,
+  input: { reason: string; newSeverity?: IncidentSeverity },
+  csrfToken: string,
+) {
+  return incidentPost<CriticalIncident>(incidentId, "escalate", input, csrfToken);
+}
+
+export function addCriticalIncidentNote(incidentId: string, body: string, csrfToken: string) {
+  return incidentPost<{ id: string; eventType: string; createdAt: string }>(
+    incidentId,
+    "notes",
+    { body },
+    csrfToken,
+  );
+}
+
+export function addCriticalIncidentLink(
+  incidentId: string,
+  input: {
+    linkType: IncidentLinkType;
+    targetRef: string;
+    targetUserId?: string | null;
+    notes?: string | null;
+  },
+  csrfToken: string,
+) {
+  return incidentPost<Record<string, unknown>>(incidentId, "links", input, csrfToken);
+}
+
+export function resolveCriticalIncident(
+  incidentId: string,
+  resolutionSummary: string,
+  csrfToken: string,
+) {
+  return incidentPost<CriticalIncident>(incidentId, "resolve", { resolutionSummary }, csrfToken);
+}
+
+export function reopenCriticalIncident(incidentId: string, reason: string, csrfToken: string) {
+  return incidentPost<CriticalIncident>(incidentId, "reopen", { reason }, csrfToken);
+}
+
+/** Record-only. The platform NEVER submits anything to an external body automatically. */
+export function updateCriticalIncidentLegalStatus(
+  incidentId: string,
+  input: { status: IncidentLegalStatus; notes: string },
+  csrfToken: string,
+) {
+  return incidentPost<CriticalIncident>(incidentId, "legal-status", input, csrfToken);
+}
+
+// ---- Conversation investigations (grant-bound; reuses RBAC + messaging admin APIs) ----
+
+export const INVESTIGATION_SCOPE_OPTIONS = [
+  "private_messages",
+  "moderation_evidence",
+  "age_assurance_evidence",
+  "security_records",
+] as const;
+
+export function createInvestigationGrant(
+  input: {
+    caseRef: string;
+    granteeUserId: string;
+    targetUserId: string;
+    targetConversationId?: string;
+    resourceScope: (typeof INVESTIGATION_SCOPE_OPTIONS)[number];
+    purpose: string;
+    ttlMinutes: number;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{ id: string; expiresAt: string }>("/api/admin/rbac/investigations/grants", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function revokeInvestigationGrant(grantId: string, csrfToken: string) {
+  return adminFetch<Record<string, unknown>>(
+    `/api/admin/rbac/investigations/grants/${encodeURIComponent(grantId)}/revoke`,
+    { method: "POST", body: {}, csrfToken },
+  );
+}
+
+export interface InvestigationContextResponse {
+  conversation: {
+    id: string;
+    type: string;
+    status: string;
+    title: string | null;
+    participants: unknown;
+  };
+  window: { minSeq: number; maxSeq: number };
+  grant: { id: string; caseId: string; caseRef: string; expiresAt: string };
+  messages?: Array<{
+    id: string;
+    seq: number;
+    senderUserId: string;
+    senderUsername: string | null;
+    status: string;
+    legalHold?: boolean;
+    body: string | null;
+    createdAt: string;
+  }>;
+  [key: string]: unknown;
+}
+
+/** Grant + step-up + active case required server-side. Never bulk; ±10 message window only. */
+export function inspectInvestigationConversation(
+  conversationId: string,
+  input: { grantId: string; anchorMessageId?: string; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<InvestigationContextResponse>(
+    `/api/admin/messaging/investigations/conversations/${encodeURIComponent(conversationId)}/context`,
+    { method: "POST", body: input, csrfToken },
+  );
+}
+
+// ---- Official creators -----------------------------------------------------
+
+export interface OfficialCreatorRow {
+  id: string;
+  userId: string;
+  publicAccountId: string;
+  username: string;
+  displayName: string | null;
+  badgeSlug: string;
+  displayLabel: string;
+  status: "active" | "revoked";
+  promotionalNotes: string | null;
+  designatedByUserId: string | null;
+  designatedAt: string;
+  revokedAt: string | null;
+}
+
+export function fetchOfficialCreators(params: { status?: "active" | "revoked"; offset?: number }) {
+  return adminFetch<{
+    total: number;
+    limit: number;
+    offset: number;
+    items: OfficialCreatorRow[];
+  }>(`/api/admin/creators${qsOf({ status: params.status, limit: 25, offset: params.offset })}`);
+}
+
+export function designateOfficialCreator(
+  input: { targetUserId: string; promotionalNotes?: string | null; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<Record<string, unknown>>("/api/admin/creators/designate", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function revokeOfficialCreator(userId: string, reason: string, csrfToken: string) {
+  return adminFetch<Record<string, unknown>>(
+    `/api/admin/creators/${encodeURIComponent(userId)}/revoke`,
+    { method: "POST", body: { reason }, csrfToken },
+  );
+}
+
+// ---- Business analytics ----------------------------------------------------
+
+export type AnalyticsMetricStatus =
+  "ok" | "zero" | "unavailable" | "unauthorized" | "insufficient_data" | "suppressed_small_cohort";
+
+export interface AnalyticsMetricDto {
+  status: AnalyticsMetricStatus;
+  value: number | null;
+  definition: string;
+}
+
+export interface AnalyticsResponse {
+  generatedAt: string;
+  timezone: "UTC";
+  definitionVersion: string;
+  minimumCohortSize: number;
+  range: { from: string; to: string };
+  metrics: Record<string, AnalyticsMetricDto>;
+  breakdowns: {
+    "subscriptions.active_by_entitlement": Array<{
+      entitlementKey: string;
+      metric: AnalyticsMetricDto;
+    }>;
+  };
+  snapshots: {
+    status: "ok" | "unavailable";
+    note: string;
+    series: Record<
+      string,
+      Array<{ date: string; status: AnalyticsMetricStatus; value: number | null }>
+    >;
+  };
+}
+
+export function fetchAdminAnalytics(from: string, to: string) {
+  return adminFetch<AnalyticsResponse>(`/api/admin/analytics${qsOf({ from, to })}`);
+}
+
+// ---- SEO management --------------------------------------------------------
+
+export const SEO_ROBOTS_OPTIONS = [
+  "index,follow",
+  "noindex,follow",
+  "index,nofollow",
+  "noindex,nofollow",
+] as const;
+export type SeoRobotsDirective = (typeof SEO_ROBOTS_OPTIONS)[number];
+
+export interface SeoSettingsRow {
+  id: string;
+  versionTag: string;
+  status: string;
+  defaultTitleTemplate: string;
+  defaultDescription: string;
+  defaultOgImagePath: string | null;
+  robotsTxt: string;
+  sitemapEnabled: boolean;
+  indexPublicProfiles: boolean;
+  indexPublicBlogs: boolean;
+  indexPublicForums: boolean;
+  forceNoindexMinors: true;
+  forceNoindexPrivate: true;
+  activatedAt: string | null;
+  activatedByUserId: string | null;
+  createdByUserId: string | null;
+  createdAt: string;
+}
+
+export interface SeoOverrideRow {
+  id: string;
+  pathPattern: string;
+  title: string | null;
+  description: string | null;
+  canonicalPath: string | null;
+  ogTitle: string | null;
+  ogDescription: string | null;
+  robotsDirective: SeoRobotsDirective;
+  indexingAllowed: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SeoSettingsInput {
+  defaultTitleTemplate: string;
+  defaultDescription: string;
+  defaultOgImagePath?: string | null;
+  robotsTxt?: string;
+  sitemapEnabled?: boolean;
+  indexPublicProfiles?: boolean;
+  indexPublicBlogs?: boolean;
+  indexPublicForums?: boolean;
+  forceNoindexMinors?: true;
+  forceNoindexPrivate?: true;
+}
+
+export interface SeoOverrideInput {
+  title?: string | null;
+  description?: string | null;
+  canonicalPath?: string | null;
+  ogTitle?: string | null;
+  ogDescription?: string | null;
+  robotsDirective?: SeoRobotsDirective;
+  indexingAllowed?: boolean;
+}
+
+export function fetchSeoSettings() {
+  return adminFetch<{ items: SeoSettingsRow[] }>("/api/admin/seo/settings");
+}
+
+export function createSeoSettingsDraft(
+  input: SeoSettingsInput & { versionTag: string },
+  csrfToken: string,
+) {
+  return adminFetch<SeoSettingsRow>("/api/admin/seo/settings", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function updateSeoSettingsDraft(
+  settingsId: string,
+  input: Partial<SeoSettingsInput>,
+  csrfToken: string,
+) {
+  return adminFetch<SeoSettingsRow>(`/api/admin/seo/settings/${encodeURIComponent(settingsId)}`, {
+    method: "PATCH",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function activateSeoSettings(settingsId: string, reason: string, csrfToken: string) {
+  return adminFetch<{ activated: SeoSettingsRow; retiredVersionTag: string | null }>(
+    `/api/admin/seo/settings/${encodeURIComponent(settingsId)}/activate`,
+    { method: "POST", body: { reason }, csrfToken },
+  );
+}
+
+export function fetchSeoOverrides() {
+  return adminFetch<{ items: SeoOverrideRow[] }>("/api/admin/seo/overrides");
+}
+
+export function createSeoOverride(
+  input: SeoOverrideInput & { pathPattern: string },
+  csrfToken: string,
+) {
+  return adminFetch<SeoOverrideRow>("/api/admin/seo/overrides", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function updateSeoOverride(overrideId: string, input: SeoOverrideInput, csrfToken: string) {
+  return adminFetch<SeoOverrideRow>(`/api/admin/seo/overrides/${encodeURIComponent(overrideId)}`, {
+    method: "PATCH",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function deleteSeoOverride(overrideId: string, csrfToken: string) {
+  return adminFetch<{ id: string; deleted: true }>(
+    `/api/admin/seo/overrides/${encodeURIComponent(overrideId)}`,
+    { method: "DELETE", csrfToken },
+  );
+}
+
+export interface SeoSitemapPreview {
+  generatedAt: string;
+  settingsSource: "active" | "conservative_defaults_no_active_version";
+  settingsVersionTag: string | null;
+  sitemapEnabled: boolean;
+  enforcement: {
+    minorsExcluded: true;
+    nonPublicExcluded: true;
+    memberOptOutExcluded: true;
+    note: string;
+  };
+  candidates: {
+    profiles: Array<{ path: string; lastModified: string }>;
+    blogs: Array<{ path: string; lastModified: string }>;
+  };
+  truncated: { profiles: boolean; blogs: boolean };
+  limitPerKind: number;
+  publishedByThisEndpoint: false;
+}
+
+export function fetchSeoSitemapPreview(limit = 100) {
+  return adminFetch<SeoSitemapPreview>(`/api/admin/seo/sitemap-preview${qsOf({ limit })}`);
+}
+
+// ---- Notifications admin ---------------------------------------------------
+
+export const NOTIFICATION_CHANNEL_OPTIONS = ["in_app", "email", "push_stub"] as const;
+export type NotificationChannelKey = (typeof NOTIFICATION_CHANNEL_OPTIONS)[number];
+
+export interface NotificationTemplateRow {
+  id: string;
+  templateKey: string;
+  channel: NotificationChannelKey;
+  locale: string;
+  subjectTemplate: string;
+  bodyTemplate: string;
+  status: string;
+  version: number;
+  activatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function fetchNotificationTemplates(params: { channel?: string; status?: string } = {}) {
+  return adminFetch<{ items: NotificationTemplateRow[] }>(
+    `/api/admin/notifications/templates${qsOf({ channel: params.channel, status: params.status, limit: 100 })}`,
+  );
+}
+
+export function createNotificationTemplate(
+  input: {
+    templateKey: string;
+    channel: NotificationChannelKey;
+    locale?: string;
+    subjectTemplate: string;
+    bodyTemplate: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<NotificationTemplateRow>("/api/admin/notifications/templates", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function activateNotificationTemplate(templateId: string, csrfToken: string) {
+  return adminFetch<NotificationTemplateRow>(
+    `/api/admin/notifications/templates/${encodeURIComponent(templateId)}/activate`,
+    { method: "POST", body: {}, csrfToken },
+  );
+}
+
+export function previewNotificationTemplate(
+  input: {
+    templateId?: string;
+    subjectTemplate?: string;
+    bodyTemplate?: string;
+    sampleVariables?: Record<string, string>;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{
+    source: string;
+    rendered: { subject: string; body: string };
+    sampleVariablesUsed: Record<string, string>;
+    sent: false;
+  }>("/api/admin/notifications/templates/preview", { method: "POST", body: input, csrfToken });
+}
+
+export function sendNotificationLocalTest(templateId: string, csrfToken: string) {
+  return adminFetch<{
+    queued: true;
+    outboxEventId: string;
+    delivery: string;
+    recipient: "acting_staff_member_only";
+  }>("/api/admin/notifications/templates/test-send", {
+    method: "POST",
+    body: { templateId },
+    csrfToken,
+  });
+}
+
+export interface NotificationChannelConfigRow {
+  channel: NotificationChannelKey;
+  enabled: boolean;
+  config: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export function fetchNotificationChannels() {
+  return adminFetch<{
+    items: NotificationChannelConfigRow[];
+    productionProvidersAllowed: false;
+  }>("/api/admin/notifications/channels");
+}
+
+export function updateNotificationChannel(
+  channel: NotificationChannelKey,
+  input: { enabled?: boolean },
+  csrfToken: string,
+) {
+  return adminFetch<Record<string, unknown>>(
+    `/api/admin/notifications/channels/${encodeURIComponent(channel)}`,
+    { method: "PUT", body: input, csrfToken },
+  );
+}
+
+export interface NotificationDiagnostics {
+  generatedAt: string;
+  outboxStatusCounts: Record<string, number>;
+  recentByEventType: Array<{ eventType: string; status: string; count: number }>;
+  recentWindowDays: number;
+  oldestPendingAgeSeconds: number | null;
+  channels: Array<{ channel: string; enabled: boolean; delivery: unknown }>;
+  externalDelivery: "none_configured";
+}
+
+export function fetchNotificationDiagnostics() {
+  return adminFetch<NotificationDiagnostics>("/api/admin/notifications/diagnostics");
+}
+
+// ---- Platform configuration revisions (dual control) -----------------------
+
+export interface PlatformConfigRevision {
+  id: string;
+  configKey: string;
+  revision: number;
+  status: string;
+  payload: Record<string, unknown>;
+  changeSummary: string;
+  proposedByUserId: string;
+  approvedByUserId: string | null;
+  proposedAt: string;
+  approvedAt: string | null;
+  activatedAt: string | null;
+  retiredAt: string | null;
+}
+
+export function fetchConfigRevisions(params: { configKey?: string; status?: string } = {}) {
+  return adminFetch<{
+    total: number;
+    limit: number;
+    offset: number;
+    items: PlatformConfigRevision[];
+  }>(
+    `/api/admin/config/revisions${qsOf({ configKey: params.configKey, status: params.status, limit: 50 })}`,
+  );
+}
+
+export function fetchActiveConfig() {
+  return adminFetch<{ items: PlatformConfigRevision[] }>("/api/admin/config/active");
+}
+
+export function proposeConfigRevision(
+  input: { configKey: string; payload: Record<string, unknown>; changeSummary: string },
+  csrfToken: string,
+) {
+  return adminFetch<PlatformConfigRevision>("/api/admin/config/revisions", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+function configRevisionPost<T>(revisionId: string, action: string, body: unknown, csrf: string) {
+  return adminFetch<T>(`/api/admin/config/revisions/${encodeURIComponent(revisionId)}/${action}`, {
+    method: "POST",
+    body,
+    csrfToken: csrf,
+  });
+}
+
+export function approveConfigRevision(revisionId: string, decisionNote: string, csrf: string) {
+  return configRevisionPost<PlatformConfigRevision>(revisionId, "approve", { decisionNote }, csrf);
+}
+
+export function rejectConfigRevision(revisionId: string, decisionNote: string, csrf: string) {
+  return configRevisionPost<PlatformConfigRevision>(revisionId, "reject", { decisionNote }, csrf);
+}
+
+export function activateConfigRevision(revisionId: string, reason: string, csrf: string) {
+  return configRevisionPost<PlatformConfigRevision>(revisionId, "activate", { reason }, csrf);
+}
+
+export function rollbackConfigKey(
+  configKey: string,
+  input: { targetRevisionId?: string; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<Record<string, unknown>>(
+    `/api/admin/config/keys/${encodeURIComponent(configKey)}/rollback`,
+    { method: "POST", body: input, csrfToken },
+  );
+}
+
+// ---- Staff invites ---------------------------------------------------------
+
+/** Display list only; the API enforces staff-role membership and hierarchy. */
+export const STAFF_INVITE_ROLE_OPTIONS = [
+  "owner",
+  "super_admin",
+  "admin",
+  "trust_safety_lead",
+  "moderator",
+  "support_agent",
+  "business_analyst",
+  "content_manager",
+] as const;
+
+export interface StaffInviteRow {
+  id: string;
+  emailNormalized: string;
+  roleKey: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+  invitedByUserId: string | null;
+  createdAt: string;
+}
+
+export function fetchStaffInvites(status: "pending" | "all" = "pending") {
+  return adminFetch<{
+    total: number;
+    limit: number;
+    offset: number;
+    items: StaffInviteRow[];
+  }>(`/api/admin/staff-invites${qsOf({ status, limit: 50 })}`);
+}
+
+export function createStaffInvite(
+  input: { email: string; roleKey: string; ttlHours?: number; reason: string },
+  csrfToken: string,
+) {
+  return adminFetch<{
+    id: string;
+    emailNormalized: string;
+    roleKey: string;
+    expiresAt: string;
+    /** Returned exactly once for manual hand-off; never persisted client-side. */
+    inviteToken: string;
+    tokenDelivery: "returned_once_for_manual_handoff";
+    singleUse: true;
+  }>("/api/admin/staff-invites", { method: "POST", body: input, csrfToken });
+}
+
+export function revokeStaffInvite(inviteId: string, reason: string, csrfToken: string) {
+  return adminFetch<{ id: string; revoked: true }>(
+    `/api/admin/staff-invites/${encodeURIComponent(inviteId)}/revoke`,
+    { method: "POST", body: { reason }, csrfToken },
+  );
+}
+
+// ---- Account credential actions (Phase 11 admin.controller additions) ------
+
+export function requireAccountPasswordReset(userId: string, reason: string, csrfToken: string) {
+  return adminFetch<{
+    userId: string;
+    sessionsRevoked: number;
+    recoveryEmailQueued: true;
+    documentedReason: string;
+  }>(`/api/admin/accounts/${encodeURIComponent(userId)}/require-password-reset`, {
+    method: "POST",
+    body: { reason },
+    csrfToken,
+  });
+}
+
+export function forceAccountMfaReenrol(userId: string, reason: string, csrfToken: string) {
+  return adminFetch<{
+    userId: string;
+    sessionsRevoked: number;
+    factorsRevoked: number;
+    recoveryCodesInvalidated: number;
+    enrolmentRequired: true;
+    documentedReason: string;
+  }>(`/api/admin/accounts/${encodeURIComponent(userId)}/force-mfa-reenrol`, {
+    method: "POST",
+    body: { reason },
+    csrfToken,
+  });
+}
+
+// ---- Filter false-positive reviews (Phase 11) -----------------------------
+
+export interface FilterFalsePositiveReview {
+  id: string;
+  dictionaryId: string;
+  ruleKey: string;
+  sampleTextRedacted: string;
+  status: string;
+  resolutionNotes: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export function fetchFilterFalsePositives(params: { status?: string; limit?: number } = {}) {
+  return adminFetch<{ items: FilterFalsePositiveReview[]; limit: number; offset: number }>(
+    `/api/admin/moderation/false-positives${qsOf(params)}`,
+  );
+}
+
+export function fetchFilterDetectionStats(limit = 50) {
+  return adminFetch<{
+    timezone: string;
+    definition: string;
+    status: "ok" | "insufficient_data";
+    items: Array<{
+      statDate: string;
+      dictionaryId: string | null;
+      ruleKey: string | null;
+      matchCount: number;
+      blockCount: number;
+    }>;
+  }>(`/api/admin/moderation/false-positives/detection-stats${qsOf({ limit })}`);
+}
+
+export function createFilterFalsePositive(
+  input: { dictionaryId: string; ruleKey: string; sampleTextRedacted: string },
+  csrfToken: string,
+) {
+  return adminFetch<{ id: string; status: string }>("/api/admin/moderation/false-positives", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function resolveFilterFalsePositive(
+  reviewId: string,
+  input: {
+    status: "confirmed_fp" | "confirmed_tp" | "dismissed";
+    resolutionNotes: string;
+  },
+  csrfToken: string,
+) {
+  return adminFetch<{ id: string; status: string; resolvedAt: string | null }>(
+    `/api/admin/moderation/false-positives/${encodeURIComponent(reviewId)}/resolve`,
+    { method: "POST", body: input, csrfToken },
+  );
 }

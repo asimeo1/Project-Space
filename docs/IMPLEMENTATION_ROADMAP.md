@@ -62,7 +62,8 @@ Stripe, entitlements, exclusive assets, supporter leaderboard, landing showcases
 ### Phase 11 — Admin expansion
 Full departments including critical incidents, conversation investigations, creator accounts, filtering depth, analytics, SEO, billing **read/ops** views, notifications admin, platform config, central logs; Blogs admin gap closure (`REQ-BLOG-021`).  
 **Done when:** Permission-scoped data; no fabricated metrics; private content inspection properly restricted.  
-**Plan:** [`PHASE_11_IMPLEMENTATION_PLAN.md`](PHASE_11_IMPLEMENTATION_PLAN.md) — **awaiting owner approval; implementation not started.**
+**Status:** **Implementation-on-branch** (`phase-11-admin-expansion`) — local/CI migration `0025` (221 `app` tables); NestJS admin APIs + Verdana UI delivered; **awaiting owner acceptance before merge**. Not on `main`; hosted Supabase untouched; `FINANCE-PRODUCTION-ACTIVATION-GATE` remains Unset.  
+**Plan / acceptance:** [`PHASE_11_IMPLEMENTATION_PLAN.md`](PHASE_11_IMPLEMENTATION_PLAN.md) · [`PHASE_11_ACCEPTANCE_REPORT.md`](PHASE_11_ACCEPTANCE_REPORT.md) (draft).
 
 ### Phase 12 — Hardening
 WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.  

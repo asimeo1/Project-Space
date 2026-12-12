@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Inject,
@@ -294,6 +295,48 @@ export class AdminController {
     const validUserId = uuidParamSchema.parse(userId);
     const body = revokeUserSessionsSchema.parse(rawBody);
     return this.adminService.revokeAccountSessions(
+      req.authSession!,
+      validUserId,
+      body.reason,
+      this.buildCtx(req),
+    );
+  }
+
+  @Post("accounts/:userId/require-password-reset")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @RequirePermission("users.password.require_reset", { requireStepUp: true })
+  async requirePasswordReset(
+    @Req() req: RbacRequest,
+    @Param("userId") userId: string,
+    @Body() rawBody: unknown,
+  ) {
+    const validUserId = uuidParamSchema.parse(userId);
+    const body = revokeUserSessionsSchema.strict().parse(rawBody);
+    return this.adminService.requirePasswordReset(
+      req.authSession!,
+      validUserId,
+      body.reason,
+      this.buildCtx(req),
+    );
+  }
+
+  @Post("accounts/:userId/force-mfa-reenrol")
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "no-store")
+  @UseGuards(AuthCsrfGuard)
+  @CsrfMode("authenticated")
+  @RequirePermission("staff.roles.assign", { requireStepUp: true })
+  async forceMfaReenrol(
+    @Req() req: RbacRequest,
+    @Param("userId") userId: string,
+    @Body() rawBody: unknown,
+  ) {
+    const validUserId = uuidParamSchema.parse(userId);
+    const body = revokeUserSessionsSchema.strict().parse(rawBody);
+    return this.adminService.forceMfaReenrol(
       req.authSession!,
       validUserId,
       body.reason,

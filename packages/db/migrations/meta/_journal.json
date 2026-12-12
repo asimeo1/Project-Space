@@ -176,6 +176,13 @@
       "when": 1798900000000,
       "tag": "0024_phase10_verification_assurance_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1799000000000,
+      "tag": "0025_phase11_admin_expansion",
+      "breakpoints": true
     }
   ]
 }

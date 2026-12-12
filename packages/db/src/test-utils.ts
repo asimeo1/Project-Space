@@ -7,7 +7,7 @@ import {
 import { applyMigrations } from "./migrate.js";
 
 /**
- * Explicit allowlist of all 26 application tables owned by `@retro-social/db`.
+ * Explicit allowlist of all application tables owned by `@retro-social/db`.
  * Truncation is restricted exclusively to these tables without open-ended CASCADE
  * so unrelated tables can never be affected.
  */
@@ -19,6 +19,7 @@ export const OWNED_APP_TABLES = [
   "achievement_artwork_assets",
   "achievement_definitions",
   "age_assurance_records",
+  "analytics_daily_snapshots",
   "asset_collection_items",
   "asset_collections",
   "asset_versions",
@@ -66,6 +67,9 @@ export const OWNED_APP_TABLES = [
   "conversations",
   "creative_categories",
   "credentials",
+  "critical_incident_links",
+  "critical_incident_timeline_events",
+  "critical_incidents",
   "crypto_address_allocations",
   "crypto_blockchain_observations",
   "crypto_destination_activations",
@@ -80,6 +84,8 @@ export const OWNED_APP_TABLES = [
   "favorites",
   "feature_unlock_rules",
   "featured_friends",
+  "filter_detection_daily_stats",
+  "filter_false_positive_reviews",
   "financial_audit_events",
   "financial_config_revisions",
   "financial_ledger_accounts",
@@ -145,8 +151,11 @@ export const OWNED_APP_TABLES = [
   "moderation_jobs",
   "moderation_link_allowlist",
   "moderation_reports",
+  "notification_channel_configs",
   "notification_preferences",
+  "notification_templates",
   "notifications",
+  "official_creator_designations",
   "outbox_events",
   "payment_attempts",
   "payment_disputes",
@@ -163,6 +172,7 @@ export const OWNED_APP_TABLES = [
   "payment_support_cases",
   "payment_verification_records",
   "permissions",
+  "platform_config_revisions",
   "platform_settings",
   "post_drafts",
   "portfolio_collections",
@@ -199,6 +209,8 @@ export const OWNED_APP_TABLES = [
   "saved_posts",
   "security_events",
   "security_revocations",
+  "seo_page_overrides",
+  "seo_site_settings",
   "sessions",
   "staff_invites",
   "supporter_leaderboard_entries",

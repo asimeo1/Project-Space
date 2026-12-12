@@ -21,7 +21,7 @@ type BlogsAdminView =
 
 const BLOGS_ADMIN_VIEWS: Array<{ id: BlogsAdminView; label: string }> = [
   { id: "overview", label: "1. Overview" },
-  { id: "review_queue", label: "2. Review Queue" },
+  { id: "review_queue", label: "2. Review Queue (Reports)" },
   { id: "spam_queue", label: "3. Spam / Low-Quality" },
   { id: "all_blogs", label: "4. All Blogs" },
   { id: "quality_inspector", label: "5. Quality Inspector" },

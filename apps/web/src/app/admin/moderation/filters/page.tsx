@@ -4,13 +4,18 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminShell, useAdminContext } from "../../../../components/admin/AdminShell";
 import {
   activateModerationDictionary,
+  createFilterFalsePositive,
   createModerationDictionary,
   dryRunModerationFilters,
+  fetchFilterDetectionStats,
+  fetchFilterFalsePositives,
   fetchLinkAllowlist,
   fetchModerationDictionaries,
+  resolveFilterFalsePositive,
   rollbackModerationDictionary,
   upsertLinkAllowlistEntry,
   upsertModerationFilterRule,
+  type FilterFalsePositiveReview,
   type LinkAllowlistRecord,
   type ModerationDictionaryRecord,
 } from "../../../../lib/admin-api";
@@ -257,6 +262,14 @@ function FiltersAndLinksInner() {
           {feedback.text}
         </div>
       )}
+
+      <FalsePositiveReviewPanel
+        canReview={Boolean(rbac?.permissions.includes("filters.false_positive.review"))}
+        csrfToken={rbac?.csrfToken ?? null}
+        dictionaries={dictionaries}
+        openStepUpDialog={openStepUpDialog}
+        onFeedback={setFeedback}
+      />
 
       {/* Interactive Rule & Link Dry-Run Tester */}
       <div className="admin-panel">
@@ -595,6 +608,226 @@ function FiltersAndLinksInner() {
         </div>
       </div>
     </>
+  );
+}
+
+function FalsePositiveReviewPanel({
+  canReview,
+  csrfToken,
+  dictionaries,
+  openStepUpDialog,
+  onFeedback,
+}: {
+  canReview: boolean;
+  csrfToken: string | null;
+  dictionaries: ModerationDictionaryRecord[];
+  openStepUpDialog: () => void;
+  onFeedback: (f: { kind: "ok" | "error"; text: string } | null) => void;
+}) {
+  const [items, setItems] = useState<FilterFalsePositiveReview[]>([]);
+  const [statsStatus, setStatsStatus] = useState<string>("…");
+  const [dictId, setDictId] = useState("");
+  const [ruleKey, setRuleKey] = useState("");
+  const [sample, setSample] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!canReview) return;
+    try {
+      const [list, stats] = await Promise.all([
+        fetchFilterFalsePositives({ status: "open", limit: 50 }),
+        fetchFilterDetectionStats(30),
+      ]);
+      setItems(list.items);
+      setStatsStatus(
+        stats.status === "insufficient_data"
+          ? "No detection stats ingested yet (honest empty state)."
+          : `${stats.items.length} daily rows (UTC).`,
+      );
+    } catch (err) {
+      onFeedback({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to load false-positive queue.",
+      });
+    }
+  }, [canReview, onFeedback]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  async function withStepUp<T>(fn: () => Promise<T>): Promise<T | null> {
+    if (!csrfToken) return null;
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("MFA_STEP_UP") || msg.includes("step-up") || msg.includes("STEP_UP")) {
+        openStepUpDialog();
+        onFeedback({
+          kind: "error",
+          text: "Step-Up MFA required. Complete verification and retry.",
+        });
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  if (!canReview) {
+    return (
+      <div className="admin-panel" data-testid="filters-false-positive-note">
+        <div className="admin-panel-head">
+          <h2 className="admin-panel-title">False-Positive Review Queue</h2>
+          <span className="admin-badge admin-badge-muted">Restricted</span>
+        </div>
+        <div className="admin-panel-body">
+          <p style={{ margin: 0, fontSize: 12.5 }}>
+            Requires <code>filters.false_positive.review</code>. No fabricated queue counts are
+            shown.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="admin-panel" data-testid="filters-false-positive-queue">
+      <div className="admin-panel-head">
+        <h2 className="admin-panel-title">False-Positive Review Queue</h2>
+        <span className="admin-badge">{items.length} open</span>
+      </div>
+      <div className="admin-panel-body">
+        <p style={{ fontSize: 12.5, marginTop: 0 }}>
+          Detection stats: {statsStatus} Final filter dictionaries remain owner-unset (
+          <code>FILTER-DICTS</code>).
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!csrfToken || !dictId) return;
+            setBusy(true);
+            void withStepUp(() =>
+              createFilterFalsePositive(
+                { dictionaryId: dictId, ruleKey, sampleTextRedacted: sample },
+                csrfToken,
+              ),
+            )
+              .then(async (res) => {
+                if (!res) return;
+                onFeedback({ kind: "ok", text: `Opened review ${res.id}.` });
+                setSample("");
+                await reload();
+              })
+              .catch((err) =>
+                onFeedback({
+                  kind: "error",
+                  text: err instanceof Error ? err.message : "Create failed.",
+                }),
+              )
+              .finally(() => setBusy(false));
+          }}
+          style={{ display: "grid", gap: 8, marginBottom: 12 }}
+        >
+          <select
+            className="admin-input"
+            value={dictId}
+            onChange={(e) => setDictId(e.target.value)}
+            required
+          >
+            <option value="">Dictionary…</option>
+            {dictionaries.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.versionTag} ({d.status})
+              </option>
+            ))}
+          </select>
+          <input
+            className="admin-input"
+            placeholder="Rule key"
+            value={ruleKey}
+            onChange={(e) => setRuleKey(e.target.value)}
+            required
+          />
+          <textarea
+            className="admin-input"
+            placeholder="Redacted sample text (never store raw secrets)"
+            value={sample}
+            onChange={(e) => setSample(e.target.value)}
+            required
+            rows={3}
+          />
+          <button type="submit" className="admin-btn" disabled={busy}>
+            Open FP Review (Step-Up)
+          </button>
+        </form>
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Sample (redacted)</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.length === 0 ? (
+              <tr>
+                <td colSpan={4}>No open false-positive reviews.</td>
+              </tr>
+            ) : (
+              items.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <code>{item.ruleKey}</code>
+                  </td>
+                  <td style={{ maxWidth: 280, fontSize: 12 }}>{item.sampleTextRedacted}</td>
+                  <td>{item.status}</td>
+                  <td>
+                    {(["confirmed_fp", "confirmed_tp", "dismissed"] as const).map((status) => (
+                      <button
+                        key={status}
+                        type="button"
+                        className="admin-btn admin-btn-secondary"
+                        style={{ marginRight: 4, marginBottom: 4 }}
+                        disabled={busy || !csrfToken}
+                        onClick={() => {
+                          if (!csrfToken) return;
+                          const notes = window.prompt(`Resolution notes for ${status}:`, "");
+                          if (!notes || notes.trim().length < 5) return;
+                          setBusy(true);
+                          void withStepUp(() =>
+                            resolveFilterFalsePositive(
+                              item.id,
+                              { status, resolutionNotes: notes.trim() },
+                              csrfToken,
+                            ),
+                          )
+                            .then(async (res) => {
+                              if (!res) return;
+                              onFeedback({ kind: "ok", text: `Resolved as ${status}.` });
+                              await reload();
+                            })
+                            .catch((err) =>
+                              onFeedback({
+                                kind: "error",
+                                text: err instanceof Error ? err.message : "Resolve failed.",
+                              }),
+                            )
+                            .finally(() => setBusy(false));
+                        }}
+                      >
+                        {status}
+                      </button>
+                    ))}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
