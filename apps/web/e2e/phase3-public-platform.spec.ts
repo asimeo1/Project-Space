@@ -1,4 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  expectNoObsoleteDevPhaseLabelsInPlatformChrome,
+  findObsoleteDevPhaseLabelsInPlatformChrome,
+} from "./public-chrome-guards";
 
 const MAILPIT_API = process.env.LOCAL_MAILPIT_API_URL ?? "http://127.0.0.1:8025";
 const P3_PASS = "Phase3_Browser_E2E_Strong_Pass_2026!";
@@ -136,14 +140,23 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
       0,
     );
 
-    // Navigate to live Supporter Leaderboard and layouts destination (no developer phase labels)
+    // Navigate to live Supporter Leaderboard and layouts destination.
+    // Platform chrome must not show obsolete developer phase labels; member display names may.
     await viewMore.click();
     await expect(page).toHaveURL(/\/leaderboards\/supporters/);
     await expect(page.getByText(/Top Project Space Supporters Leaderboard/i).first()).toBeVisible();
-    await expect(page.locator("body")).not.toContainText(/Phase 10/i);
+    await expectNoObsoleteDevPhaseLabelsInPlatformChrome(page);
+    // If the local E2E fixture is ranked, its "Phase 10" display name is legitimate UGC — not a failure.
+    const fixtureInTable = page
+      .locator('[data-testid="supporter-leaderboard-table"]')
+      .getByText(/E2E Phase 10 Supporter/i);
+    if ((await fixtureInTable.count()) > 0) {
+      await expect(fixtureInTable.first()).toBeVisible();
+    }
 
     await page.goto("/layouts");
     await expect(page.getByText(/Community Profile Layouts/i).first()).toBeVisible();
+    await expectNoObsoleteDevPhaseLabelsInPlatformChrome(page);
 
     // Mobile viewport check (390x844): menu button toggles drawer cleanly with zero horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });
@@ -257,5 +270,67 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
     await page.getByRole("button", { name: /block user/i }).click();
     await page.getByRole("button", { name: /confirm block/i }).click();
     await expect(page.getByText(/profile not found|profile unavailable/i).first()).toBeVisible();
+  });
+});
+
+test.describe("Phase 3 — UGC-safe obsolete phase-label chrome guard", () => {
+  test("member display names containing Phase N do not false-fail; obsolete chrome placeholders still fail", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/leaderboards/supporters");
+    await expect(page.getByText(/Top Project Space Supporters Leaderboard/i).first()).toBeVisible({
+      timeout: 20_000,
+    });
+
+    // Inject a UGC-like member display name containing "Phase 10" into the leaderboard table
+    // (or create a temporary table if the board is empty). This must NOT trip the chrome guard.
+    await page.evaluate(() => {
+      let table = document.querySelector(
+        '[data-testid="supporter-leaderboard-table"]',
+      ) as HTMLTableElement | null;
+      if (!table) {
+        const host = document.querySelector(".retro-panel-body") ?? document.body;
+        table = document.createElement("table");
+        table.setAttribute("data-testid", "supporter-leaderboard-table");
+        table.innerHTML = "<tbody></tbody>";
+        host.appendChild(table);
+      }
+      const tbody = table.querySelector("tbody") ?? table;
+      const row = document.createElement("tr");
+      row.setAttribute("data-e2e-ugc-phase-probe", "1");
+      row.innerHTML =
+        '<td>Gold #1</td><td><a href="/u/e2e_phase_probe"><strong>E2E Phase 10 Supporter Probe</strong> (@e2e_phase_probe)</a></td><td>Supporter</td><td>Hidden</td>';
+      tbody.appendChild(row);
+    });
+
+    const ugcProbe = page.locator(
+      '[data-testid="supporter-leaderboard-table"] [data-e2e-ugc-phase-probe="1"]',
+    );
+    await expect(ugcProbe).toBeVisible();
+    await expect(ugcProbe.getByText(/Phase\s+10/i)).toBeVisible();
+    await expectNoObsoleteDevPhaseLabelsInPlatformChrome(page);
+
+    // Inject an obsolete developer placeholder into platform chrome (h1) — guard MUST detect it.
+    await page.evaluate(() => {
+      const h1 = document.querySelector("h1");
+      if (!h1) throw new Error("missing h1 chrome probe target");
+      h1.setAttribute("data-e2e-chrome-original", h1.textContent ?? "");
+      h1.textContent = "Phase 10 Payments WIP Placeholder";
+    });
+    const offenders = await findObsoleteDevPhaseLabelsInPlatformChrome(page);
+    expect(offenders.length).toBeGreaterThan(0);
+    expect(offenders.some((o) => /Phase\s+10/i.test(o))).toBe(true);
+
+    // Restore chrome and confirm the guard is clean again while UGC probe remains.
+    await page.evaluate(() => {
+      const h1 = document.querySelector("h1");
+      if (h1?.hasAttribute("data-e2e-chrome-original")) {
+        h1.textContent = h1.getAttribute("data-e2e-chrome-original");
+        h1.removeAttribute("data-e2e-chrome-original");
+      }
+    });
+    await expectNoObsoleteDevPhaseLabelsInPlatformChrome(page);
+    await expect(ugcProbe.getByText(/Phase\s+10/i)).toBeVisible();
   });
 });
