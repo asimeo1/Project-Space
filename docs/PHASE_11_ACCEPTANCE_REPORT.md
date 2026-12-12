@@ -1,7 +1,7 @@
-# Phase 11 — Administrative Expansion Acceptance Report (Draft)
+# Phase 11 — Administrative Expansion Acceptance Report
 
 **Branch:** `phase-11-admin-expansion`  
-**Status:** Implementation complete pending owner acceptance — **NOT merged to `main`**  
+**Status:** Implementation verified pending owner acceptance — **NOT merged to `main`**  
 **Baseline:** Phase 10 on `main` (`v0.12.0-payments-implementation-complete`, implementation-complete, **not** production-activated)  
 **Date:** 2026-12-12  
 **Plan:** [`PHASE_11_IMPLEMENTATION_PLAN.md`](PHASE_11_IMPLEMENTATION_PLAN.md)
@@ -14,10 +14,11 @@
 
 | Item | Value |
 |---|---|
-| Branch tip commit | Filled after push (see latest `phase-11-admin-expansion` tip) |
+| Verified implementation tip | `1992244cad4c40fc56fdca7618ddfbe84207dcb3` (`test(admin): align overview honesty assertion with Phase 11 metrics routing`) |
+| Prior feature commit | `25c721c` (`feat(phase11): implement administrative expansion on dedicated branch`) |
 | Merge commit to `main` | **N/A — not merged** |
 | Local verification suite | **PASS** — format, typecheck, lint, unit, build, security:audit, security:secrets; DB integration (all); Phase 11 API integration 10/10; Playwright `e2e/phase11-admin.spec.ts` 2/2 |
-| Remote CI run (branch) | Pending after push — poll GitHub Actions on `phase-11-admin-expansion` |
+| Remote CI run (branch) | **PASS 6/6** — [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) (CI #94) on `1992244cad4c40fc56fdca7618ddfbe84207dcb3` |
 | Remote CI run (`main`) | **N/A — not merged** |
 | Release tag | **N/A — not tagged** |
 
@@ -132,7 +133,7 @@ Deny-by-default preserved; ordinary moderators do not receive finance or unrestr
 - **Filtering depth Partial:** false-positive queue + stats shipped; production dictionary content (`FILTER-DICTS`) and full detection-ops polish remain owner/policy gated.
 - **Central logs Partial:** existing departments cover security/audit/health; no new unified log shell.
 - **Blogs residual:** Phase 6 13-view portal largely satisfies `REQ-BLOG-021`; Reports covered via review queues (see §7). No rebuild performed.
-- Commit hashes, full local suite results, and remote CI IDs are **placeholders** until the verification pass.
+- Branch tip may advance with documentation-only commits after verified tip `1992244`; re-confirm CI on the tip before merge if docs land after this report.
 
 ---
 
@@ -167,8 +168,8 @@ Additional Phase 6 view retained: `12. Scheduled & Official` (staff-restricted o
 - [ ] Owner reviews workstream matrix (§2) and accepts Implemented/Partial classifications
 - [ ] Owner confirms non-negotiables (§5) including Unset finance activation gate
 - [x] Local verification pass completed (see §1)
-- [ ] Remote CI 6/6 green on branch (after push)
-- [ ] Explicit approval to merge `phase-11-admin-expansion` → `main` (separate from this draft)
+- [x] Remote CI 6/6 green on branch ([run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) on `1992244`)
+- [ ] Explicit approval to merge `phase-11-admin-expansion` → `main` (separate from this report)
 - [ ] Hosted Supabase migration remains **blocked** until Item #1 owner approval
 
 ---
