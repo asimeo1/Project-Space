@@ -429,7 +429,7 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
       // 5. Upgrade forward from approved foundation 0003 -> 0004..0015 (Phase 1C + 1D + 1E + 1G + 2 + 3 + 4 + 5 + 6)
       await applyMigrations(testUrl);
       const afterLatest = await captureCatalogueSnapshot(pool, "app");
-      expect(afterLatest.migrations).toHaveLength(25);
+      expect(afterLatest.migrations).toHaveLength(26);
       expect(afterLatest.migrations.slice(0, 4)).toEqual(after0003.migrations);
       expect(afterLatest.tables.map((t) => t.table)).toEqual(
         [
@@ -618,6 +618,19 @@ describe("Phase 1B-S Stage A Rev 1: comprehensive pg_catalog integrity diff (000
           "discord_sync_jobs",
           "payment_support_cases",
           "financial_audit_events",
+          // Phase 11: Administrative Expansion (12 tables)
+          "analytics_daily_snapshots",
+          "critical_incident_links",
+          "critical_incident_timeline_events",
+          "critical_incidents",
+          "filter_detection_daily_stats",
+          "filter_false_positive_reviews",
+          "notification_channel_configs",
+          "notification_templates",
+          "official_creator_designations",
+          "platform_config_revisions",
+          "seo_page_overrides",
+          "seo_site_settings",
         ].sort(),
       );
 

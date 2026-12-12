@@ -4,10 +4,14 @@ import type { ServerConfig } from "@retro-social/config";
 import {
   accountAppeals,
   accountEnforcements,
+  accountTokens,
   auditLogs,
   evidenceAccessHistory,
   investigationAccessGrants,
+  membershipEntitlementGrants,
+  mfaChallenges,
   mfaFactors,
+  mfaRecoveryCodes,
   moderationCases,
   outboxEvents,
   roleAssignmentHistory,
@@ -16,13 +20,16 @@ import {
   sessions,
   userAgeState,
   userEmails,
+  userProgressionState,
   userRoles,
   users,
 } from "@retro-social/db";
 import {
   and,
+  buildPasswordRecoveryEmailContent,
   count,
   desc,
+  enqueueOutboxEvent,
   eq,
   gt,
   gte,
@@ -32,6 +39,8 @@ import {
   lte,
   or,
   recordAuditLog,
+  recordSecurityEvent,
+  sealAuthOutboxEmailPayload,
   sql,
   STAFF_ROLE_KEYS,
   withTransaction,
@@ -40,6 +49,8 @@ import {
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { MfaEncryptionKeyProvider } from "../auth/mfa-key-provider.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
+import { TokenService } from "../auth/token.service.js";
+import { revokeStaffAccessArtifactsInTx } from "./phase11/staff-invites.service.js";
 import {
   RbacService,
   type LiveAuthorizationSnapshot,
@@ -112,10 +123,10 @@ export class AdminPortalService {
       outbox: { pending: number; failed: number };
     }>;
     unavailableMetrics: {
-      revenue: { status: "unavailable_in_phase_1f"; reason: string };
-      subscriptions: { status: "unavailable_in_phase_1f"; reason: string };
-      growthCharts: { status: "unavailable_in_phase_1f"; reason: string };
-      contentActivity: { status: "unavailable_in_phase_1f"; reason: string };
+      revenue: { status: string; reason: string };
+      subscriptions: { status: string; reason: string };
+      growthCharts: { status: string; reason: string };
+      contentActivity: { status: string; reason: string };
     };
   }> {
     const canLookupUsers = snapshot.permissions.has("users.lookup.basic");
@@ -262,20 +273,24 @@ export class AdminPortalService {
       systemHealth,
       unavailableMetrics: {
         revenue: {
-          status: "unavailable_in_phase_1f",
-          reason: "Billing and payment systems are not implemented in Phase 1F.",
+          status: "see_finance_or_analytics",
+          reason:
+            "Use /admin/finance (billing.read/finance.*) or /admin/analytics (analytics.aggregated) for permission-scoped financial aggregates. Live payment activation remains fail-closed.",
         },
         subscriptions: {
-          status: "unavailable_in_phase_1f",
-          reason: "Pro Supporter entitlement billing is not implemented in Phase 1F.",
+          status: "see_finance_or_accounts",
+          reason:
+            "Entitlement/subscription counts are available on account dossiers and Finance overview for authorized roles. Not duplicated here to avoid fabricated zeros.",
         },
         growthCharts: {
-          status: "unavailable_in_phase_1f",
-          reason: "Time-series analytics warehouse is scheduled for later phases.",
+          status: "see_analytics_department",
+          reason:
+            "Time-series and retention cohorts live under /admin/analytics with explicit UTC definitions and small-cohort suppression.",
         },
         contentActivity: {
-          status: "unavailable_in_phase_1f",
-          reason: "Public UGC feeds, blogs, messaging, and groups are scheduled for Phase 2+.",
+          status: "see_domain_admins",
+          reason:
+            "Content/moderation/incident activity is available via Moderation, Blogs, Forums, Messaging, and Critical Incidents departments.",
         },
       },
     };
@@ -505,7 +520,66 @@ export class AdminPortalService {
           .limit(25)
       : [];
 
+    // Phase 11: progression summary (level/XP are part of the basic account lookup).
+    const [progressionRow] = await this.dbHandle.db
+      .select({
+        totalXp: userProgressionState.totalXp,
+        currentLevel: userProgressionState.currentLevel,
+        currentRankKey: userProgressionState.currentRankKey,
+        achievementsEarnedCount: userProgressionState.achievementsEarnedCount,
+        leaderboardExcluded: userProgressionState.leaderboardExcluded,
+      })
+      .from(userProgressionState)
+      .where(eq(userProgressionState.userId, targetUserId))
+      .limit(1);
+
+    // Phase 11: entitlement summary — only for billing/finance staff; safe fields only
+    // (never sourceId, bundle payloads, or grant/revoke actor identifiers).
+    const canSeeEntitlements =
+      actorSnapshot.permissions.has("billing.read") ||
+      actorSnapshot.permissions.has("finance.invoices.read");
+    const entitlementRows = canSeeEntitlements
+      ? await this.dbHandle.db
+          .select({
+            entitlementKey: membershipEntitlementGrants.entitlementKey,
+            grantCategory: membershipEntitlementGrants.grantCategory,
+            isComplimentary: membershipEntitlementGrants.isComplimentary,
+            status: membershipEntitlementGrants.status,
+            grantedAt: membershipEntitlementGrants.grantedAt,
+          })
+          .from(membershipEntitlementGrants)
+          .where(eq(membershipEntitlementGrants.userId, targetUserId))
+          .orderBy(desc(membershipEntitlementGrants.grantedAt))
+          .limit(50)
+      : [];
+
     return {
+      progressionSummary: progressionRow
+        ? {
+            totalXp: progressionRow.totalXp,
+            currentLevel: progressionRow.currentLevel,
+            currentRankKey: progressionRow.currentRankKey,
+            achievementsEarnedCount: progressionRow.achievementsEarnedCount,
+            leaderboardExcluded: progressionRow.leaderboardExcluded,
+          }
+        : null,
+      entitlementSummary: canSeeEntitlements
+        ? {
+            authorized: true as const,
+            activeEntitlementKeys: [
+              ...new Set(
+                entitlementRows.filter((e) => e.status === "active").map((e) => e.entitlementKey),
+              ),
+            ],
+            grants: entitlementRows.map((e) => ({
+              entitlementKey: e.entitlementKey,
+              grantCategory: e.grantCategory,
+              isComplimentary: e.isComplimentary,
+              status: e.status,
+              grantedAt: e.grantedAt.toISOString(),
+            })),
+          }
+        : { authorized: false as const, activeEntitlementKeys: null, grants: null },
       account: {
         id: user.id,
         publicAccountId: user.publicAccountId,
@@ -820,6 +894,330 @@ export class AdminPortalService {
       return {
         userId: targetUserId,
         revokedSessionsCount: revokedRows.length,
+        documentedReason: cleanReason,
+      };
+    });
+  }
+
+  /**
+   * Phase 11 (`users.password.require_reset` + step-up): forces a credential reset without ever
+   * seeing or setting a password. Revokes every session and in-flight MFA challenge, voids prior
+   * recovery links, and queues a sealed single-use `password_recovery` email (local outbox only).
+   * Staff hierarchy applies: equal/higher staff cannot be targeted; self-targeting is refused.
+   */
+  async requirePasswordReset(
+    actorSession: ValidatedSessionContext,
+    targetUserId: string,
+    reason: string,
+    ctx: RbacRequestContext,
+    now: Date = new Date(),
+  ): Promise<{
+    userId: string;
+    sessionsRevoked: number;
+    recoveryEmailQueued: true;
+    documentedReason: string;
+  }> {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5 || cleanReason.length > 500) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_REASON",
+        message: "A documented reason (5-500 characters) is required.",
+      });
+    }
+    await this.rbacService.assertAuthorized(
+      actorSession,
+      { permission: "users.password.require_reset", requireStepUp: true },
+      ctx,
+      now,
+    );
+    if (targetUserId === actorSession.userId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "SELF_TARGET_FORBIDDEN",
+        message: "Use the self-service password flow for your own account.",
+      });
+    }
+
+    const tokenService = new TokenService();
+    return withTransaction(this.dbHandle.db, async (tx) => {
+      const [target] = await tx
+        .select({
+          id: users.id,
+          accountStatus: users.accountStatus,
+          deletedAt: users.deletedAt,
+        })
+        .from(users)
+        .where(eq(users.id, targetUserId))
+        .for("update");
+      if (!target) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "ACCOUNT_NOT_FOUND",
+          message: "Account not found.",
+        });
+      }
+      if (
+        target.deletedAt !== null ||
+        target.accountStatus === "deleted" ||
+        target.accountStatus === "terminated"
+      ) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "ACCOUNT_NOT_ELIGIBLE",
+          message: "This account is not eligible for a credential reset.",
+        });
+      }
+
+      const actorAuth = await this.rbacService.getLiveAuthorizationSnapshot(
+        tx,
+        actorSession.userId,
+      );
+      const targetAuth = await this.rbacService.getLiveAuthorizationSnapshot(tx, targetUserId);
+      if (targetAuth.isStaff && targetAuth.highestRank >= actorAuth.highestRank) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "STAFF_HIERARCHY_VIOLATION",
+          message: "Cannot require a reset for a staff account with equal or higher authority.",
+        });
+      }
+
+      const [email] = await tx
+        .select({ email: userEmails.email, verifiedAt: userEmails.verifiedAt })
+        .from(userEmails)
+        .where(and(eq(userEmails.userId, targetUserId), eq(userEmails.isPrimary, true)))
+        .limit(1);
+      if (!email || email.verifiedAt === null) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "NO_VERIFIED_RECOVERY_EMAIL",
+          message: "The account has no verified primary email to deliver recovery instructions.",
+        });
+      }
+
+      const revokedSessions = await tx
+        .update(sessions)
+        .set({
+          revokedAt: sql`GREATEST(now(), ${sessions.createdAt})`,
+          revokedReason: "security_incident",
+        })
+        .where(and(eq(sessions.userId, targetUserId), isNull(sessions.revokedAt)))
+        .returning({ id: sessions.id });
+
+      await tx
+        .update(mfaChallenges)
+        .set({ revokedAt: sql`GREATEST(now(), ${mfaChallenges.createdAt})` })
+        .where(
+          and(
+            eq(mfaChallenges.userId, targetUserId),
+            isNull(mfaChallenges.consumedAt),
+            isNull(mfaChallenges.revokedAt),
+          ),
+        );
+
+      await tx
+        .update(accountTokens)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(accountTokens.userId, targetUserId),
+            eq(accountTokens.purpose, "password_recovery"),
+            isNull(accountTokens.consumedAt),
+            isNull(accountTokens.revokedAt),
+          ),
+        );
+
+      const { rawToken, tokenHash } = tokenService.generateOpaqueToken();
+      const ttlSeconds = this.config.auth.tokens.passwordResetTtlSeconds;
+      const [inserted] = await tx
+        .insert(accountTokens)
+        .values({
+          userId: targetUserId,
+          purpose: "password_recovery",
+          tokenHash,
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + ttlSeconds * 1000),
+        })
+        .returning({ id: accountTokens.id });
+
+      const idempotencyKey = `pw-reset:${inserted!.id}`;
+      const sealedPayload = sealAuthOutboxEmailPayload({
+        eventType: "auth.email.password_recovery_requested",
+        idempotencyKey,
+        sessionSecret: this.config.sessionSecret,
+        outboxKeyRing: this.config.auth.outboxEncryption,
+        content: buildPasswordRecoveryEmailContent({
+          recipientEmail: email.email,
+          publicOrigin: this.config.public.publicOrigin,
+          rawToken,
+          expiresMinutes: Math.max(1, Math.round(ttlSeconds / 60)),
+        }),
+      });
+      await enqueueOutboxEvent(tx, {
+        eventType: "auth.email.password_recovery_requested",
+        payload: sealedPayload,
+        idempotencyKey,
+      });
+
+      await recordAuditLog(tx, {
+        category: "admin.account.credential_reset_required",
+        outcome: "success",
+        actorUserId: actorSession.userId,
+        targetUserId,
+        requestId: ctx.requestId,
+        sourceContext: "admin.portal.require_reset",
+        meta: {
+          sessionsRevoked: revokedSessions.length,
+          reason: cleanReason,
+          deliveryChannel: "local_outbox_email",
+        },
+      });
+
+      return {
+        userId: targetUserId,
+        sessionsRevoked: revokedSessions.length,
+        recoveryEmailQueued: true as const,
+        documentedReason: cleanReason,
+      };
+    });
+  }
+
+  /**
+   * Phase 11 (`staff.roles.assign` + step-up): forces a STAFF account to re-enrol MFA.
+   * Revokes sessions/challenges/investigation grants, retires existing factors and unused
+   * recovery codes, and creates a fresh required-but-unverified TOTP placeholder so the account
+   * cannot hold a staff session until enrolment completes. Never exposes any secret.
+   */
+  async forceMfaReenrol(
+    actorSession: ValidatedSessionContext,
+    targetUserId: string,
+    reason: string,
+    ctx: RbacRequestContext,
+    now: Date = new Date(),
+  ): Promise<{
+    userId: string;
+    sessionsRevoked: number;
+    factorsRevoked: number;
+    recoveryCodesInvalidated: number;
+    enrolmentRequired: true;
+    documentedReason: string;
+  }> {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5 || cleanReason.length > 500) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.BAD_REQUEST,
+        code: "INVALID_REASON",
+        message: "A documented reason (5-500 characters) is required.",
+      });
+    }
+    await this.rbacService.assertAuthorized(
+      actorSession,
+      { permission: "staff.roles.assign", requireStepUp: true },
+      ctx,
+      now,
+    );
+    if (targetUserId === actorSession.userId) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.FORBIDDEN,
+        code: "SELF_TARGET_FORBIDDEN",
+        message: "You cannot force MFA re-enrolment on your own account.",
+      });
+    }
+
+    return withTransaction(this.dbHandle.db, async (tx) => {
+      const [target] = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, targetUserId))
+        .for("update");
+      if (!target) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.NOT_FOUND,
+          code: "ACCOUNT_NOT_FOUND",
+          message: "Account not found.",
+        });
+      }
+      const actorAuth = await this.rbacService.getLiveAuthorizationSnapshot(
+        tx,
+        actorSession.userId,
+      );
+      const targetAuth = await this.rbacService.getLiveAuthorizationSnapshot(tx, targetUserId);
+      if (!targetAuth.isStaff) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.CONFLICT,
+          code: "TARGET_NOT_STAFF",
+          message: "MFA re-enrolment can only be forced on staff accounts.",
+        });
+      }
+      if (targetAuth.highestRank >= actorAuth.highestRank) {
+        throw new AuthApiError({
+          statusCode: HttpStatus.FORBIDDEN,
+          code: "STAFF_HIERARCHY_VIOLATION",
+          message:
+            "Cannot force MFA re-enrolment for a staff account with equal or higher authority.",
+        });
+      }
+
+      const revoked = await revokeStaffAccessArtifactsInTx(tx, {
+        targetUserId,
+        actorUserId: actorSession.userId,
+        sessionRevokedReason: "security_incident",
+      });
+
+      const revokedFactors = await tx
+        .update(mfaFactors)
+        .set({ revokedAt: sql`GREATEST(now(), ${mfaFactors.createdAt})`, updatedAt: now })
+        .where(and(eq(mfaFactors.userId, targetUserId), isNull(mfaFactors.revokedAt)))
+        .returning({ id: mfaFactors.id });
+
+      const invalidatedCodes = await tx
+        .update(mfaRecoveryCodes)
+        .set({ usedAt: sql`GREATEST(now(), ${mfaRecoveryCodes.createdAt})` })
+        .where(and(eq(mfaRecoveryCodes.userId, targetUserId), isNull(mfaRecoveryCodes.usedAt)))
+        .returning({ id: mfaRecoveryCodes.id });
+
+      await tx.insert(mfaFactors).values({
+        userId: targetUserId,
+        method: "totp",
+        secretEncrypted: null,
+        keyVersion: null,
+        verifiedAt: null,
+        required: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await recordAuditLog(tx, {
+        category: "admin.staff.mfa_reenrol_forced",
+        outcome: "success",
+        actorUserId: actorSession.userId,
+        targetUserId,
+        requestId: ctx.requestId,
+        sourceContext: "admin.portal.force_mfa_reenrol",
+        meta: {
+          sessionsRevoked: revoked.sessionsRevoked,
+          factorsRevoked: revokedFactors.length,
+          backupCodesInvalidated: invalidatedCodes.length,
+          investigationGrantsRevoked: revoked.investigationGrantsRevoked,
+          reason: cleanReason,
+        },
+      });
+      await recordSecurityEvent(tx, {
+        category: "auth.mfa.reenrol_forced",
+        outcome: "success",
+        userId: targetUserId,
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+        countryApprox: ctx.countryApprox,
+        meta: { actorUserId: actorSession.userId },
+      });
+
+      return {
+        userId: targetUserId,
+        sessionsRevoked: revoked.sessionsRevoked,
+        factorsRevoked: revokedFactors.length,
+        recoveryCodesInvalidated: invalidatedCodes.length,
+        enrolmentRequired: true as const,
         documentedReason: cleanReason,
       };
     });

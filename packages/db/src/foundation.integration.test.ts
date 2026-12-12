@@ -117,7 +117,7 @@ describe("Phase 1B database foundation & revision 1 invariants (P1B-04, P1B-05, 
     const tables = await handle.pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'app' AND table_type = 'BASE TABLE'`,
     );
-    expect(tables.rows[0]?.n).toBe(209);
+    expect(tables.rows[0]?.n).toBe(221);
   });
 
   it("enforces username uniqueness, email uniqueness, single primary email per user, and lifecycle constraints", async () => {

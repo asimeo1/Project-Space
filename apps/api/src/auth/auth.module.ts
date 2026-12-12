@@ -144,6 +144,35 @@ import { MEDIA_TRANSCODE_ADAPTER, PORTFOLIO_SERVICE } from "../portfolios/portfo
 import { seedPhase10Catalogue } from "@retro-social/db";
 import { CryptoPaymentAdapterService } from "../payments/crypto/crypto-payment.adapter.js";
 import { MembershipEntitlementAndSupporterService } from "../payments/entitlements-supporters.service.js";
+import { AnalyticsController } from "../admin/phase11/analytics.controller.js";
+import { AnalyticsService } from "../admin/phase11/analytics.service.js";
+import { CreatorsController } from "../admin/phase11/creators.controller.js";
+import { CreatorsService } from "../admin/phase11/creators.service.js";
+import { CriticalIncidentsController } from "../admin/phase11/critical-incidents.controller.js";
+import { CriticalIncidentsService } from "../admin/phase11/critical-incidents.service.js";
+import { FilterFalsePositiveController } from "../admin/phase11/filter-false-positive.controller.js";
+import { FilterFalsePositiveService } from "../admin/phase11/filter-false-positive.service.js";
+import { NotificationsAdminController } from "../admin/phase11/notifications-admin.controller.js";
+import { NotificationsAdminService } from "../admin/phase11/notifications-admin.service.js";
+import {
+  ANALYTICS_SERVICE,
+  CREATORS_SERVICE,
+  CRITICAL_INCIDENTS_SERVICE,
+  FILTER_FALSE_POSITIVE_SERVICE,
+  NOTIFICATIONS_ADMIN_SERVICE,
+  PLATFORM_CONFIG_SERVICE,
+  SEO_ADMIN_SERVICE,
+  STAFF_INVITES_SERVICE,
+} from "../admin/phase11/phase11.tokens.js";
+import { PlatformConfigController } from "../admin/phase11/platform-config.controller.js";
+import { PlatformConfigService } from "../admin/phase11/platform-config.service.js";
+import { SeoAdminController } from "../admin/phase11/seo-admin.controller.js";
+import { SeoAdminService } from "../admin/phase11/seo-admin.service.js";
+import {
+  StaffInviteAcceptController,
+  StaffInvitesController,
+} from "../admin/phase11/staff-invites.controller.js";
+import { StaffInvitesService } from "../admin/phase11/staff-invites.service.js";
 import { FinanceAdminController } from "../payments/finance-admin.controller.js";
 import { FinanceAdminService } from "../payments/finance-admin.service.js";
 import { FinancialLedgerService } from "../payments/financial-ledger.service.js";
@@ -676,6 +705,21 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
       fiatAdaptersBundle,
     );
 
+    // Phase 11: Admin expansion (incidents, staff invites, creators, analytics, SEO,
+    // notifications, platform config revisions). No live payment / public registration switches.
+    const criticalIncidentsService = new CriticalIncidentsService(dbHandle, rbacService);
+    const staffInvitesService = new StaffInvitesService(dbHandle, rbacService);
+    const creatorsService = new CreatorsService(dbHandle, rbacService);
+    const analyticsService = new AnalyticsService(dbHandle, rbacService);
+    const seoAdminService = new SeoAdminService(dbHandle, rbacService);
+    const notificationsAdminService = new NotificationsAdminService(
+      dbHandle,
+      rbacService,
+      config.public.appEnv,
+    );
+    const platformConfigService = new PlatformConfigService(dbHandle, rbacService);
+    const filterFalsePositiveService = new FilterFalsePositiveService(dbHandle, rbacService);
+
     // Wire Phase 10 entitlements into Studio Assets, Portfolios & Public Discovery!
     studioAssetsService.setSupporterEntitlementChecker((uid, tier, assetSlug) =>
       paymentEntitlementService.isUserEntitledToSupporterAsset(uid, tier, assetSlug),
@@ -739,6 +783,15 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         PortfolioController,
         PaymentsController,
         FinanceAdminController,
+        CriticalIncidentsController,
+        StaffInvitesController,
+        StaffInviteAcceptController,
+        CreatorsController,
+        AnalyticsController,
+        SeoAdminController,
+        NotificationsAdminController,
+        PlatformConfigController,
+        FilterFalsePositiveController,
       ],
       providers: [
         { provide: APP_CONFIG, useFactory: () => config },
@@ -826,6 +879,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         { provide: PAYMENT_ENTITLEMENT_SERVICE, useFactory: () => paymentEntitlementService },
         { provide: PAYMENT_ORCHESTRATOR_SERVICE, useFactory: () => paymentOrchestratorService },
         { provide: FINANCE_ADMIN_SERVICE, useFactory: () => financeAdminService },
+        { provide: CRITICAL_INCIDENTS_SERVICE, useFactory: () => criticalIncidentsService },
+        { provide: STAFF_INVITES_SERVICE, useFactory: () => staffInvitesService },
+        { provide: CREATORS_SERVICE, useFactory: () => creatorsService },
+        { provide: ANALYTICS_SERVICE, useFactory: () => analyticsService },
+        { provide: SEO_ADMIN_SERVICE, useFactory: () => seoAdminService },
+        { provide: NOTIFICATIONS_ADMIN_SERVICE, useFactory: () => notificationsAdminService },
+        { provide: PLATFORM_CONFIG_SERVICE, useFactory: () => platformConfigService },
+        { provide: FILTER_FALSE_POSITIVE_SERVICE, useFactory: () => filterFalsePositiveService },
         RealtimeGateway,
         AuthSessionGuard,
         OptionalAuthSessionGuard,
@@ -907,6 +968,14 @@ export class AuthModule implements OnModuleInit, OnModuleDestroy {
         PAYMENT_ENTITLEMENT_SERVICE,
         PAYMENT_ORCHESTRATOR_SERVICE,
         FINANCE_ADMIN_SERVICE,
+        CRITICAL_INCIDENTS_SERVICE,
+        STAFF_INVITES_SERVICE,
+        CREATORS_SERVICE,
+        ANALYTICS_SERVICE,
+        SEO_ADMIN_SERVICE,
+        NOTIFICATIONS_ADMIN_SERVICE,
+        PLATFORM_CONFIG_SERVICE,
+        FILTER_FALSE_POSITIVE_SERVICE,
       ],
     };
   }

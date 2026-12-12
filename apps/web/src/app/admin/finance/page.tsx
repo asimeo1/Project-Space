@@ -5,6 +5,7 @@ import { AdminShell, useAdminContext } from "../../../components/admin/AdminShel
 import { financeAdminRequest, formatUsdMinor } from "../../../lib/payments-api";
 
 type FinanceAdminViewKey =
+  | "revenue_summary"
   | "overview"
   | "ledger_integrity"
   | "transactions"
@@ -31,6 +32,7 @@ type FinanceAdminViewKey =
   | "reconciliation_health";
 
 const FINANCE_VIEWS: ReadonlyArray<{ id: FinanceAdminViewKey; label: string }> = [
+  { id: "revenue_summary", label: "Revenue Summary (Read-Only)" },
   { id: "overview", label: "1. Financial Overview" },
   { id: "ledger_integrity", label: "2. Ledger Integrity" },
   { id: "transactions", label: "3. Transactions" },
@@ -56,6 +58,139 @@ const FINANCE_VIEWS: ReadonlyArray<{ id: FinanceAdminViewKey; label: string }> =
   { id: "verification_diagnostics", label: "23. Verification Diagnostics" },
   { id: "reconciliation_health", label: "24. Reconciliation & Health" },
 ];
+
+interface RevenueBucket {
+  currency?: string;
+  grossProUsdCents?: number;
+  grossSupportUsdCents?: number;
+  providerFeesUsdCents?: number;
+  refundsUsdCents?: number;
+  disputesUsdCents?: number;
+  netSettledUsdCents?: number;
+}
+
+/** Only renders a figure the server actually returned; never substitutes zero for a missing value. */
+function usd(n: unknown): string {
+  return typeof n === "number" && Number.isFinite(n) ? formatUsdMinor(n) : "unavailable";
+}
+
+function count(n: unknown): string {
+  return typeof n === "number" && Number.isFinite(n) ? n.toLocaleString("en-US") : "unavailable";
+}
+
+function RevenueSummaryPanel({
+  overview,
+  onRefresh,
+}: {
+  overview: Record<string, unknown>;
+  onRefresh: () => void;
+}) {
+  const genuine = (overview.genuineUsd ?? null) as RevenueBucket | null;
+  const synthetic = (overview.syntheticTestUsd ?? null) as RevenueBucket | null;
+  const rows: Array<[string, unknown, string]> = genuine
+    ? [
+        ["Gross Pro (settled)", genuine.grossProUsdCents, ""],
+        ["Gross voluntary support (settled)", genuine.grossSupportUsdCents, ""],
+        ["Provider fees", genuine.providerFeesUsdCents, "deducted"],
+        ["Refunds", genuine.refundsUsdCents, "deducted"],
+        ["Dispute / chargeback losses", genuine.disputesUsdCents, "deducted"],
+        ["Net settled", genuine.netSettledUsdCents, "net"],
+      ]
+    : [];
+  return (
+    <div className="admin-panel" data-testid="finance-panel-revenue-summary">
+      <div className="admin-panel-head">
+        <h3 className="admin-panel-title">Revenue Summary — Business View (Read-Only)</h3>
+        <button type="button" className="admin-btn admin-btn-secondary" onClick={onRefresh}>
+          Refresh
+        </button>
+      </div>
+      <div className="admin-panel-body">
+        <div className="admin-banner" data-testid="finance-revenue-readonly-notice">
+          <strong>Read-only.</strong> This summary reuses the existing finance overview endpoint. It
+          has no activation controls, cannot enable live payments, and has no force-success or
+          manual-settle actions. Genuine and synthetic/test figures are always shown separately.
+        </div>
+        {!genuine ? (
+          <p>Revenue figures are unavailable from the server response.</p>
+        ) : (
+          <>
+            <h4 style={{ fontSize: 12.5, margin: "8px 0 4px" }}>
+              Genuine revenue (USD, ledger-settled)
+            </h4>
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>Line</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([label, value, kind]) => (
+                    <tr key={label}>
+                      <td>
+                        {kind === "net" ? <strong>{label}</strong> : label}
+                        {kind === "deducted" && (
+                          <span className="admin-badge admin-badge-muted" style={{ marginLeft: 6 }}>
+                            deducted
+                          </span>
+                        )}
+                      </td>
+                      <td className="admin-mono">
+                        {kind === "net" ? <strong>{usd(value)}</strong> : usd(value)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        <h4 style={{ fontSize: 12.5, margin: "12px 0 4px" }}>Membership &amp; pipeline</h4>
+        <div className="admin-kpi-grid">
+          <div className="admin-kpi-card">
+            <div className="admin-kpi-label">Active Pro memberships</div>
+            <div className="admin-kpi-value">{count(overview.activeProMembershipsCount)}</div>
+            <div className="admin-kpi-sub">Distinct accounts, active grant</div>
+          </div>
+          <div className="admin-kpi-card">
+            <div className="admin-kpi-label">Verified supporters</div>
+            <div className="admin-kpi-value">{count(overview.verifiedSupportersCount)}</div>
+            <div className="admin-kpi-sub">Verified lifetime support &gt; 0</div>
+          </div>
+          <div className="admin-kpi-card">
+            <div className="admin-kpi-label">Pending invoices</div>
+            <div className="admin-kpi-value">{count(overview.pendingInvoicesCount)}</div>
+            <div className="admin-kpi-sub">Expected {usd(overview.pendingInvoicesUsdCents)}</div>
+          </div>
+          <div className="admin-kpi-card">
+            <div className="admin-kpi-label">Open exceptions / disputes</div>
+            <div className="admin-kpi-value">
+              {count(overview.openExceptionsCount)} / {count(overview.openDisputesCount)}
+            </div>
+            <div className="admin-kpi-sub">Handled in views 11, 14 &amp; 15</div>
+          </div>
+        </div>
+
+        {synthetic && (
+          <>
+            <h4 style={{ fontSize: 12.5, margin: "12px 0 4px" }}>
+              Synthetic / test data (NOT business revenue)
+            </h4>
+            <p style={{ margin: 0, fontSize: 12.5 }}>
+              Net settled (test):{" "}
+              <span className="admin-mono">{usd(synthetic.netSettledUsdCents)}</span> · gross Pro
+              (test): <span className="admin-mono">{usd(synthetic.grossProUsdCents)}</span>.
+              Excluded from every figure above.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function FinanceAdminWorkspace() {
   const { rbac, openStepUpDialog } = useAdminContext();
@@ -99,7 +234,12 @@ function FinanceAdminWorkspace() {
     setLoading(true);
     setErrorMsg(null);
 
-    if (view === "overview" || view === "ledger_integrity" || view === "security_alerts") {
+    if (
+      view === "revenue_summary" ||
+      view === "overview" ||
+      view === "ledger_integrity" ||
+      view === "security_alerts"
+    ) {
       const res = await financeAdminRequest<Record<string, unknown>>("/overview");
       if (res.ok) setOverview(res.data);
       else setErrorMsg(`${res.error.code}: ${res.error.message}`);
@@ -387,6 +527,13 @@ function FinanceAdminWorkspace() {
         <div className="admin-panel">
           <div className="admin-panel-body">Loading server-authoritative financial data...</div>
         </div>
+      )}
+
+      {!loading && activeView === "revenue_summary" && overview && (
+        <RevenueSummaryPanel
+          overview={overview}
+          onRefresh={() => void loadViewData("revenue_summary")}
+        />
       )}
 
       {!loading &&

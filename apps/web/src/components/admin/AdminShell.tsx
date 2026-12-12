@@ -30,6 +30,13 @@ const ADMIN_DEPARTMENTS = [
   { href: "/admin/progression", label: "Progression" },
   { href: "/admin/themes", label: "Global Themes" },
   { href: "/admin/finance", label: "Finance" },
+  { href: "/admin/incidents", label: "Critical Incidents" },
+  { href: "/admin/investigations", label: "Conversation Investigations" },
+  { href: "/admin/creators", label: "Official Creators" },
+  { href: "/admin/analytics", label: "Business Analytics" },
+  { href: "/admin/seo", label: "SEO Management" },
+  { href: "/admin/notifications", label: "Notifications Admin" },
+  { href: "/admin/config", label: "Platform Configuration" },
   { href: "/admin/cases", label: "Moderation Cases" },
   { href: "/admin/enforcements", label: "Enforcement Actions" },
   { href: "/admin/appeals", label: "Appeals" },
@@ -124,7 +131,7 @@ export function AdminShell({ title, children }: { title: string; children: React
         <aside className="admin-sidebar" aria-label="Administration Departments">
           <div className="admin-sidebar-brand">
             <div className="admin-sidebar-title">{brandDisplayName} Admin</div>
-            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 8</div>
+            <div className="admin-sidebar-sub">Staff-Tier Protected Portal · Phase 11</div>
           </div>
 
           <nav className="admin-nav">

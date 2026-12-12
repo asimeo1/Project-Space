@@ -1,9 +1,9 @@
 # Phase 11 — Administrative Expansion Implementation Plan
 
-**Status:** Prepared for owner review — **do not begin implementation until explicitly approved.**  
+**Status:** Implementation verified on branch `phase-11-admin-expansion` (tip `bbab919`, remote CI `48926467223` 6/6; code tip `1992244`) — **pending owner acceptance before merge to `main`.** Local migration `0025` (26 migrations, 221 `app` tables); NestJS Phase 11 admin APIs + Verdana UI delivered; hosted Supabase untouched; `FINANCE-PRODUCTION-ACTIVATION-GATE` remains Unset. See `docs/PHASE_11_ACCEPTANCE_REPORT.md`.  
 **Baseline:** Phase 10 closed as implementation-complete (`v0.12.0-payments-implementation-complete` on `main`).  
 **Immutable source:** `docs/ORIGINAL_MASTER_SPECIFICATION.md` §§33–41, §55 Phase 11; `docs/IMPLEMENTATION_ROADMAP.md`; `docs/REQUIREMENTS_CATALOGUE.md` (`REQ-ADM-001`, `REQ-AN-001`, `REQ-SEO-001`, related admin/RBAC IDs).  
-**Date prepared:** 2026-12-12
+**Date prepared:** 2026-12-12 · **Implementation progress:** 2026-12-12
 
 ---
 
@@ -240,4 +240,4 @@ Parallel (non-blocking for Phase 11 coding): Phase 10 External Validation Milest
 
 ## 10. Owner approval gate
 
-Phase 11 implementation starts only after explicit owner approval of this plan (scope, sequence, and boundaries). Until then: no Phase 11 branch feature work beyond this document.
+Phase 11 implementation is on branch `phase-11-admin-expansion` (not merged). **Owner acceptance of the delivered workstreams** (see `docs/PHASE_11_ACCEPTANCE_REPORT.md`) is required before merge to `main`, tagging, or any hosted migration. Existing non-negotiable boundaries (§2) remain in force.
