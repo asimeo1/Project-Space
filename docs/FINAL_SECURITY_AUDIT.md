@@ -65,7 +65,7 @@ Fields: **ID · Severity · Component · Method · Description / repro · Impact
 | **Proposed fix** | Add a global baseline rule (`/:path*`) for `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `frame-ancestors 'none'` (or `X-Frame-Options: DENY`) with route-specific overrides where framing is needed; keep `Cache-Control: no-store` for authenticated routes. Re-verify when hosted on Vercel because platform headers/CDN caching interact. |
 | **Regression test** | Header-matrix test over the route inventory (Playwright or Next config unit test). |
 | **Fix applied** | `apps/web/next.config.ts` `headers()` now returns a **global** `/:path*` rule applying `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, the host CSP (`frame-src <sandbox origin>; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`) and a restrictive `Permissions-Policy` (`camera=(), microphone=(), geolocation=(), payment=(), usb=()`). A second rule adds `Cache-Control: no-store` to sensitive routes (login, register, invite, verify-email, forgot/reset-password, account, settings, mfa, staff-invite, checkout, admin, appeals, age-assurance). |
-| **Status** | **Fixed (local)** — verified by source change only; **not** re-verified with a built app or on Vercel. The header-matrix regression test listed above is a recommended follow-up and should be confirmed in `PHASE_13_ACCEPTANCE_REPORT.md` before the entry is treated as closed under §8. |
+| **Status** | **Fixed (local)** — global headers in `security-headers.ts` / `next.config.ts`; unit matrix `apps/web/src/lib/security-headers.test.ts`. **Not** re-verified on Vercel (see EA-01). |
 | **Residual risk** | Even with the global baseline, CSP for public pages (script/style sources) is not designed here; XSS defence on public pages relies on server-side sanitisation (`ALG-SBX-*`) rather than CSP. |
 
 ### SA-002 — `/invite` presented a placeholder with a stale phase label (now Fixed)
@@ -99,7 +99,7 @@ Fields: **ID · Severity · Component · Method · Description / repro · Impact
 | **Component** | `packages/moderation/src/blogs/blog-html-sanitizer.ts` (`computeSimhash64`), `packages/moderation/src/blogs/quality-engine.ts` (`computeWeightedBlogQualityScore`), `apps/api/src/admin/phase12/ops-redaction.ts` (`redactLogValue`) |
 | **Description** | No test file references these symbols directly. They may be covered indirectly. Not a vulnerability. |
 | **Proposed fix** | Add direct unit tests (see `ALGORITHM_ASSURANCE_REPORT.md` G3). |
-| **Status** | **Open** (WS-C) |
+| **Status** | **Fixed (local)** — direct unit tests added: `blog-quality.test.ts` (`computeSimhash64`, `computeWeightedBlogQualityScore`), `ops-redaction.test.ts` (`redactLogValue`). |
 
 ### SA-005 — No external log sink, tamper-evident archive, metrics or paging (known, documented)
 
@@ -119,8 +119,8 @@ Counts are by **severity**; the **Status** column reflects the remediation state
 | High | **0 observed** | — | 0 | 0 |
 | Medium | 1 | SA-001 | 0 | 1 (SA-001) |
 | Low | 1 | SA-002 | 0 | 1 (SA-002) |
-| Info | 3 | SA-003, SA-004, SA-005 | 2 (SA-004 Open; SA-005 Known/Blocked) | 1 (SA-003) |
-| **Total** | **5** | | **2** (SA-004 Open, SA-005 Known/Blocked) | **3** |
+| Info | 3 | SA-003, SA-004, SA-005 | 1 (SA-005 Known/Blocked) | 2 (SA-003, SA-004) |
+| **Total** | **5** | | **1** (SA-005 Known/Blocked) | **4** |
 
 **Residual risks remain** and are not closed by these fixes: hosted Supabase migrations (`0004`–`0027`) are **not applied**; KMS-backed keys are **not provisioned**; audit/log archival is **not WORM** (SA-005); and all external vendors (Vercel, Fly.io, Supabase hosted config, Cloudflare/R2, Redis, Resend, Sentry, Better Stack, moderation and age vendors) are **unobserved and not configured**. See §5 and §6.
 

@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Phase 13 — Final Platform Assurance: implementation-complete on branch `phase-13-final-platform-assurance`** (baseline `ced9f33` / `v0.14.0-production-infrastructure`; **not merged, not tagged, not deployed**). Plan: `docs/PHASE_13_IMPLEMENTATION_PLAN.md`. Delivered: audit/security/algorithm docs; Resend adapter (Proposed); invite-only registration + migration `0027`; age-assurance architecture/session seam; Vercel + Fly samples; Supabase migrate/budget/launch/activation packages. Hosted Supabase untouched; `FINANCE-PRODUCTION-ACTIVATION-GATE` and `PUBLIC-REGISTRATION` Unset. Acceptance: `docs/PHASE_13_ACCEPTANCE_REPORT.md`. Local CI ≠ production readiness.
+**Phase 13 — Final Platform Assurance + Final Assurance Extension on branch `phase-13-final-platform-assurance`** (baseline tip `c2345e3` / CI `48968138517` 6/6; **not merged, not tagged, not deployed**). Extension: full 187-REQ reconciliation; direct algorithm/security tests; multilingual moderation corpus + Unicode filter fix; invite concurrency; Resend webhook verifier (no HTTP route); 49-env contrast + theme a11y re-run; external acceptance test specs. Hosted Supabase untouched; finance/public-reg Unset. Reports: `PHASE_13_ACCEPTANCE_REPORT.md`, `PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`.
 
 **Previous phase:** **Phase 12 — Production Infrastructure & Hardening** merged to `main` and tagged **`v0.14.0-production-infrastructure`**. Merge/release `1d54e57`; main CI `48955351709` 6/6. Migration `0026` (224 `app` tables before Phase 13). Acceptance: `docs/PHASE_12_ACCEPTANCE_REPORT.md`.
 

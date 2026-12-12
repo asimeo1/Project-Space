@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import net from "node:net";
 import type { AuthConfig, PublicConfig } from "@retro-social/config";
 
@@ -263,4 +264,63 @@ export function createEmailDeliveryProvider(
     );
   }
   return new UnconfiguredEmailProvider();
+}
+
+/**
+ * Svix-style webhook signature verification for Resend delivery events.
+ *
+ * Honest scope: this is a **pure verifier** for local/CI fixtures and future wiring.
+ * There is **no HTTP webhook controller mounted** in Phase 13 — bounce/complaint handling
+ * remains incomplete until an authenticated route is added and activated under the
+ * Production Activation Matrix (G07).
+ *
+ * Expected headers (Resend/Svix naming — confirm against live docs before activation):
+ * `svix-id`, `svix-timestamp`, `svix-signature` (`v1,<base64-hmac>` space-separated).
+ */
+export function verifyResendWebhookSignature(input: {
+  payload: string;
+  svixId: string;
+  svixTimestamp: string;
+  svixSignature: string;
+  webhookSecret: string;
+  nowMs?: number;
+  maxSkewSeconds?: number;
+}): { ok: true } | { ok: false; reason: string } {
+  const secret = input.webhookSecret.trim();
+  if (!secret) return { ok: false, reason: "webhook_secret_missing" };
+  if (!input.svixId || !input.svixTimestamp || !input.svixSignature) {
+    return { ok: false, reason: "signature_headers_missing" };
+  }
+
+  const ts = Number(input.svixTimestamp);
+  if (!Number.isFinite(ts)) return { ok: false, reason: "timestamp_invalid" };
+  const nowSec = Math.floor((input.nowMs ?? Date.now()) / 1000);
+  const skew = input.maxSkewSeconds ?? 300;
+  if (Math.abs(nowSec - ts) > skew) return { ok: false, reason: "timestamp_out_of_tolerance" };
+
+  // Svix secrets are commonly `whsec_<base64>`; accept raw secret bytes when prefix absent.
+  let key: Buffer;
+  if (secret.startsWith("whsec_")) {
+    key = Buffer.from(secret.slice("whsec_".length), "base64");
+  } else {
+    key = Buffer.from(secret, "utf8");
+  }
+
+  const signed = `${input.svixId}.${input.svixTimestamp}.${input.payload}`;
+  const expected = createHmac("sha256", key).update(signed, "utf8").digest("base64");
+
+  const candidates = input.svixSignature
+    .split(" ")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => (part.startsWith("v1,") ? part.slice(3) : part));
+
+  for (const candidate of candidates) {
+    const a = Buffer.from(candidate);
+    const b = Buffer.from(expected);
+    if (a.length === b.length && timingSafeEqual(a, b)) {
+      return { ok: true };
+    }
+  }
+  return { ok: false, reason: "signature_mismatch" };
 }

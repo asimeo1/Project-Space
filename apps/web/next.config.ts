@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { buildWebSecurityHeaderRules } from "./src/lib/security-headers";
 
 /**
  * Same-origin API preference: browser calls /api/* on the web origin;
@@ -28,30 +29,8 @@ const nextConfig: NextConfig = {
     return config;
   },
   async headers() {
-    // Phase 13 SA-001: apply baseline browser hardening to ALL routes (not an allowlist).
-    // Sensitive account/auth surfaces additionally get Cache-Control: no-store.
-    const hostCspFrameLock = `frame-src ${sandboxOrigin}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`;
-    const baselineHeaders = [
-      { key: "Referrer-Policy", value: "no-referrer" },
-      { key: "X-Content-Type-Options", value: "nosniff" },
-      { key: "X-Frame-Options", value: "DENY" },
-      { key: "Content-Security-Policy", value: hostCspFrameLock },
-      {
-        key: "Permissions-Policy",
-        value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
-      },
-    ];
-    return [
-      {
-        source: "/:path*",
-        headers: baselineHeaders,
-      },
-      {
-        source:
-          "/(login|register|invite|verify-email|forgot-password|reset-password|account/:path*|settings/:path*|mfa/:path*|staff-invite/:path*|checkout/:path*|admin|admin/:path*|appeals|appeals/:path*|age-assurance/:path*)",
-        headers: [{ key: "Cache-Control", value: "no-store" }],
-      },
-    ];
+    // Phase 13 SA-001: global baseline + no-store on sensitive routes (unit-tested).
+    return buildWebSecurityHeaderRules(sandboxOrigin);
   },
   async rewrites() {
     return [

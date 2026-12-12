@@ -127,7 +127,9 @@ export interface AgeAssuranceProvider {
 export class DobOnlyAgeAssuranceProvider implements AgeAssuranceProvider {
   readonly providerName = "dob_only_unverified";
 
-  async assessInitialRegistration(): Promise<AgeAssuranceAssessment> {
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
     return {
       provider: this.providerName,
       status: "self_declared",
@@ -135,13 +137,19 @@ export class DobOnlyAgeAssuranceProvider implements AgeAssuranceProvider {
     };
   }
 
-  async startVerificationSession(): Promise<AgeAssuranceSessionStart> {
+  async startVerificationSession(_input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart> {
     throw new Error(
       "Independent age assurance is not configured (Decision Register AGE-ASSURANCE-PROVIDER Unset)",
     );
   }
 
-  async completeVerificationSession(): Promise<AgeAssuranceSessionResult> {
+  async completeVerificationSession(_input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult> {
     throw new Error(
       "Independent age assurance is not configured (Decision Register AGE-ASSURANCE-PROVIDER Unset)",
     );
@@ -154,7 +162,9 @@ export class DobOnlyAgeAssuranceProvider implements AgeAssuranceProvider {
 export class ExternalUnconfiguredAgeAssuranceProvider implements AgeAssuranceProvider {
   readonly providerName = "external_unconfigured";
 
-  async assessInitialRegistration(): Promise<AgeAssuranceAssessment> {
+  async assessInitialRegistration(_input: {
+    dateOfBirth: string;
+  }): Promise<AgeAssuranceAssessment> {
     return {
       provider: this.providerName,
       status: "self_declared",
@@ -162,13 +172,19 @@ export class ExternalUnconfiguredAgeAssuranceProvider implements AgeAssurancePro
     };
   }
 
-  async startVerificationSession(): Promise<AgeAssuranceSessionStart> {
+  async startVerificationSession(_input: {
+    userId: string;
+    returnUrl: string;
+  }): Promise<AgeAssuranceSessionStart> {
     throw new Error(
       "Age assurance provider is unconfigured (AGE_ASSURANCE_PROVIDER=external_unconfigured)",
     );
   }
 
-  async completeVerificationSession(): Promise<AgeAssuranceSessionResult> {
+  async completeVerificationSession(_input: {
+    sessionId: string;
+    callbackPayload: Record<string, unknown>;
+  }): Promise<AgeAssuranceSessionResult> {
     throw new Error(
       "Age assurance provider is unconfigured (AGE_ASSURANCE_PROVIDER=external_unconfigured)",
     );

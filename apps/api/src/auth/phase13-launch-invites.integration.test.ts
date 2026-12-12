@@ -165,4 +165,70 @@ describe("Phase 13 launch invite registration", () => {
       await app.close();
     }
   });
+
+  it("rejects concurrent double-redeem races for maxUses=1 (at most one account)", async () => {
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
+    await adminDbHandle.db.insert(launchInvites).values({
+      tokenHash,
+      maxUses: 1,
+      useCount: 0,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      label: "phase13-race",
+    });
+
+    const app: INestApplication = await createConfiguredApiApp(buildTestConfig(testUrl));
+    await app.init();
+    try {
+      const payloads = [registerPayload({ inviteToken: rawToken }), registerPayload({ inviteToken: rawToken })];
+      const results = await Promise.all(
+        payloads.map((body) =>
+          request(app.getHttpServer())
+            .post("/v1/auth/register")
+            .set("Origin", ORIGIN)
+            .set("Sec-Fetch-Site", "same-origin")
+            .send(body),
+        ),
+      );
+      const successes = results.filter((r) => r.status === 201);
+      const failures = results.filter((r) => r.status !== 201);
+      expect(successes).toHaveLength(1);
+      expect(failures.length).toBeGreaterThanOrEqual(1);
+      expect(failures.every((r) => r.status === 403)).toBe(true);
+      expect(await adminDbHandle.db.select().from(users)).toHaveLength(1);
+      expect(await adminDbHandle.db.select().from(launchInviteRedemptions)).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects revoked invites before registration", async () => {
+    const rawToken = randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(rawToken, "utf8").digest("hex");
+    const createdAt = new Date(Date.now() - 60_000);
+    await adminDbHandle.db.insert(launchInvites).values({
+      tokenHash,
+      maxUses: 5,
+      useCount: 0,
+      expiresAt: new Date(Date.now() + 3_600_000),
+      createdAt,
+      revokedAt: new Date(),
+      label: "phase13-revoked",
+    });
+
+    const app: INestApplication = await createConfiguredApiApp(buildTestConfig(testUrl));
+    await app.init();
+    try {
+      const res = await request(app.getHttpServer())
+        .post("/v1/auth/register")
+        .set("Origin", ORIGIN)
+        .set("Sec-Fetch-Site", "same-origin")
+        .send(registerPayload({ inviteToken: rawToken }))
+        .expect(403);
+      expect(res.body.code).toBe("INVITE_INVALID");
+      expect(await adminDbHandle.db.select().from(users)).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
 });

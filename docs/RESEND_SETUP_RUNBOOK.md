@@ -13,19 +13,20 @@
 
 ---
 
-## 1. Repository facts (baseline `ced9f33`)
+## 1. Repository facts (Phase 13 tip — update this section if code changes)
 
 | Fact | Source |
 |---|---|
-| `EmailDeliveryProvider` interface (`sendEmail(message) → { provider, messageId, acceptedAt }`) with `UnconfiguredEmailProvider`, `InMemoryCaptureEmailProvider` (local only), `LocalMailpitEmailProvider` (loopback only) | `apps/api/src/auth/providers/email.provider.ts` |
-| Worker transport interface `OutboxEmailTransport.send({ to, subject, textBody, template, idempotencyKey }) → { messageId }`; `UnconfiguredOutboxEmailTransport` fails closed; Mailpit/in-memory blocked outside local/test | `apps/worker/src/outbox-dispatcher.ts` |
-| Outbox payloads sealed with AES-256-GCM (`v2`, versioned keys) before storage; recipient masked in logs | `packages/db/src/outbox-email.ts` |
-| Six email templates today: `email_verification`, `password_recovery`, `email_change_verification`, `security_notice`, `enforcement_notice`, `appeal_decision` | `outbox-email.ts`, `email.provider.ts` |
-| Config `EMAIL_PROVIDER` enum at baseline: `unconfigured \| in_memory_test \| local_mailpit \| postmark`; `resend` **not yet representable** (see `FINAL_SECURITY_AUDIT.md` SA-003) | `packages/config/src/server.ts` |
-| Related env: `EMAIL_FROM_ADDRESS`, `OUTBOX_ENCRYPTION_KEYS`, `OUTBOX_ACTIVE_KEY_VERSION` | `packages/config/src/server.ts` |
-| Notification-admin email channel is pinned to `outbox_local_mailpit_only`; production providers refused | `DECISION_REGISTER.md` `NOTIFICATION-ADMIN-CHANNELS` |
+| `EmailDeliveryProvider` interface + `Unconfigured` / `InMemoryCapture` / `LocalMailpit` / **`ResendEmailDeliveryProvider`** | `apps/api/src/auth/providers/email.provider.ts` |
+| Worker `ResendOutboxEmailTransport` + Mailpit/unconfigured transports | `apps/worker/src/outbox-dispatcher.ts` |
+| Outbox payloads sealed with AES-256-GCM (`v2`); at-least-once with idempotency keys | `packages/db/src/outbox-email.ts` |
+| Six templates: `email_verification`, `password_recovery`, `email_change_verification`, `security_notice`, `enforcement_notice`, `appeal_decision` | `outbox-email.ts` |
+| Config `EMAIL_PROVIDER` includes **`resend`** (staging/prod require key + real From); inactive without secrets | `packages/config/src/server.ts` |
+| **`verifyResendWebhookSignature`** (Svix-style) unit-tested | `email.provider.ts` + `email.provider.test.ts` |
+| **HTTP webhook route for bounce/complaint** | **Not implemented** — do not claim production-complete webhook handling |
+| Notification-admin email channel remains pinned to `outbox_local_mailpit_only` | `NOTIFICATION-ADMIN-CHANNELS` |
 
-**Phase 13 intent (WS-I):** add `resend` to the config enum with staging/production shape validation, a `ResendEmailDeliveryProvider` and worker `ResendOutboxTransport` with idempotency, timeouts and redacted logs, and contract tests against a **mock server only**. Whether this landed is recorded in `PHASE_13_ACCEPTANCE_REPORT.md`; until then Resend is **not selectable**.
+**Honesty:** Resend **send** adapter is production-compatible and locally tested against mocks. **Webhook ingestion / DLQ operator UI for Resend events** is incomplete until a mounted authenticated route exists and EA-04 is executed.
 
 ## 2. Preconditions (owner)
 

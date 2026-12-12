@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { extractHashtags, normalizeHashtag } from "../social/hashtags.js";
-import { sanitizeBlogHtml, simhashHammingDistance } from "./blog-html-sanitizer.js";
+import {
+  computeSimhash64,
+  sanitizeBlogHtml,
+  simhashHammingDistance,
+} from "./blog-html-sanitizer.js";
 import {
   SyntheticLocalBlogQualityProvider,
   UnconfiguredBlogQualityProvider,
 } from "./quality-provider.js";
-import { assessBlogQuality } from "./quality-engine.js";
+import {
+  assessBlogQuality,
+  computeWeightedBlogQualityScore,
+  DEFAULT_BLOG_QUALITY_CONFIG,
+} from "./quality-engine.js";
 
 describe("Phase 6 Hashtags, Blog HTML Sanitizer & Blog Quality Engine", () => {
   describe("Hashtag extraction and normalization", () => {
@@ -255,6 +263,49 @@ describe("Phase 6 Hashtags, Blog HTML Sanitizer & Blog Quality Engine", () => {
       expect(res.qualityState).toBe("quality_unavailable_pending");
       expect(res.providerUnavailable).toBe(true);
       expect(res.qualityScore).toBeNull();
+    });
+  });
+
+  describe("Direct ALG-SBX-006 / ALG-RNK-001 helpers (SA-004)", () => {
+    it("computeSimhash64 is deterministic, NFKC-stable, and near-duplicates stay close", () => {
+      const a = computeSimhash64("My cassette collection of Maxell XLII tapes from 1998");
+      const b = computeSimhash64("My cassette collection of Maxell XLII tapes from 1998");
+      const c = computeSimhash64("My  cassette   collection of Maxell XLII tapes from 1998!!!");
+      const distant = computeSimhash64("Completely unrelated gardening tips for spring bulbs");
+
+      expect(a).toMatch(/^[0-9a-f]+$/i);
+      expect(a).toBe(b);
+      expect(simhashHammingDistance(a, c)).toBeLessThanOrEqual(8);
+      expect(simhashHammingDistance(a, distant)).toBeGreaterThan(8);
+      expect(computeSimhash64("   ")).toBe("0");
+    });
+
+    it("computeWeightedBlogQualityScore is a rounded weight-average and returns 0 on empty weights", () => {
+      const dimensions = {
+        substance: 80,
+        coherence: 70,
+        originality: 60,
+        categoryRelevance: 50,
+        titleConsistency: 40,
+        readerValue: 90,
+        spamFree: 100,
+      };
+      const score = computeWeightedBlogQualityScore(dimensions, DEFAULT_BLOG_QUALITY_CONFIG);
+      expect(score).toBeGreaterThanOrEqual(0);
+      expect(score).toBeLessThanOrEqual(100);
+      expect(Number.isInteger(score)).toBe(true);
+
+      const zeroWeights = {
+        ...DEFAULT_BLOG_QUALITY_CONFIG,
+        weightSubstance: 0,
+        weightCoherence: 0,
+        weightOriginality: 0,
+        weightCategoryRelevance: 0,
+        weightTitleConsistency: 0,
+        weightReaderValue: 0,
+        weightSpamFree: 0,
+      };
+      expect(computeWeightedBlogQualityScore(dimensions, zeroWeights)).toBe(0);
     });
   });
 });

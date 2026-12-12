@@ -1,30 +1,34 @@
 # Phase 13 — Visual & Functional QA Notes
 
-**Status:** Partial — material dead/misleading UI addressed; full theme/environment matrix not re-executed on this branch.  
-**Date:** 2026-12-12
+**Status:** Extension re-executed (local browser).  
+**Date:** 2026-12-12 (Final Assurance Extension)
 
-## Route / UX fixes this phase
+## Route / UX fixes (prior Phase 13)
 
-| Surface | Before | After |
-|---|---|---|
-| `/invite` | Placeholder / misleading stub | Controlled-invite redemption UX wired to invite-only registration |
-| `/register?invite=` | No invite path | Accepts invite token when `INVITE_ONLY_REGISTRATION_ENABLED` |
-| Admin launch invites | Missing | API `/v1/admin/launch-invites` (permission `launch.invites.manage`); UI page may remain thin — honesty over fake console |
-
-## Baselines not re-run (honest)
-
-| Check | Status |
+| Surface | Status |
 |---|---|
-| 12 themes × 49 environments smoke | **Not re-executed** this pass — prior Phase 9.5 evidence stands until next design pass |
-| Admin Verdana departments | Unchanged layout; new invite admin is API-first |
-| a11y + 390px baseline | No intentional regression; no new Playwright a11y suite added in Phase 13 |
-| Creative asset honesty | No fake bulk artwork added |
+| `/invite` | Controlled-invite redemption UX |
+| `/register?invite=` | Invite token path |
+| Admin launch invites | API `/v1/admin/launch-invites` (`launch.invites.manage`) |
+
+## Re-executed this extension
+
+| Check | Command / suite | Result |
+|---|---|---|
+| WCAG 2.2 AA contrast — **49 environments** (homepage) | `FULL_49_ENV_AUDIT=1 pnpm test:e2e:browser e2e/theme-contrast-audit.spec.ts` | **PASS** |
+| Phase 9.5 theme engine / a11y / keyboard / reduced motion / **320px** reflow | `pnpm test:e2e:browser e2e/phase95-global-themes.spec.ts` (4 tests) | **PASS** |
+| Theme registry counts | `@retro-social/themes` (12 themes / 49 envs) | Unchanged |
+
+Notes:
+- 320px reflow is stricter than the requested 390px baseline; no separate 390px failure observed.
+- Full multi-route × 49 matrix (forum/achievements/etc.) remains the slower non-`FULL_49` default path; extension prioritized full env coverage on `/` plus the Phase 9.5 multi-route a11y suite.
+- No visual redesign performed; no contrast regressions requiring theme token edits.
 
 ## Privacy / legal drafts
 
-- `docs/DATA_PROCESSING_INVENTORY.md` — processing map (Proposed vendors)
-- `docs/legal/DRAFT_POLICY_PACK.md` — **draft for lawyer review only**; not professional legal advice
+- `docs/DATA_PROCESSING_INVENTORY.md`
+- `docs/legal/DRAFT_POLICY_PACK.md` — **draft for lawyer review only**
 
 ## Classification
 
-**Partial** for WS-N. Material invite UX fixed. Full visual matrix remains owner/design follow-up, not a silent “complete.”
+**Complete locally** for re-executed contrast/a11y smoke. Hosted Vercel visual verification remains Externally unverified.

@@ -130,8 +130,8 @@ These counts describe how the table above was labelled. They are **not** coverag
 | # | Gap | Why it matters | Planned handling (Phase 13) |
 |---|---|---|---|
 | G1 | Cross-origin cookie/CSRF/CORS matrix not proven for Vercel-hosted web talking to a separately hosted API | A topology change can silently weaken CSRF/cookie assumptions (`__Host-` cookies are host-only) | Same-origin `/api` rewrite default; regression tests; verify before any preview/prod |
-| G2 | Age-assurance boundary lacks direct tests for the "DOB never verified" and "stub rejected in prod" invariants | Core child-safety invariant | Add direct tests (WS-E) |
-| G3 | Direct tests missing for `computeSimhash64`, `computeWeightedBlogQualityScore`, `redactLogValue` | Silent regression risk | Add direct tests (WS-C) |
+| G2 | Age-assurance boundary lacks direct tests for the "DOB never verified" and "stub rejected in prod" invariants | Core child-safety invariant | **Closed (local)** — `age-assurance.boundary.test.ts` (extension) |
+| G3 | Direct tests missing for `computeSimhash64`, `computeWeightedBlogQualityScore`, `redactLogValue` | Silent regression risk | **Closed (local)** — `blog-quality.test.ts` + `ops-redaction.test.ts` (extension) |
 | G4 | Rate limiter: explicit outage/malformed-reply assertions should be confirmed | Fail-closed claim must be tested, not assumed | Confirm/add (WS-B/J) |
 | G5 | Payment verification has **zero** live sandbox/testnet evidence | Money path | Remains **Externally unverified**; gate Unset |
 | G6 | Realtime revocation across multiple API instances on managed Redis not exercised | Revoked session could remain connected | Multi-instance regression (WS-J) |
