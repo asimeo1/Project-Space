@@ -109,6 +109,7 @@ describe("loadServerConfig", () => {
       DATABASE_URL:
         "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
       REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+      S3_ENDPOINT: "https://example-account.r2.cloudflarestorage.com",
       S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
       S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
     };
@@ -173,6 +174,7 @@ describe("loadServerConfig", () => {
       DATABASE_URL:
         "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
       REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+      S3_ENDPOINT: "https://example-account.r2.cloudflarestorage.com",
       S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
       S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
     };
@@ -385,5 +387,250 @@ describe("loadServerConfig", () => {
 
     const localCfg = loadServerConfig(localEnv);
     expect(localCfg.messaging.messagePurgeEnabled).toBe(false);
+  });
+});
+
+describe("Phase 12 Workstream B: staging/production fail-closed hardening", () => {
+  const hostedProd = {
+    ...localEnv,
+    APP_ENV: "production",
+    SESSION_SECRET: "a".repeat(48),
+    RATE_LIMIT_KEY_SECRET: "b".repeat(48),
+    COOKIE_SECURE: "true",
+    PUBLIC_ORIGIN: "https://www.example.com",
+    SANDBOX_ORIGIN: "https://sandbox.example.net",
+    CORS_ORIGINS: "https://www.example.com",
+    DATABASE_URL:
+      "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+    REDIS_URL: "rediss://:strong_prod_redis@redis.example.com:6379",
+    S3_ENDPOINT: "https://example-account.r2.cloudflarestorage.com",
+    S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
+    S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
+  };
+  const hostedStaging = { ...hostedProd, APP_ENV: "staging" };
+
+  it("accepts a fully hardened production and staging baseline", () => {
+    expect(loadServerConfig(hostedProd).public.appEnv).toBe("production");
+    expect(loadServerConfig(hostedStaging).public.appEnv).toBe("staging");
+  });
+
+  it("applies insecure cookie/origin/CORS checks to staging as well as production", () => {
+    const cases: Array<[Record<string, string>, RegExp]> = [
+      [{ COOKIE_SECURE: "false" }, /cookies must be Secure/i],
+      [{ COOKIE_SAMESITE: "none" }, /SameSite=None/i],
+      [{ PUBLIC_ORIGIN: "http://www.example.com" }, /PUBLIC_ORIGIN must be https/i],
+      [{ SANDBOX_ORIGIN: "http://sandbox.example.net" }, /SANDBOX_ORIGIN must be https/i],
+      [{ CORS_ORIGINS: "*" }, /Wildcard CORS/i],
+      [{ CORS_ORIGINS: "http://www.example.com" }, /CORS_ORIGINS entries must be https/i],
+      [{ CORS_ORIGINS: "https://localhost:3000" }, /CORS_ORIGINS must not include loopback/i],
+      [{ CORS_ORIGINS: "https://sandbox.example.net" }, /never be a credentialed CORS origin/i],
+      [{ CORS_ORIGINS: "null" }, /opaque 'null' origin/i],
+      [
+        { PUBLIC_ORIGIN: "https://app.project-space.local" },
+        /PUBLIC_ORIGIN must not be a loopback/i,
+      ],
+      [{ SANDBOX_ORIGIN: "https://127.0.0.1:3005" }, /SANDBOX_ORIGIN must not be a loopback/i],
+      [{ SANDBOX_ORIGIN: "https://sandbox.example.com" }, /separate untrusted registrable domain/i],
+    ];
+    for (const base of [hostedStaging, hostedProd]) {
+      for (const [override, pattern] of cases) {
+        expect(
+          () => loadServerConfig({ ...base, ...override }),
+          `${base.APP_ENV} ${JSON.stringify(override)}`,
+        ).toThrow(pattern);
+      }
+    }
+  });
+
+  it("labels errors per environment", () => {
+    expect(() => loadServerConfig({ ...hostedStaging, COOKIE_SECURE: "false" })).toThrow(
+      /Unsafe staging configuration/,
+    );
+    expect(() => loadServerConfig({ ...hostedProd, COOKIE_SECURE: "false" })).toThrow(
+      /Unsafe production configuration/,
+    );
+  });
+
+  it("rejects local_dev_only credentials and local datastores in staging and production", () => {
+    for (const base of [hostedStaging, hostedProd]) {
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          DATABASE_URL:
+            "postgresql://retro_api_runtime:local_dev_only_change_me@db.example.com:5432/app?sslmode=verify-full",
+        }),
+      ).toThrow(/DATABASE_URL looks like a development credential/i);
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          REDIS_URL: "rediss://:local_dev_only_redis@redis.example.com",
+        }),
+      ).toThrow(/REDIS_URL looks like a development credential/i);
+      expect(() => loadServerConfig({ ...base, S3_ACCESS_KEY_ID: "local_dev_only_s3" })).toThrow(
+        /Object storage credentials look like development/i,
+      );
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          SESSION_SECRET: "local_dev_only_but_long_enough_secret_value_32",
+        }),
+      ).toThrow(/SESSION_SECRET is missing, placeholder/i);
+      expect(() => loadServerConfig({ ...base, S3_ENDPOINT: "http://127.0.0.1:9090" })).toThrow(
+        /S3_ENDPOINT points at a loopback/i,
+      );
+      expect(() =>
+        loadServerConfig({ ...base, S3_ENDPOINT: "http://s3mock.internal:9090" }),
+      ).toThrow(/S3_ENDPOINT points at a loopback\/\.local\/S3Mock/i);
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          DATABASE_URL:
+            "postgresql://retro_api_runtime:strong_prod_pw@127.0.0.1:5433/app?sslmode=verify-full",
+        }),
+      ).toThrow(/DATABASE_URL host is loopback/i);
+      expect(() =>
+        loadServerConfig({ ...base, REDIS_URL: "rediss://:strong_prod_redis@localhost:6379" }),
+      ).toThrow(/REDIS_URL host is loopback/i);
+      expect(() => loadServerConfig({ ...base, ALLOW_INSECURE_DB_URL: "1" })).toThrow(
+        /ALLOW_INSECURE_DB_URL is forbidden/i,
+      );
+    }
+  });
+
+  it("enforces verified DB TLS and runtime role on staging", () => {
+    expect(() =>
+      loadServerConfig({
+        ...hostedStaging,
+        DATABASE_URL:
+          "postgresql://retro_api_runtime:strong_prod_pw@db.example.com:5432/app?sslmode=require",
+      }),
+    ).toThrow(/sslmode=verify-full/i);
+    expect(() =>
+      loadServerConfig({
+        ...hostedStaging,
+        DATABASE_URL:
+          "postgresql://postgres:strong_prod_pw@db.example.com:5432/app?sslmode=verify-full",
+      }),
+    ).toThrow(/least-privilege runtime role/i);
+  });
+
+  it("rejects Mailpit / local SMTP configuration outside local", () => {
+    for (const base of [hostedStaging, hostedProd]) {
+      expect(() => loadServerConfig({ ...base, EMAIL_PROVIDER: "local_mailpit" })).toThrow(
+        /EMAIL_PROVIDER=local_mailpit/i,
+      );
+      expect(() => loadServerConfig({ ...base, EMAIL_PROVIDER: "in_memory_test" })).toThrow(
+        /EMAIL_PROVIDER=in_memory_test/i,
+      );
+      expect(() => loadServerConfig({ ...base, LOCAL_SMTP_HOST: "127.0.0.1" })).toThrow(
+        /LOCAL_SMTP_HOST \(Mailpit/i,
+      );
+      expect(() => loadServerConfig({ ...base, LOCAL_SMTP_PORT: "1025" })).toThrow(
+        /LOCAL_SMTP_PORT \(Mailpit/i,
+      );
+      expect(() =>
+        loadServerConfig({ ...base, LOCAL_MAILPIT_API_URL: "http://127.0.0.1:8025" }),
+      ).toThrow(/LOCAL_MAILPIT_API_URL \(Mailpit/i);
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          EMAIL_PROVIDER: "postmark",
+          EMAIL_FROM_ADDRESS: "no-reply@project-space.local",
+        }),
+      ).toThrow(/EMAIL_FROM_ADDRESS must use a real sending domain/i);
+      expect(
+        loadServerConfig({
+          ...base,
+          EMAIL_PROVIDER: "postmark",
+          EMAIL_FROM_ADDRESS: "no-reply@mail.example.com",
+        }).auth.email.provider,
+      ).toBe("postmark");
+    }
+    // Local still permits Mailpit
+    expect(loadServerConfig(localEnv).auth.email.provider).toBe("local_mailpit");
+  });
+
+  it("rejects synthetic finance markers and local settlement flags outside local without leaking values", () => {
+    const secretish = "whsec_local_synthetic_project_space_stripe_v1";
+    for (const base of [hostedStaging, hostedProd]) {
+      try {
+        loadServerConfig({ ...base, STRIPE_LOCAL_WEBHOOK_SECRET: secretish });
+        expect.unreachable();
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigValidationError);
+        expect(String(err)).toMatch(
+          /STRIPE_LOCAL_WEBHOOK_SECRET is a local-only synthetic finance/i,
+        );
+        expect(String(err)).not.toContain(secretish);
+      }
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          PAYPAL_LOCAL_WEBHOOK_SECRET: "ppwh_local_synthetic_project_space_paypal_v1",
+        }),
+      ).toThrow(/PAYPAL_LOCAL_WEBHOOK_SECRET is a local-only synthetic finance/i);
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          STRIPE_WEBHOOK_SECRET: "whsec_local_synthetic_value_1234567890",
+        }),
+      ).toThrow(/STRIPE_WEBHOOK_SECRET contains a synthetic\/local finance marker/i);
+      expect(() =>
+        loadServerConfig({ ...base, STRIPE_ACCOUNT_ID: "acct_local_synthetic_ps" }),
+      ).toThrow(/STRIPE_ACCOUNT_ID contains a synthetic\/local finance marker/i);
+      expect(() =>
+        loadServerConfig({ ...base, PAYMENTS_LOCAL_SETTLEMENT_ENABLED: "true" }),
+      ).toThrow(/PAYMENTS_LOCAL_SETTLEMENT_ENABLED enables synthetic\/local settlement/i);
+      expect(() => loadServerConfig({ ...base, ENABLE_LOCAL_SIMULATION: "1" })).toThrow(
+        /ENABLE_LOCAL_SIMULATION enables synthetic\/local settlement/i,
+      );
+      expect(() =>
+        loadServerConfig({ ...base, FINANCE_DESCRIPTOR_ENCRYPTION_KEY: "short" }),
+      ).toThrow(/FINANCE_DESCRIPTOR_ENCRYPTION_KEY is placeholder or shorter/i);
+      expect(() =>
+        loadServerConfig({
+          ...base,
+          DISCORD_TOKEN_ENCRYPTION_KEY: "change-me-but-make-it-long-enough-32chars",
+        }),
+      ).toThrow(/DISCORD_TOKEN_ENCRYPTION_KEY is placeholder or shorter/i);
+      // Explicitly-disabled flags and strong keys are accepted
+      expect(
+        loadServerConfig({
+          ...base,
+          PAYMENTS_LOCAL_SETTLEMENT_ENABLED: "false",
+          FINANCE_DESCRIPTOR_ENCRYPTION_KEY: "k".repeat(48),
+        }).public.appEnv,
+      ).toBe(base.APP_ENV);
+    }
+    // Local-only finance variables remain permitted locally
+    expect(
+      loadServerConfig({ ...localEnv, STRIPE_LOCAL_WEBHOOK_SECRET: secretish }).public.appEnv,
+    ).toBe("local");
+  });
+
+  it("keeps PUBLIC_REGISTRATION_ENABLED=true forbidden in production and staging", () => {
+    expect(() => loadServerConfig({ ...hostedProd, PUBLIC_REGISTRATION_ENABLED: "true" })).toThrow(
+      /PUBLIC_REGISTRATION_ENABLED must remain false/i,
+    );
+    expect(() =>
+      loadServerConfig({ ...hostedStaging, PUBLIC_REGISTRATION_ENABLED: "true" }),
+    ).toThrow(/PUBLIC_REGISTRATION_ENABLED must remain false/i);
+  });
+
+  it("never echoes secret values in aggregated hosted-config errors", () => {
+    const leak = "super-secret-leak-canary-value-0123456789";
+    try {
+      loadServerConfig({
+        ...hostedProd,
+        SESSION_SECRET: "change-me-" + leak,
+        STRIPE_WEBHOOK_SECRET: "whsec_local_synthetic_" + leak,
+        S3_SECRET_ACCESS_KEY: "local_dev_only_" + leak,
+        COOKIE_SECURE: "false",
+      });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigValidationError);
+      expect(String(err)).not.toContain(leak);
+    }
   });
 });

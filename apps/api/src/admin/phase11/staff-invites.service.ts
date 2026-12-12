@@ -4,12 +4,16 @@ import {
   hashTokenSha256,
   investigationAccessGrants,
   mfaChallenges,
+  mfaFactors,
+  roleAssignmentHistory,
   rolePermissions,
   roles,
   sessions,
   staffInvites,
+  userAgeState,
   userEmails,
   userRoles,
+  users,
 } from "@retro-social/db";
 import {
   and,
@@ -36,7 +40,12 @@ import {
 } from "@retro-social/db/client";
 import { AuthApiError } from "../../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../../auth/session.service.js";
-import { RbacService, type RbacRequestContext } from "../../rbac/rbac.service.js";
+import {
+  RBAC_MUTATION_LOCK_CLASS,
+  RBAC_MUTATION_LOCK_OBJ,
+  RbacService,
+  type RbacRequestContext,
+} from "../../rbac/rbac.service.js";
 import {
   badRequest,
   clampLimit,
@@ -158,15 +167,15 @@ const INVALID_INVITE_ERROR = () =>
   });
 
 /**
- * Phase 11 staff invitations (`/v1/admin/staff-invites/*` + public accept stub).
+ * Phase 11 staff invitations (`/v1/admin/staff-invites/*` + authenticated accept).
  *
  * - Raw tokens are 256-bit random, returned ONCE to the inviter for manual hand-off, and persisted
  *   only as a SHA-256 digest. Invites are single-use and expire within 72 hours.
  * - Role assignment is hierarchy-bound exactly like `RbacService.assignRole` (no self-invite, no
  *   equal/higher rank, only an Owner may invite an Owner, cannot grant permissions the inviter lacks).
- * - Accepting an invite NEVER grants a role or sets a password. It consumes the token and directs
- *   the invitee to mandatory MFA enrolment; an authorised staff member completes role assignment
- *   afterwards through the normal `staff.roles.assign` path.
+ * - Accepting an invite requires an authenticated invitee owning the verified invited address. It
+ *   grants the role together with a REQUIRED, UNVERIFIED MFA factor (staff access stays inactive
+ *   until MFA is verified), revokes the invitee's sessions, and never sets a password.
  */
 export class StaffInvitesService {
   constructor(
@@ -474,70 +483,311 @@ export class StaffInvitesService {
   }
 
   /**
-   * Public accept STUB: atomically consumes a valid single-use token (hash lookup only) and tells
-   * the invitee MFA enrolment is required next. It deliberately does NOT grant the staff role,
-   * create credentials, or set any password.
+   * Local accept flow (authenticated invitee). Consumes a valid single-use token ONLY when ALL of the
+   * following hold inside one transaction (any failure rolls back, leaving the token unconsumed):
+   *
+   * - the caller is signed in (ordinary `user` session) and owns a VERIFIED email equal to the
+   *   invited address (token possession alone never links an account — hand-off is manual);
+   * - the account is eligible (not deleted/suspended/terminated/age-restricted, 16+ adult age band,
+   *   no manual age lock) and does not already hold a staff role;
+   * - the original inviter is STILL an eligible staff member who holds `staff.invite`, the same
+   *   hierarchy rules as `createInvite`/`RbacService.assignRole` still pass against the inviter's
+   *   LIVE authority (a demoted/suspended inviter cannot be laundered through an old invite);
+   *
+   * On success the role is granted and a REQUIRED, UNVERIFIED MFA factor is created (identical to
+   * `RbacService.assignRole`). Staff privileges stay inactive until MFA is enrolled and verified:
+   * `RbacService.assertAuthorized` requires a `staff`-tier, MFA-verified session, the login
+   * eligibility gate denies staff accounts until MFA is satisfied, and every pre-existing session of
+   * the invitee is revoked here. No account is created and no password is set by this flow;
+   * public registration remains governed by its own gate.
    */
-  async acceptInvite(rawToken: string, ctx: RbacRequestContext, now: Date = new Date()) {
-    const tokenHash = hashTokenSha256(rawToken);
-    const result = await withTransaction(this.dbHandle.db, async (tx) => {
-      const consumed = await tx
-        .update(staffInvites)
-        .set({
-          acceptedAt: sql`GREATEST(${now.toISOString()}::timestamptz, ${staffInvites.createdAt})`,
-        })
-        .where(
-          and(
-            eq(staffInvites.tokenHash, tokenHash),
-            isNull(staffInvites.acceptedAt),
-            isNull(staffInvites.revokedAt),
-            gt(staffInvites.expiresAt, now),
-          ),
-        )
-        .returning({ id: staffInvites.id, roleId: staffInvites.roleId });
-
-      const row = consumed[0];
-      if (!row) return null;
-
-      const [role] = await tx
-        .select({ key: roles.key })
-        .from(roles)
-        .where(eq(roles.id, row.roleId))
-        .limit(1);
-
-      await recordSecurityEvent(tx, {
-        category: "auth.staff_invite.accepted",
-        outcome: "success",
-        requestId: ctx.requestId,
-        ip: ctx.ip,
-        countryApprox: ctx.countryApprox,
-        meta: { inviteId: row.id, roleKey: role?.key ?? null },
+  async acceptInvite(
+    rawToken: string,
+    ctx: RbacRequestContext,
+    session: ValidatedSessionContext | undefined,
+    now: Date = new Date(),
+  ) {
+    if (!session) {
+      throw new AuthApiError({
+        statusCode: HttpStatus.UNAUTHORIZED,
+        code: "AUTHENTICATION_REQUIRED",
+        message: "Sign in to the account that received the invitation before accepting it.",
       });
+    }
+    const tokenHash = hashTokenSha256(rawToken);
 
-      return { inviteId: row.id, roleKey: role?.key ?? null };
-    });
+    let result: { inviteId: string; roleKey: RoleKey };
+    try {
+      result = await withTransaction(this.dbHandle.db, async (tx) => {
+        // Serialize against concurrent RBAC mutations (same lock as RbacService.assignRole/revokeRole).
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(${RBAC_MUTATION_LOCK_CLASS}, ${RBAC_MUTATION_LOCK_OBJ})`,
+        );
 
-    if (!result) {
+        const [invite] = await tx
+          .select({
+            id: staffInvites.id,
+            emailNormalized: staffInvites.emailNormalized,
+            roleId: staffInvites.roleId,
+            invitedByUserId: staffInvites.invitedByUserId,
+          })
+          .from(staffInvites)
+          .where(
+            and(
+              eq(staffInvites.tokenHash, tokenHash),
+              isNull(staffInvites.acceptedAt),
+              isNull(staffInvites.revokedAt),
+              gt(staffInvites.expiresAt, now),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!invite || !invite.invitedByUserId) throw INVALID_INVITE_ERROR();
+        if (invite.invitedByUserId === session.userId) {
+          throw forbidden("SELF_INVITE_FORBIDDEN", "You cannot accept an invitation you issued.");
+        }
+
+        const lockIds = [session.userId, invite.invitedByUserId].sort();
+        for (const uid of lockIds) {
+          await tx.select({ id: users.id }).from(users).where(eq(users.id, uid)).for("update");
+        }
+
+        const [role] = await tx
+          .select({ id: roles.id, key: roles.key })
+          .from(roles)
+          .where(eq(roles.id, invite.roleId))
+          .limit(1);
+        if (!role || !isStaffRoleKey(role.key as RoleKey)) {
+          throw badRequest("INVALID_INVITE_ROLE", "Invitations may only target staff roles.");
+        }
+        const roleKey = role.key as RoleKey;
+
+        // Invitee must own the invited address as a VERIFIED email.
+        const [ownedEmail] = await tx
+          .select({ id: userEmails.id })
+          .from(userEmails)
+          .where(
+            and(
+              eq(userEmails.userId, session.userId),
+              eq(userEmails.emailNormalized, invite.emailNormalized),
+              sql`${userEmails.verifiedAt} is not null`,
+            ),
+          )
+          .limit(1);
+        if (!ownedEmail) {
+          throw forbidden(
+            "STAFF_INVITE_ACCOUNT_MISMATCH",
+            "This invitation was issued to a different, or an unverified, email address.",
+          );
+        }
+
+        const assertEligibleAccount = async (userId: string, code: string) => {
+          const [u] = await tx
+            .select({
+              accountStatus: users.accountStatus,
+              deletedAt: users.deletedAt,
+            })
+            .from(users)
+            .where(eq(users.id, userId))
+            .limit(1);
+          if (
+            !u ||
+            u.deletedAt !== null ||
+            ["deleted", "terminated", "suspended", "age_restricted"].includes(u.accountStatus)
+          ) {
+            throw forbidden(code, "Account is not eligible for this staff invitation.");
+          }
+        };
+        await assertEligibleAccount(session.userId, "TARGET_USER_NOT_ELIGIBLE");
+        await assertEligibleAccount(invite.invitedByUserId, "INVITER_NOT_ELIGIBLE");
+
+        // Staff must be 16+ adult-band with no manual age lock (never bypass age eligibility).
+        const [ageRow] = await tx
+          .select({
+            ageEligibility: userAgeState.ageEligibility,
+            ageBand: userAgeState.ageBand,
+            manualAgeLock: userAgeState.manualAgeLock,
+          })
+          .from(userAgeState)
+          .where(eq(userAgeState.userId, session.userId))
+          .limit(1);
+        if (
+          !ageRow ||
+          ageRow.manualAgeLock ||
+          ageRow.ageEligibility !== "eligible_16_plus" ||
+          ageRow.ageBand !== "adult"
+        ) {
+          throw forbidden(
+            "AGE_ELIGIBILITY_REQUIRED",
+            "Staff role assignment cannot bypass account age eligibility requirements.",
+          );
+        }
+
+        // An account that already holds any active staff role cannot be re-onboarded via invite.
+        const [existingStaff] = await tx
+          .select({ id: userRoles.id })
+          .from(userRoles)
+          .innerJoin(roles, eq(userRoles.roleId, roles.id))
+          .where(
+            and(
+              eq(userRoles.userId, session.userId),
+              isNull(userRoles.revokedAt),
+              inArray(roles.key, [...STAFF_ROLE_KEYS]),
+            ),
+          )
+          .limit(1);
+        if (existingStaff) {
+          throw conflict("ACCOUNT_ALREADY_STAFF", "This account already holds a staff role.");
+        }
+
+        // Re-validate hierarchy against the inviter's LIVE authority (anti-escalation preserved).
+        const inviterAuth = await this.rbacService.getLiveAuthorizationSnapshot(
+          tx,
+          invite.invitedByUserId,
+        );
+        if (!inviterAuth.isStaff || !inviterAuth.permissions.has("staff.invite")) {
+          throw forbidden(
+            "INVITER_AUTHORITY_LOST",
+            "The inviter no longer holds authority to issue staff invitations.",
+          );
+        }
+        const inviterIsOwner = inviterAuth.roleKeys.includes(ROLE_KEYS.owner);
+        if (roleKey === ROLE_KEYS.owner && !inviterIsOwner) {
+          throw forbidden(
+            "PRIVILEGE_ESCALATION_DENIED",
+            "Only an active Owner may invite the Owner role.",
+          );
+        }
+        if (!inviterIsOwner && ROLE_HIERARCHY_RANK[roleKey] >= inviterAuth.highestRank) {
+          throw forbidden(
+            "PRIVILEGE_ESCALATION_DENIED",
+            "Cannot invite a role of equal or higher authority than the inviter's own.",
+          );
+        }
+        const rolePerms = await tx
+          .select({ permissionKey: rolePermissions.permissionKey })
+          .from(rolePermissions)
+          .where(eq(rolePermissions.roleId, role.id));
+        for (const rp of rolePerms) {
+          if (!inviterAuth.permissions.has(rp.permissionKey as PermissionKey)) {
+            throw forbidden(
+              "PRIVILEGE_ESCALATION_DENIED",
+              "Cannot invite a role containing permissions the inviter does not possess.",
+            );
+          }
+        }
+
+        // Single-use consumption (guarded UPDATE; the FOR UPDATE lock above already serialises).
+        const consumed = await tx
+          .update(staffInvites)
+          .set({
+            acceptedAt: sql`GREATEST(${now.toISOString()}::timestamptz, ${staffInvites.createdAt})`,
+          })
+          .where(
+            and(
+              eq(staffInvites.id, invite.id),
+              isNull(staffInvites.acceptedAt),
+              isNull(staffInvites.revokedAt),
+              gt(staffInvites.expiresAt, now),
+            ),
+          )
+          .returning({ id: staffInvites.id });
+        if (consumed.length === 0) throw INVALID_INVITE_ERROR();
+
+        await tx.insert(userRoles).values({
+          userId: session.userId,
+          roleId: role.id,
+          assignedAt: now,
+          assignedByUserId: invite.invitedByUserId,
+        });
+        await tx.insert(roleAssignmentHistory).values({
+          actorUserId: invite.invitedByUserId,
+          subjectUserId: session.userId,
+          roleId: role.id,
+          action: "grant",
+          reason: "Staff invitation accepted by invitee (MFA enrolment pending).",
+          createdAt: now,
+        });
+
+        // Mandatory MFA gate: same as RbacService.assignRole — required, UNVERIFIED factor when none.
+        const activeMfa = await tx
+          .select({ id: mfaFactors.id })
+          .from(mfaFactors)
+          .where(and(eq(mfaFactors.userId, session.userId), isNull(mfaFactors.revokedAt)))
+          .limit(1);
+        if (activeMfa.length === 0) {
+          await tx.insert(mfaFactors).values({
+            userId: session.userId,
+            method: "totp",
+            secretEncrypted: null,
+            keyVersion: null,
+            verifiedAt: null,
+            required: true,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+
+        // Force a fresh sign-in through the staff MFA path; no pre-existing session survives.
+        await tx
+          .update(sessions)
+          .set({
+            revokedAt: sql`GREATEST(now(), ${sessions.createdAt})`,
+            revokedReason: "staff_invite_accepted_reauth_required",
+          })
+          .where(and(eq(sessions.userId, session.userId), isNull(sessions.revokedAt)));
+
+        await recordAuditLog(tx, {
+          category: "admin.staff_invite.accepted",
+          outcome: "success",
+          actorUserId: session.userId,
+          targetUserId: session.userId,
+          requestId: ctx.requestId,
+          sourceContext: "admin.phase11.staff_invites",
+          meta: {
+            inviteId: invite.id,
+            roleKey,
+            invitedByUserId: invite.invitedByUserId,
+            mfaEnrolmentRequired: true,
+          },
+        });
+        await recordSecurityEvent(tx, {
+          category: "auth.staff_invite.accepted",
+          outcome: "success",
+          userId: session.userId,
+          requestId: ctx.requestId,
+          ip: ctx.ip,
+          countryApprox: ctx.countryApprox,
+          meta: { inviteId: invite.id, roleKey },
+        });
+
+        return { inviteId: invite.id, roleKey };
+      });
+    } catch (err) {
       await recordSecurityEvent(this.dbHandle.db, {
         category: "auth.staff_invite.rejected",
         outcome: "denied",
+        userId: session.userId,
         requestId: ctx.requestId,
         ip: ctx.ip,
         countryApprox: ctx.countryApprox,
-        meta: {},
+        meta: { reason: err instanceof AuthApiError ? err.code : "unexpected" },
       }).catch(() => undefined);
-      throw INVALID_INVITE_ERROR();
+      throw err;
     }
 
     return {
       accepted: true as const,
       inviteId: result.inviteId,
       roleKey: result.roleKey,
+      roleGranted: true as const,
+      staffAccessActive: false as const,
+      mfaEnrolmentRequired: true as const,
       nextStep: "mfa_enrolment_required" as const,
-      roleGranted: false as const,
+      sessionsRevoked: true as const,
       passwordSet: false as const,
       message:
-        "Invitation accepted. Create or sign in to your account and enrol multi-factor authentication; a staff administrator completes role assignment afterwards.",
+        "Invitation accepted. Sign in again and enrol multi-factor authentication; staff access stays inactive until your MFA factor is verified.",
     };
   }
 }

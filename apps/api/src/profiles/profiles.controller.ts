@@ -30,6 +30,10 @@ import {
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { DiscoveryService } from "./discovery.service.js";
+import {
+  MaintenanceEnforcementGuard,
+  RequireMaintenanceOpen,
+} from "../admin/phase12/maintenance-gate.js";
 import { ProfileService } from "./profile.service.js";
 import { DISCOVERY_SERVICE, PROFILE_SERVICE, SOCIAL_GRAPH_SERVICE } from "./profiles.tokens.js";
 import { SocialGraphService } from "./social-graph.service.js";
@@ -178,7 +182,8 @@ export class ProfilesController {
 
   @Post("me/profile/avatar/initiate")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "private, no-store")
   async initiateAvatar(@Req() req: AuthRequest, @Body() body: unknown) {
@@ -188,7 +193,8 @@ export class ProfilesController {
 
   @Post("me/profile/avatar/complete")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "private, no-store")
   async completeAvatar(@Req() req: AuthRequest, @Body() body: unknown) {
@@ -203,7 +209,8 @@ export class ProfilesController {
 
   @Post("me/profile/banner/initiate")
   @HttpCode(HttpStatus.CREATED)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "private, no-store")
   async initiateBanner(@Req() req: AuthRequest, @Body() body: unknown) {
@@ -213,7 +220,8 @@ export class ProfilesController {
 
   @Post("me/profile/banner/complete")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "private, no-store")
   async completeBanner(@Req() req: AuthRequest, @Body() body: unknown) {

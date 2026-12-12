@@ -25,6 +25,10 @@ import {
 } from "../auth/auth.http.js";
 import { compileCanonicalModuleCss } from "@retro-social/moderation";
 import { PORTFOLIO_DISCIPLINE_LABELS, PROFILE_MODULE_REGISTRY } from "@retro-social/shared";
+import {
+  MaintenanceEnforcementGuard,
+  RequireMaintenanceOpen,
+} from "../admin/phase12/maintenance-gate.js";
 import { StudioAssetsService } from "./studio-assets.service.js";
 import { StudioService } from "./studio.service.js";
 import { STUDIO_ASSETS_SERVICE, STUDIO_SERVICE } from "./studio.tokens.js";
@@ -251,7 +255,8 @@ export class StudioController {
 
   @Post("profile/studio/media/uploads/initiate")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "no-store")
   async initiateStudioMediaUpload(
@@ -263,7 +268,8 @@ export class StudioController {
 
   @Post("profile/studio/media/uploads/:mediaId/complete")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("uploads")
   @CsrfMode("authenticated")
   @Header("Cache-Control", "no-store")
   async completeStudioMediaUpload(@Req() req: AuthRequest, @Param("mediaId") mediaId: string) {

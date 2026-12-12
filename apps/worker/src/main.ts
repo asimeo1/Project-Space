@@ -3,6 +3,7 @@ import { createDb } from "@retro-social/db/client";
 import { createLogger } from "@retro-social/logger";
 import { S3MediaStorageClient } from "@retro-social/moderation";
 import Redis from "ioredis";
+import { startWorkerHeartbeat } from "./heartbeat.js";
 import { ModerationJobProcessor } from "./moderation-processor.js";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
 import { PopularityMetricsWorker, SecurityRevocationWorker } from "./phase5-workers.js";
@@ -83,9 +84,12 @@ async function main() {
   let phase5Running = false;
   let phase6Running = false;
 
+  let stopHeartbeat: () => void = () => undefined;
+
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
     ready = false;
+    stopHeartbeat();
     mediaStorage.close();
     try {
       await redis.quit();
@@ -460,6 +464,15 @@ async function main() {
         p10MaintenanceRunning = false;
       });
   }, 60_000);
+
+  // Phase 12: append a `worker.heartbeat` ops event every 60s. Fail-soft: a missing table / grant or a
+  // DB outage is logged once per distinct reason and never crashes the worker.
+  stopHeartbeat = startWorkerHeartbeat({
+    dbHandle,
+    appEnv: config.public.appEnv,
+    isReady: () => ready,
+    logger,
+  });
 
   setInterval(() => {
     if (!ready) return;

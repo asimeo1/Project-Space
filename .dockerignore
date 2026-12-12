@@ -1,0 +1,44 @@
+# Build context hygiene for monorepo-root Docker builds (apps/*/Dockerfile).
+# Keep secrets, VCS metadata, build output and bulky review artefacts out of the context and images.
+
+.git
+.github
+.cursor
+.vscode
+.idea
+.DS_Store
+
+# Dependencies / build output are produced inside the image
+**/node_modules
+.pnpm-store
+**/.pnpm-store
+**/dist
+**/.next
+**/.turbo
+**/.cache
+**/coverage
+**/*.tsbuildinfo
+**/playwright-report
+**/test-results
+
+# Secrets and local environment files — must never enter an image layer
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+security
+
+# Review archives, docs and local artefacts are not needed to build/run services
+*.zip
+*.log
+docs
+REPO_TREE.txt
+PHASE_0_REVIEW.md
+pgdata
+.local-assets
+scripts/theme-pipeline/artifacts
+
+# Test-only code paths
+**/e2e

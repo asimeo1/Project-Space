@@ -590,6 +590,27 @@ export const PERMISSION_DEFINITIONS: readonly PermissionDefinition[] = [
     description: "Inspect immutable financial audit events and configuration approval history",
   },
   { key: "audit.read", description: "Inspect privileged administrative audit logs" },
+  {
+    key: "ops.logs.read",
+    description:
+      "Read redacted central operational logs (ops events + security events + audit logs, honestly labeled; not WORM)",
+  },
+  {
+    key: "ops.infrastructure.read",
+    description:
+      "Read infrastructure health states (database, Redis, outbox, worker heartbeat) and maintenance flags",
+  },
+  {
+    key: "ops.readiness.read",
+    description:
+      "Read the Production Readiness Register status derived from code and runtime configuration",
+  },
+  {
+    key: "ops.maintenance.manage",
+    description:
+      "Set platform maintenance flags (restrictive only; cannot enable public registration or payments)",
+    requiresStepUp: true,
+  },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_DEFINITIONS)[number]["key"];
@@ -620,9 +641,12 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
     key: ROLE_KEYS.superAdmin,
     name: "Super Administrator",
     description:
-      "Senior administrator excluding owner-only destructive platform configuration and receiving wallet controls (proposed default).",
+      "Senior administrator excluding owner-only destructive platform configuration, receiving wallet controls, and maintenance-flag management (proposed default).",
     permissions: ALL_PERMISSION_KEYS.filter(
-      (k) => k !== "platform.config" && k !== "finance.destinations.manage",
+      (k) =>
+        k !== "platform.config" &&
+        k !== "finance.destinations.manage" &&
+        k !== "ops.maintenance.manage",
     ),
   },
   {
@@ -713,6 +737,10 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "themes.assets.revoke",
       "themes.audit.read",
       "audit.read",
+      "ops.logs.read",
+      "ops.infrastructure.read",
+      "ops.readiness.read",
+      "ops.maintenance.manage",
     ],
   },
   {
@@ -788,6 +816,8 @@ export const ROLE_DEFINITIONS: readonly RoleSeedDefinition[] = [
       "themes.assets.revoke",
       "themes.audit.read",
       "audit.read",
+      "ops.logs.read",
+      "ops.readiness.read",
     ],
   },
   {

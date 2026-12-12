@@ -109,8 +109,9 @@ export class StaffInvitesController {
 }
 
 /**
- * Public (unauthenticated, rate-limited) accept STUB. Consumes a single-use invitation token and
- * returns the next step (mandatory MFA enrolment). It never grants a role or sets a password.
+ * Authenticated, CSRF-protected, rate-limited accept endpoint. The invitee must be signed in to the
+ * account that owns the invited (verified) email. Grants the staff role with a REQUIRED, UNVERIFIED
+ * MFA factor — staff access stays inactive until MFA enrolment is verified.
  */
 @Controller("auth/staff-invites")
 @UseFilters(AuthHttpExceptionFilter)
@@ -123,11 +124,15 @@ export class StaffInviteAcceptController {
   @Post("accept")
   @HttpCode(HttpStatus.OK)
   @Header("Cache-Control", "no-store")
-  @CsrfMode("unauthenticated")
+  @CsrfMode("authenticated")
   @RateLimitAction("email_verification_submit")
-  @UseGuards(AuthCsrfGuard, AuthRateLimitGuard)
+  @UseGuards(AuthRateLimitGuard, AuthSessionGuard, AuthCsrfGuard)
   async accept(@Req() req: RbacRequest, @Body() body: unknown) {
     const parsed = parseBody(acceptInviteSchema, body);
-    return this.service.acceptInvite(parsed.token, buildPhase11Ctx(req, this.config));
+    return this.service.acceptInvite(
+      parsed.token,
+      buildPhase11Ctx(req, this.config),
+      req.authSession,
+    );
   }
 }

@@ -32,6 +32,10 @@ import {
   type AuthRequest,
 } from "../auth/auth.http.js";
 import { AUTH_DB_HANDLE } from "../auth/auth.tokens.js";
+import {
+  MaintenanceEnforcementGuard,
+  RequireMaintenanceOpen,
+} from "../admin/phase12/maintenance-gate.js";
 import { MembershipEntitlementAndSupporterService } from "./entitlements-supporters.service.js";
 import { PaymentOrchestratorService } from "./payment-orchestrator.service.js";
 import { PAYMENT_ENTITLEMENT_SERVICE, PAYMENT_ORCHESTRATOR_SERVICE } from "./payments.tokens.js";
@@ -129,7 +133,8 @@ export class PaymentsController {
   @Post("payments/invoices")
   @HttpCode(HttpStatus.CREATED)
   @Header("Cache-Control", "no-store")
-  @UseGuards(AuthSessionGuard, AuthCsrfGuard)
+  @UseGuards(AuthSessionGuard, AuthCsrfGuard, MaintenanceEnforcementGuard)
+  @RequireMaintenanceOpen("finance_invoices")
   async createInvoice(@Req() req: AuthRequest, @Body() body: unknown) {
     const parsed = createInvoiceSchema.safeParse(body);
     if (!parsed.success) {

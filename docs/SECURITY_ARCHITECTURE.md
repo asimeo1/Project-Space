@@ -99,6 +99,12 @@ See Profile Customisation sandbox trust boundary (`SANDBOX_THREAT_MODEL.md`) and
 `docker-compose.yml` binds datastores to `127.0.0.1` with local-only credentials.  
 Production config validation **must reject** `local_dev_only_*` secrets and public DB/Redis exposure.
 
+## Phase 12 infrastructure hardening pointers
+
+- **Staging is production-like:** `loadServerConfig()` applies the same fail-closed checks to `staging` and `production` — dev credentials, loopback/S3Mock/Mailpit endpoints, synthetic finance markers and local-settlement flags, `PUBLIC_REGISTRATION_ENABLED=true`, insecure cookies/origins/CORS, non-`verify-full` DB TLS, and privileged DB roles are rejected without echoing secret values. See [`PRODUCTION_ENVIRONMENT_MODEL.md`](PRODUCTION_ENVIRONMENT_MODEL.md).
+- **Secrets:** class inventory, rotation targets (proposed), and the rule that crypto private keys/seed phrases are never stored — [`SECRETS_INVENTORY.md`](SECRETS_INVENTORY.md).
+- **Infra threats:** account takeover, deploy/CI compromise, backup theft, environment confusion, with existing controls and residual risks — [`INFRASTRUCTURE_THREAT_MODEL.md`](INFRASTRUCTURE_THREAT_MODEL.md). Hosting, KMS/secret-store vendor, and backup design remain undecided; nothing here implies production readiness.
+
 ## Phase 6 Social Content, Blog Sanitization & Visibility Boundaries
 
 - **Rich-Text HTML Sanitization (`sanitizeBlogHtml`):** Uses `parse5` allowlist (`BLOG-EDITOR-HTML-POLICY`) stripping `<script>`, `<iframe>`, `<svg>`, `<form>`, `<style>`, `on*`, and inline `style=`; every `<a href>` passes `evaluateLinkPolicy()`; every `<img src>` is restricted to author-owned approved first-party `/v1/media/:id/file` URLs. TipTap v3 exposes zero raw HTML editing mode.

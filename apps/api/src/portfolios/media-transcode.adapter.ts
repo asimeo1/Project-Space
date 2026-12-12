@@ -13,6 +13,82 @@ export const MAX_LOCAL_AV_FILE_BYTES = 25 * 1024 * 1024; // 25 MiB
 export const MAX_LOCAL_AV_DECODE_SECONDS = 600; // 10 minutes
 export const LOCAL_FFMPEG_TIMEOUT_MS = 15_000; // 15 seconds
 
+/** Protocol allow-lists (deny-by-default: no http(s), tcp, udp, rtmp, concat, subfile, data, crypto...). */
+export const FFPROBE_PROTOCOL_WHITELIST = "file";
+export const FFMPEG_PROTOCOL_WHITELIST = "file,pipe";
+
+/**
+ * `execFile` options shared by every FFmpeg/ffprobe invocation: wall-clock timeout with SIGKILL, bounded
+ * stdout, no shell, and a MINIMAL environment (no inherited secrets such as DATABASE_URL, S3 keys,
+ * session/signing keys or proxy variables that could reach the child process).
+ */
+function ffExecOptions(maxBuffer: number): {
+  timeout: number;
+  killSignal: "SIGKILL";
+  maxBuffer: number;
+  env: NodeJS.ProcessEnv;
+  windowsHide: true;
+} {
+  return {
+    timeout: LOCAL_FFMPEG_TIMEOUT_MS,
+    killSignal: "SIGKILL",
+    maxBuffer,
+    env: { PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" },
+    windowsHide: true,
+  };
+}
+
+/** ffprobe argv (exported for regression tests). `safePath` MUST come from `validateSafeLocalMediaPath`. */
+export function buildFfprobeArgs(safePath: string): string[] {
+  return [
+    "-v",
+    "error",
+    "-protocol_whitelist",
+    FFPROBE_PROTOCOL_WHITELIST,
+    "-show_entries",
+    "format=duration,bit_rate:stream=codec_name,sample_rate",
+    "-of",
+    "json",
+    "--",
+    safePath,
+  ];
+}
+
+/**
+ * ffmpeg decode argv (exported for regression tests). Only the first audio stream is mapped; video,
+ * subtitle and data streams are never decoded (`-vn -sn -dn`), metadata is stripped, decode length is
+ * bounded by `-t`, and a single thread limits CPU amplification.
+ */
+export function buildFfmpegDecodeArgs(safePath: string): string[] {
+  return [
+    "-nostdin",
+    "-v",
+    "error",
+    "-protocol_whitelist",
+    FFMPEG_PROTOCOL_WHITELIST,
+    "-t",
+    String(MAX_LOCAL_AV_DECODE_SECONDS),
+    "-i",
+    safePath,
+    "-map",
+    "0:a:0",
+    "-vn",
+    "-sn",
+    "-dn",
+    "-threads",
+    "1",
+    "-map_metadata",
+    "-1",
+    "-ac",
+    "1",
+    "-ar",
+    "8000",
+    "-f",
+    "s16le",
+    "pipe:1",
+  ];
+}
+
 export interface AudioTranscodeResult {
   durationMs: number;
   sampleRateHz: number;
@@ -48,9 +124,9 @@ export async function validateSafeLocalMediaPath(
   if (
     rawPath.includes("\0") ||
     rawPath.startsWith("-") ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rawPath) ||
-    rawPath.startsWith("pipe:") ||
-    rawPath.startsWith("concat:")
+    // Any `scheme:` prefix (http:, file:, data:, subfile:, crypto:, concat:, pipe:, ...) selects an
+    // FFmpeg protocol rather than a local path and is rejected outright.
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawPath)
   ) {
     throw new AuthApiError({
       statusCode: HttpStatus.BAD_REQUEST,
@@ -80,6 +156,9 @@ export async function validateSafeLocalMediaPath(
     });
   }
 
+  // NOTE (accepted residual risk, local-only): a TOCTOU swap between this check and FFmpeg opening the
+  // file is bounded by (a) the staging dir being private (0700, `withCleanedTempMediaFile`), (b) the
+  // `-protocol_whitelist file` and (c) the minimal child env. Production never reaches this adapter.
   const stat = await fs.stat(resolvedInput);
   if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_LOCAL_AV_FILE_BYTES) {
     throw new AuthApiError({
@@ -126,8 +205,11 @@ export async function withCleanedTempMediaFile<T>(
  * Security hardening:
  * - Uses `execFile` (no shell interpretation).
  * - Validates canonical path inside `allowedBaseDir`, rejects symlinks/traversal/flags/URIs.
- * - Restricts protocols via `-protocol_whitelist file,pipe` (no network SSRF).
+ * - Restricts protocols via `-protocol_whitelist file` (ffprobe) / `file,pipe` (ffmpeg): no network SSRF.
  * - Enforces file size, duration (`-t`), buffer size, and wall-clock timeouts (`SIGKILL`).
+ * - Maps only the first audio stream (no video/subtitle/data decode), strips metadata, 1 thread.
+ * - Child process receives a minimal environment (PATH only) — no inherited application secrets.
+ * - Never constructed outside `APP_ENV=local`; staging/production use the fail-closed adapter.
  */
 export class LocalFfmpegMediaTranscodeAdapter implements MediaTranscodeAdapter {
   readonly mode = "local_ffmpeg" as const;
@@ -145,23 +227,8 @@ export class LocalFfmpegMediaTranscodeAdapter implements MediaTranscodeAdapter {
     try {
       const res = await execFileAsync(
         "ffprobe",
-        [
-          "-v",
-          "error",
-          "-protocol_whitelist",
-          "file",
-          "-show_entries",
-          "format=duration,bit_rate:stream=codec_name,sample_rate",
-          "-of",
-          "json",
-          "--",
-          safePath,
-        ],
-        {
-          timeout: LOCAL_FFMPEG_TIMEOUT_MS,
-          killSignal: "SIGKILL",
-          maxBuffer: 1024 * 1024,
-        },
+        buildFfprobeArgs(safePath),
+        ffExecOptions(1024 * 1024),
       );
       probeOut = res.stdout;
     } catch {
@@ -205,35 +272,10 @@ export class LocalFfmpegMediaTranscodeAdapter implements MediaTranscodeAdapter {
     // Decode mono 8kHz s16le PCM via ffmpeg (local file only, bounded duration & timeout)
     let pcmBuf: Buffer;
     try {
-      const res = await execFileAsync(
-        "ffmpeg",
-        [
-          "-nostdin",
-          "-v",
-          "error",
-          "-protocol_whitelist",
-          "file,pipe",
-          "-t",
-          String(MAX_LOCAL_AV_DECODE_SECONDS),
-          "-i",
-          safePath,
-          "-map_metadata",
-          "-1",
-          "-ac",
-          "1",
-          "-ar",
-          "8000",
-          "-f",
-          "s16le",
-          "pipe:1",
-        ],
-        {
-          encoding: "buffer",
-          timeout: LOCAL_FFMPEG_TIMEOUT_MS,
-          killSignal: "SIGKILL",
-          maxBuffer: 16 * 1024 * 1024,
-        },
-      );
+      const res = await execFileAsync("ffmpeg", buildFfmpegDecodeArgs(safePath), {
+        ...ffExecOptions(16 * 1024 * 1024),
+        encoding: "buffer",
+      });
       pcmBuf = res.stdout;
     } catch {
       throw new AuthApiError({

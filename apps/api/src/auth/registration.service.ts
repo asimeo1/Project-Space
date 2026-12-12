@@ -26,6 +26,7 @@ import {
   withTransaction,
   type DbHandle,
 } from "@retro-social/db/client";
+import type { MaintenanceGate } from "../admin/phase12/maintenance-gate.js";
 import { AuthApiError, extractPgErrorCodeAndConstraint } from "./auth.errors.js";
 import type { AuthenticatedAccountSummary, RegisterRequest } from "./contracts/auth.contracts.js";
 import {
@@ -81,6 +82,12 @@ export class RegistrationService {
     private readonly antiBotProvider: AntiBotProvider,
     private readonly breachedPasswordChecker: BreachedPasswordChecker,
     private readonly ageAssuranceProvider: AgeAssuranceProvider,
+    /**
+     * Phase 12: restrictive-only maintenance gate. It can block registration (maintenance mode,
+     * read-only mode, or the registration lock) but can never enable it; the owner-gated
+     * `PUBLIC_REGISTRATION_ENABLED` config switch remains authoritative.
+     */
+    private readonly maintenanceGate?: Pick<MaintenanceGate, "assertAllowed">,
   ) {}
 
   /**
@@ -126,6 +133,22 @@ export class RegistrationService {
         code: "REGISTRATION_DISABLED",
         message: "Account registration is currently disabled.",
       });
+    }
+
+    if (this.maintenanceGate) {
+      try {
+        await this.maintenanceGate.assertAllowed("registration");
+      } catch (err) {
+        await recordAuthSecurityEvent(this.dbHandle.db, {
+          category: "auth.registration.rejected",
+          outcome: "denied",
+          requestId: ctx.requestId,
+          ip: ctx.ip,
+          countryApprox: ctx.countryApprox,
+          meta: { reason: "maintenance_lock" },
+        }).catch(() => {});
+        throw err;
+      }
     }
 
     // Validate username policy (ASCII 3-32 + reserved exact + impersonation segments)

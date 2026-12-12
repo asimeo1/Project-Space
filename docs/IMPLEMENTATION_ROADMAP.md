@@ -67,7 +67,9 @@ Full departments including critical incidents, conversation investigations, crea
 
 ### Phase 12 — Hardening
 WAF, load/security/privacy/child-safety/legal reviews, backup restore drill.  
-**Done when:** Written go/no-go checklist signed.
+**Done when:** Written go/no-go checklist signed.  
+**Status:** **Implementation-on-branch** (`phase-12-production-infrastructure`; baseline `c9fdf57` / `v0.13.0-admin-expansion`; **uncommitted, not merged, not deployed**). Delivered locally: containerization + production-like rehearsal, staging/production fail-closed config guards, ops console (`/admin/{logs,infrastructure,readiness}` + maintenance flags with fail-closed request-path enforcement for registration, uploads and invoice creation), migration `0026`, runbooks, backup/restore drill and load-test harnesses, owner decision package and cost model. **Not done:** hosted migration, any purchase/deploy, external monitoring/alerting, production-equivalent load test, ratified runbooks/go-no-go sign-off. Hosted Supabase untouched; `PUBLIC_REGISTRATION_ENABLED=false`; `FINANCE-PRODUCTION-ACTIVATION-GATE` Unset.  
+**Plan:** [`PHASE_12_IMPLEMENTATION_PLAN.md`](PHASE_12_IMPLEMENTATION_PLAN.md) · **Owner decisions (Proposed only):** [`OWNER_DECISION_PACKAGE_PHASE_12.md`](OWNER_DECISION_PACKAGE_PHASE_12.md).
 
 ### Phase 13 — Controlled launch
 Internal → alpha → moderated beta → gradual public.  

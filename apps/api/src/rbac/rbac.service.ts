@@ -43,8 +43,8 @@ import { recordAuthSecurityEvent } from "../auth/security-events.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 
 /** Dedicated transaction-scoped advisory lock for serializing concurrent RBAC mutations & last-owner checks. */
-const RBAC_MUTATION_LOCK_CLASS = 781_920_412;
-const RBAC_MUTATION_LOCK_OBJ = 1;
+export const RBAC_MUTATION_LOCK_CLASS = 781_920_412;
+export const RBAC_MUTATION_LOCK_OBJ = 1;
 
 export interface LiveAuthorizationSnapshot {
   userId: string;

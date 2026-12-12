@@ -28,3 +28,4 @@ export * from "./themes.js";
 export * from "./portfolios.js";
 export * from "./payments.js";
 export * from "./phase11-admin.js";
+export * from "./phase12-ops.js";

@@ -14,8 +14,11 @@ async function bootstrap() {
   const app = await createConfiguredApiApp(config);
 
   const port = Number(process.env.API_PORT ?? "3001");
-  await app.listen(port, "127.0.0.1");
-  logger.info("api_started", { port, bind: "127.0.0.1" });
+  // Defaults to loopback. Containers set API_HOST=0.0.0.0 so the published port is reachable;
+  // the container runtime (compose) is then responsible for restricting host exposure.
+  const host = process.env.API_HOST?.trim() || "127.0.0.1";
+  await app.listen(port, host);
+  logger.info("api_started", { port, bind: host });
 }
 
 bootstrap().catch((err: unknown) => {
