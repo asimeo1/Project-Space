@@ -73,13 +73,14 @@ Expanded offline corpus (EN / BG Cyrillic / JA kana+kanji / mixed-script obfusca
 - No real-user invite-only enablement; `PUBLIC-REGISTRATION` Unset  
 - `FINANCE-PRODUCTION-ACTIVATION-GATE` Unset  
 
-## 8. Verification placeholders (fill after push)
+## 8. Verification
 
 | Check | Result |
 |---|---|
-| Extension tip commit | _fill_ |
-| Remote CI | _fill_ |
-| Remote CI jobs 6/6 | _fill_ |
+| Extension implementation tip | `201c903` (includes prettier/typecheck/auth-ui follow-ups on `646a970`) |
+| Remote CI | [`48973247643`](https://github.com/asimeo1/Project-Space/actions/runs/48973247643) |
+| Remote CI jobs 6/6 | **PASS** |
+| Prior baseline tip | `c2345e3` / CI `48968138517` 6/6 |
 
 ## 9. Remaining blockers (precise)
 

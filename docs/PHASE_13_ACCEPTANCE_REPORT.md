@@ -78,8 +78,8 @@
 | API integration | **105/105 PASS** (incl. Phase 13 invites 2/2) |
 | Worker integration | **26/26 PASS** |
 | Remote CI (implementation tip `40980c7`) | [`48967039029`](https://github.com/asimeo1/Project-Space/actions/runs/48967039029) **6/6** |
-| Remote CI (docs tip) | [`48967601179`](https://github.com/asimeo1/Project-Space/actions/runs/48967601179) **6/6** |
-| Tip commit | `50c28ec` (docs note on `40980c7`) |
+| Remote CI (prior tip `c2345e3`) | [`48968138517`](https://github.com/asimeo1/Project-Space/actions/runs/48968138517) **6/6** |
+| Final Assurance Extension tip | `201c903` — see `PHASE_13_EXTENSION_ACCEPTANCE_REPORT.md`; CI [`48973247643`](https://github.com/asimeo1/Project-Space/actions/runs/48973247643) **6/6** |
 
 ---
 
