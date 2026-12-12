@@ -958,7 +958,8 @@ describe("Phase 1E & 1F — Account Safety, Enforcement, Cases, Appeals & Admini
       .set("Cookie", owner.cookie)
       .expect(200);
     expect(overview.body.metrics.totalAccounts.authorized).toBe(true);
-    expect(overview.body.unavailableMetrics.revenue.status).toBe("unavailable_in_phase_1f");
+    expect(overview.body.unavailableMetrics.revenue.status).toBe("see_finance_or_analytics");
+    expect(String(overview.body.unavailableMetrics.revenue.reason)).toMatch(/fail-closed/i);
 
     const auditRes = await request(app.getHttpServer())
       .get("/v1/admin/logs/audit")
