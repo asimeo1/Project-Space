@@ -1,12 +1,12 @@
 # Phase 11 — Administrative Expansion Acceptance Report
 
-**Branch:** `phase-11-admin-expansion`  
-**Status:** Implementation verified pending owner acceptance — **NOT merged to `main`**  
+**Branch:** `phase-11-admin-expansion` (merged)  
+**Status:** **Owner-accepted & released** on `main` as `v0.13.0-admin-expansion` (implementation-complete; Partial retained for platform config / central logs)  
 **Baseline:** Phase 10 on `main` (`v0.12.0-payments-implementation-complete`, implementation-complete, **not** production-activated)  
 **Date:** 2026-12-12  
 **Plan:** [`PHASE_11_IMPLEMENTATION_PLAN.md`](PHASE_11_IMPLEMENTATION_PLAN.md)
 
-> **Explicit:** This branch has **not** been merged to `main`. Hosted Supabase is untouched. `FINANCE-PRODUCTION-ACTIVATION-GATE` remains **Unset**. No live payments, no public registration, no production deploy.
+> **Explicit:** Hosted Supabase remains untouched. `FINANCE-PRODUCTION-ACTIVATION-GATE` remains **Unset**. No live payments, no public registration, no production deploy. Phase 12 not started.
 
 ---
 
@@ -14,15 +14,17 @@
 
 | Item | Value |
 |---|---|
-| Branch tip (docs) | `bbab9198dc4d96540745e6d623c3eb660ddc96f3` (`docs(phase11): record verified tip and remote CI 6/6 for acceptance`) |
-| Verified code tip | `1992244cad4c40fc56fdca7618ddfbe84207dcb3` (`test(admin): align overview honesty assertion with Phase 11 metrics routing`) |
+| Verified pre-merge branch HEAD | `8a0fcb2bcd8c8323e68bbff21437804551d867ee` — [CI #96 run `48927147179`](https://github.com/asimeo1/Project-Space/actions/runs/48927147179) 6/6 |
+| Merge commit to `main` | `906baf87178dcd9cf48634ccde43a7dbbeebe578` (`--no-ff` from `phase-11-admin-expansion`) |
+| Release commit on `main` (tag target) | `c9fdf57c8ab710addefe5dd2067fd0f6acbd582f` (`fix(e2e): scope Phase 3 phase-label guard to platform chrome, not UGC`) |
 | Prior feature commit | `25c721c` (`feat(phase11): implement administrative expansion on dedicated branch`) |
-| Merge commit to `main` | **N/A — not merged** |
-| Local verification suite | **PASS** — format, typecheck, lint, unit, build, security:audit, security:secrets; DB integration (all); Phase 11 API integration 10/10; Playwright `e2e/phase11-admin.spec.ts` 2/2 |
-| Remote CI run (branch tip) | **PASS 6/6** — [run `48926467223`](https://github.com/asimeo1/Project-Space/actions/runs/48926467223) (CI #95) on `bbab919` |
-| Remote CI run (code tip) | **PASS 6/6** — [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344) (CI #94) on `1992244` |
-| Remote CI run (`main`) | **N/A — not merged** |
-| Release tag | **N/A — not tagged** |
+| Local verification suite | **PASS** — format, typecheck, lint; Phase 3/10/11 browser E2E 8/8; full browser suite 37 tests (36+1 UGC chrome-guard regression) |
+| Remote CI run (`main` release) | **PASS 6/6** — [run `48938385098`](https://github.com/asimeo1/Project-Space/actions/runs/48938385098) (CI #98) on `c9fdf57` |
+| Release tag | `v0.13.0-admin-expansion` → `c9fdf57c8ab710addefe5dd2067fd0f6acbd582f` |
+
+### E2E CI correction (post-merge)
+
+Initial `main` CI #97 on merge `906baf8` failed Browser E2E: `phase3-public-platform.spec.ts` asserted `body` must not contain `/Phase 10/i`, which false-matched the legitimate local fixture display name `E2E Phase 10 Supporter`. Permanent fix scopes the guard to platform chrome (excluding UGC/leaderboard member rows) and adds regression coverage that UGC names containing “Phase N” pass while injected chrome placeholders fail.
 
 ---
 
@@ -167,11 +169,11 @@ Additional Phase 6 view retained: `12. Scheduled & Official` (staff-restricted o
 
 ## 8. Owner acceptance checklist
 
-- [ ] Owner reviews workstream matrix (§2) and accepts Implemented/Partial classifications
-- [ ] Owner confirms non-negotiables (§5) including Unset finance activation gate
+- [x] Owner reviews workstream matrix (§2) and accepts Implemented/Partial classifications
+- [x] Owner confirms non-negotiables (§5) including Unset finance activation gate
 - [x] Local verification pass completed (see §1)
-- [x] Remote CI 6/6 green on branch ([run `48926467223`](https://github.com/asimeo1/Project-Space/actions/runs/48926467223) on tip `bbab919`; prior code tip `1992244` / [run `48924754344`](https://github.com/asimeo1/Project-Space/actions/runs/48924754344))
-- [ ] Explicit approval to merge `phase-11-admin-expansion` → `main` (separate from this report)
+- [x] Remote CI 6/6 green on release commit ([run `48938385098`](https://github.com/asimeo1/Project-Space/actions/runs/48938385098) on `c9fdf57`)
+- [x] Explicit approval to merge `phase-11-admin-expansion` → `main` (owner Final Release Closure)
 - [ ] Hosted Supabase migration remains **blocked** until Item #1 owner approval
 
 ---

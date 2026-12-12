@@ -1,6 +1,6 @@
 # Phase 11 — Administrative Expansion Implementation Plan
 
-**Status:** Implementation verified on branch `phase-11-admin-expansion` (tip `bbab919`, remote CI `48926467223` 6/6; code tip `1992244`) — **pending owner acceptance before merge to `main`.** Local migration `0025` (26 migrations, 221 `app` tables); NestJS Phase 11 admin APIs + Verdana UI delivered; hosted Supabase untouched; `FINANCE-PRODUCTION-ACTIVATION-GATE` remains Unset. See `docs/PHASE_11_ACCEPTANCE_REPORT.md`.  
+**Status:** **Released** on `main` as `v0.13.0-admin-expansion` (release `c9fdf57`, CI `48938385098` 6/6; merge `906baf8` from verified `8a0fcb2`). Local migration `0025` (26 migrations, 221 `app` tables); NestJS Phase 11 admin APIs + Verdana UI delivered; Partial retained for platform config/central logs; hosted Supabase untouched; `FINANCE-PRODUCTION-ACTIVATION-GATE` remains Unset. See `docs/PHASE_11_ACCEPTANCE_REPORT.md`.  
 **Baseline:** Phase 10 closed as implementation-complete (`v0.12.0-payments-implementation-complete` on `main`).  
 **Immutable source:** `docs/ORIGINAL_MASTER_SPECIFICATION.md` §§33–41, §55 Phase 11; `docs/IMPLEMENTATION_ROADMAP.md`; `docs/REQUIREMENTS_CATALOGUE.md` (`REQ-ADM-001`, `REQ-AN-001`, `REQ-SEO-001`, related admin/RBAC IDs).  
 **Date prepared:** 2026-12-12 · **Implementation progress:** 2026-12-12
