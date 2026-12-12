@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildWebSecurityHeaderRules,
-  NO_STORE_ROUTE_SOURCE,
-} from "./security-headers.js";
+import { buildWebSecurityHeaderRules, NO_STORE_ROUTE_SOURCE } from "./security-headers.js";
 
 describe("SA-001 web security header matrix", () => {
   it("applies baseline hardening globally and no-store on sensitive routes", () => {

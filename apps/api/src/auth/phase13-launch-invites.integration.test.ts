@@ -180,7 +180,10 @@ describe("Phase 13 launch invite registration", () => {
     const app: INestApplication = await createConfiguredApiApp(buildTestConfig(testUrl));
     await app.init();
     try {
-      const payloads = [registerPayload({ inviteToken: rawToken }), registerPayload({ inviteToken: rawToken })];
+      const payloads = [
+        registerPayload({ inviteToken: rawToken }),
+        registerPayload({ inviteToken: rawToken }),
+      ];
       const results = await Promise.all(
         payloads.map((body) =>
           request(app.getHttpServer())
