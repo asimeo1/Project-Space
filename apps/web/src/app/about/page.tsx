@@ -33,9 +33,9 @@ export default function AboutPage() {
             <li>
               <strong>16+ with fail-closed minor protection:</strong> Registration requires a
               self-declared date of birth and server-side 16+ enforcement. Self-declaration is never
-              treated as verified age. Public exposure, search indexing, and unsolicited adult friend
-              requests stay restricted for minors and unverified accounts; adult-only features stay
-              locked without verified assurance.
+              treated as verified age. Public exposure, search indexing, and unsolicited adult
+              friend requests stay restricted for minors and unverified accounts; adult-only
+              features stay locked without verified assurance.
             </li>
             <li>
               <strong>Atomic Blocking &amp; Confidential Reporting:</strong> Blocking a member

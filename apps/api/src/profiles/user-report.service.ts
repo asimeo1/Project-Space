@@ -104,11 +104,7 @@ export class UserReportService {
     }
 
     if (input.category === "underage_account") {
-      const duplicate = await this.findRecentUnderageDuplicate(
-        actorSession.userId,
-        target.id,
-        now,
-      );
+      const duplicate = await this.findRecentUnderageDuplicate(actorSession.userId, target.id, now);
       if (duplicate) {
         return {
           reportId: duplicate.reportId,

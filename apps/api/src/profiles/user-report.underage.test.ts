@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  USER_REPORT_CATEGORIES,
-  UNDERAGE_REPORT_DEDUPE_WINDOW_MS,
-} from "./user-report.service.js";
+import { USER_REPORT_CATEGORIES, UNDERAGE_REPORT_DEDUPE_WINDOW_MS } from "./user-report.service.js";
 import { VIOLATION_POLICY_MAP } from "../safety/moderation-policy.js";
 
 describe("underage_account reporting policy", () => {
