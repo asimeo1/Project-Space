@@ -29,7 +29,7 @@
 | `0004`–`0025` | Phases 1C–11 (auth sessions, RBAC/MFA, safety, moderation, profiles, studio, assets, social, forums, messaging, progression, themes, portfolios, payments, verification engine, admin expansion) | **Not applied** |
 | `0026_phase12_ops_hardening` | Phase 12: `ops_structured_events`, `ops_alert_rules`, `platform_maintenance_state`; RBAC `ops.*` permissions; least-privilege grants | **Not applied** (branch, uncommitted) |
 
-Expected end state with all migrations on Phase 13 branch: **28 journal rows (`0000`–`0027`), 227 `app` tables, 0 `public` tables.**
+Expected end state with all migrations on `launch/railway-staging-preparation`: **30 journal rows (`0000`–`0029`)**, app table count unchanged by `0029` (additive CHECK + partial index only; Phase 13 tip was 229 `app` tables after `0028`), **0 `public` tables.** Hosted remains **`0000`–`0003` only** until owner-approved migrate.
 
 Baseline journal hashes (must match byte-for-byte; verified identical to the working tree on this branch):
 
@@ -54,7 +54,7 @@ Full hashes are recorded in `docs/DEVELOPMENT_PROGRESS.md` ("Committed migration
    pnpm db:status
    ```
 3. Hosted fresh environment (future; **requires owner approval**): run `pnpm db:migrate` as `retro_migrator` from the dedicated release job, then `pnpm db:status`.
-4. **Verify:** 27 rows in `drizzle.__drizzle_migrations`; 224 `app` tables; 0 `public` tables; run the role negative probes (runtime roles cannot DDL; cannot UPDATE/DELETE append-only tables).
+4. **Verify:** 30 rows in `drizzle.__drizzle_migrations` on launch-prep tip (`0000`–`0029`); app table count unchanged by `0029`; 0 `public` tables; run the role negative probes (runtime roles cannot DDL; cannot UPDATE/DELETE append-only tables).
 5. Seed only through approved bootstrap: **owner bootstrap via CLI** (`pnpm owner:bootstrap`); dev seed (`db:seed:dev`) is local/test only and creates non-authenticating synthetic rows.
 
 ## 4. Path B — Upgrade an existing `0000`–`0003` database (the hosted baseline)
@@ -75,15 +75,15 @@ Full hashes are recorded in `docs/DEVELOPMENT_PROGRESS.md` ("Committed migration
 #    into a scratch worktree, or temporarily point drizzle at a folder containing only 0000-0003 + meta).
 # 2. Run the upgrade with the full folder:
 DATABASE_URL='postgres://…/retrosocial_test_upgrade_rehearsal' APP_ENV=test pnpm db:migrate
-pnpm db:status      # expect 27 rows; first four hashes unchanged
+pnpm db:status      # expect 30 rows on launch-prep tip; first four hashes unchanged
 ```
 
-Confirm: no errors, `0004`–`0026` apply in order, row counts/constraints intact, and application integration tests pass against the upgraded database (`pnpm test:api:integration`). Record duration (informs the maintenance window).
+Confirm: no errors, `0004`–`0029` apply in order, row counts/constraints intact, and application integration tests pass against the upgraded database (`pnpm test:api:integration`). Record duration (informs the maintenance window).
 
 ### 4.2 Hosted upgrade (blocked until approved)
 
 1. Set maintenance flags (blocks registration/uploads/invoice creation; staff-only environment anyway) and note the change in the record.
-2. Run: `pnpm db:migrate` as `retro_migrator` from the release job (direct session connection, `sslmode=verify-full`, CA pinned). The runner takes the advisory lock, applies `0004`→`0026` in order, releases the lock.
+2. Run: `pnpm db:migrate` as `retro_migrator` from the release job (direct session connection, `sslmode=verify-full`, CA pinned). The runner takes the advisory lock, applies `0004`→`0029` in order, releases the lock.
 3. **Verify** (§5). If any step fails, **stop**: do not retry blindly — migrations are transactional per file where possible, but partial application across files is possible. Diagnose with `pnpm db:status` and the provider's logs.
 4. Deploy application images built from the matching commit (schema is additive; deploy **after** migration). Run `GET /v1/health/ready` and the smoke checks in `runbooks/DEPLOYMENT_REHEARSAL.md`.
 5. Verify role grants (migration-embedded grants plus out-of-band role provisioning for hosted; `packages/db/src/roles.ts` is local/test only) by running the four-role negative probes.
@@ -99,8 +99,8 @@ Confirm: no errors, `0004`–`0026` apply in order, row counts/constraints intac
 
 ## 5. Post-migration verification checklist
 
-- [ ] `pnpm db:status`: expected count (27 with `0026`) and unchanged baseline hashes.
-- [ ] `app` table count 224; 0 tables in `public`; `drizzle` schema holds only the journal.
+- [ ] `pnpm db:status`: expected count (30 with `0029` on launch-prep tip) and unchanged baseline hashes.
+- [ ] `app` table count unchanged by `0029` (Phase 13 tip after `0028` was 229); 0 tables in `public`; `drizzle` schema holds only the journal.
 - [ ] Role probes: `retro_api_runtime` cannot `UPDATE`/`DELETE` `audit_logs`, `security_events`, ledger tables; `retro_worker_runtime` has no access to credentials/MFA/session token hashes; `retro_ops_readonly` is read-only (`default_transaction_read_only = on`) and PII-free; `search_path = app, pg_catalog`; no privileges for `PUBLIC`/`anon`/`authenticated`/`service_role`.
 - [ ] `GET /v1/health/ready` 200; `/admin/infrastructure` shows applied migration count and database `ok`.
 - [ ] Maintenance flags restored (registration/finance locks stay locked outside local/test; **public registration and finance activation remain disabled**).

@@ -29,7 +29,7 @@
 ### 1.1 Outline (scaffold only)
 
 - Who we are `[ENTITY]`, contact `[CONTACT]`, governing law/venue `[JURISDICTION]`.
-- Eligibility: **16+** minimum age; 16–17 accounts receive restricted capabilities; adult-gated features require adult status (see §4).
+- Eligibility: **16+** minimum age enforced from a **self-declared** date of birth (server-side); self-declaration is **not** age verification. 16–17 accounts receive restricted capabilities; adult-gated features require **verified** adult status from a future assurance path (see §4) — not from DOB alone.
 - Account responsibilities: accurate information, credential security, MFA availability, one-account rules, staff accounts never created via public registration.
 - Invite-only access during controlled launch; invitations are non-transferable and revocable; invitations never waive age, email, anti-bot or terms acceptance.
 - User content: ownership, licence granted to the platform to host/display, moderation rights, removal, takedown process.
@@ -67,7 +67,7 @@
 - Categories of data collected (see `DATA_PROCESSING_INVENTORY.md`): account/credentials, date of birth and age state, sessions and device summary, security events, profile content, messages, moderation evidence, notifications, transactional email, analytics aggregates, consent records, invite tokens (hashed).
 - Purposes and **legal bases** per category `[COUNSEL]`.
 - **Server-side moderation disclosure** (required by `DECISION_REGISTER.md` `LEGAL-PRIVACY` note): automated and human review of content, including content in private messaging where a report or safety signal triggers review, and exactly which automated checks run.
-- Processors/sub-processors (proposed set only; none contracted): Vercel, Fly.io, Supabase, Cloudflare (R2/WAF/Turnstile), Resend, Sentry, Better Stack, age-assurance vendor, moderation vendor(s). **Each is Proposed or Unset; list only vendors actually engaged at publication time.**
+- Processors/sub-processors (proposed set only; none contracted): Vercel (web), Railway (API/worker/sandbox/Redis), Supabase (Postgres), Cloudflare (R2/WAF/Turnstile), Resend, Sentry, Better Stack, age-assurance vendor, moderation vendor(s). Fly.io remains a documented legacy alternative. **Each is Proposed or Unset; list only vendors actually engaged at publication time.**
 - International transfers `[COUNSEL]`.
 - Retention periods → **Unset**; do not publish numbers until owner/counsel ratify `RETENTION`, `SAFETY-EVIDENCE-RETENTION`, `ABUSE-SIGNAL-RETENTION`, `MEDIA-RETENTION-WINDOWS`, `AUTH-TELEMETRY-RETENTION`, `BACKUP-RETENTION`.
 - User rights (access, rectification, erasure, portability, objection, restriction) and the request process; response timelines `[COUNSEL]`.
@@ -121,13 +121,16 @@
 
 ---
 
-## 4. Age Policy (PRR #11, #17; `AGE-ASSURANCE-PROVIDER` Unset)
+## 4. Age Policy (PRR #11, #17; `AGE-REGISTRATION-SELF-DECLARED-16PLUS` Accepted; `AGE-ASSURANCE-PROVIDER` Unset)
 
 ### 4.1 Facts to reflect (repository, local/CI)
 
-- Service is **16+**; date of birth is collected and a server-side age is computed; DOB alone is **self-declared**, never `verified` (`AGE_ASSURANCE_ARCHITECTURE.md`).
+- Service is **16+**. Owner-accepted registration model: **self-declared DOB + server-side 16+ enforcement** (`AGE-REGISTRATION-SELF-DECLARED-16PLUS`). DOB alone is **self-declared**, never `verified` (`AGE_ASSURANCE_ARCHITECTURE.md`).
+- Members cannot self-serve change DOB after registration; staff corrections use audited `age.dob.correct` only and cannot relax adult gates without verified evidence.
 - 16–17 accounts are fail-closed for adult-gated capabilities and have minor-specific protections (for example friend-request and discovery restrictions).
-- No age-assurance vendor is selected or activated. Shortlist (Proposed, not chosen): Yoti, Persona, Veriff.
+- Reports that a user is under 16 use dedicated moderation category `underage_account` (human review; **no auto-ban** on report alone) — distinct from CSAM/`child_exploitation` paths.
+- No age-assurance vendor is selected or activated for **verified** unlock. Shortlist (Proposed, not chosen): Yoti, Persona, Veriff. **Counsel must advise** where self-declaration is insufficient for launch jurisdictions.
+- Sub-processors (proposed): prefer accurate hosting names (Vercel web, Railway backends, Supabase Postgres, etc.) when policies are counsel-published.
 
 ### 4.2 Outline (scaffold only)
 

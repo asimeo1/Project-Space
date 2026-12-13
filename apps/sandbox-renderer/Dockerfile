@@ -45,5 +45,5 @@ USER 10001:10001
 EXPOSE 3005
 # GET /health is served by the renderer itself and performs no upstream/API call.
 HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.SANDBOX_PORT||3005)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+  CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||process.env.SANDBOX_PORT||3005)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "dist/server.js"]

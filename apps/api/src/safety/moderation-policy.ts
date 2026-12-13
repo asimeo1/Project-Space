@@ -25,6 +25,7 @@ export type ViolationCategory =
   | "illegal_drug_distribution"
   | "criminal_recruitment"
   | "child_exploitation"
+  | "underage_account"
   | "other_policy";
 
 export type ModerationSeverityClass = "non_actionable" | "moderate" | "critical";
@@ -184,6 +185,14 @@ export const VIOLATION_POLICY_CATALOGUE: readonly ViolationPolicyDefinition[] = 
     punishmentAllowed: true,
     description:
       "Child exploitation / CSAM — immediate protective quarantine & specialist reporting workflow.",
+  },
+  {
+    category: "underage_account",
+    severityClass: "moderate",
+    defaultPriority: "high",
+    punishmentAllowed: true,
+    description:
+      "Suspected account belonging to a user under 16 — human age/eligibility review only; never auto-ban from a member report alone.",
   },
   {
     category: "other_policy",

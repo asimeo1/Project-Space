@@ -1,8 +1,8 @@
-# Infrastructure Budget (Phase 13)
+# Infrastructure Budget (Phase 13 + Railway prep)
 
-**As of:** **2026-12** (prepared 2026-12-12) · **Branch:** `phase-13-final-platform-assurance`
-**Status:** **Estimates only. Proposed / unverified.** Supports `INFRA-BUDGET` (**Unset**) and `HOST-PROVIDER` (**Unset**). Nothing is Accepted, purchased, or quoted.
-**Builds on:** [`INFRASTRUCTURE_COST_MODEL.md`](INFRASTRUCTURE_COST_MODEL.md) (Phase 12) — this document maps that model onto the Phase 13 Proposed stack and adds scale scenarios. **It does not replace it and does not verify any price.**
+**As of:** **2026-12-13** · **Branch:** `launch/railway-staging-preparation`  
+**Status:** **Estimates only. Proposed / unverified.** Supports `INFRA-BUDGET` (**Unset**) and `HOST-PROVIDER` (**Proposed:** Vercel web + Railway backends). Nothing is Accepted, purchased, or quoted. **No new paid monitoring** in this prep (Sentry/Better Stack remain deferred).  
+**Builds on:** [`INFRASTRUCTURE_COST_MODEL.md`](INFRASTRUCTURE_COST_MODEL.md) (Phase 12) — remapped to Railway-first backends. **It does not replace it and does not verify any price.**
 
 > ## How to read this document
 >
@@ -20,9 +20,9 @@
 | Line | Proposed vendor | Pricing model (general; **Unverified**) | Price today |
 |---|---|---|---|
 | Web hosting | Vercel (Next.js `apps/web`) | Per-seat/team plan + usage (bandwidth, function/compute, builds); free/hobby tiers may restrict commercial use — **check terms** | **Unknown** |
-| API + workers + sandbox | Fly.io (Railway alt.) | Per-VM size × uptime, volumes, bandwidth, IPs; scale-to-zero optional | **Unknown** |
+| API + workers + sandbox | **Railway** (`space-api`, `space-worker`, `space-sandbox`); Fly samples legacy | Per-service compute × uptime, volumes, bandwidth; lean ~shared-cpu-1x / ~1GB class as **estimate only** | **Unknown** |
 | Database | Supabase Postgres (kept) | Plan + compute size + storage + optional PITR add-on + egress | **Unknown** (current hosted baseline: Micro compute, no paid add-ons, plan price not recorded) |
-| Redis (TLS + Lua + persistence) | Redis Cloud / Fly-hosted Redis (candidate) | Memory size/throughput tier | **Unknown** |
+| Redis (AUTH + Lua + persistence; private) | **Railway Redis** (`space-redis`) Proposed; verify Lua/pubsub before Accept | Plugin / memory tier | **Unknown** |
 | Object storage | Cloudflare R2 | Storage GB-month + operation classes; egress marketed as free (**Unverified**) | **Unknown** |
 | CDN / WAF / DNS | Cloudflare | Free → paid plans | **Unknown** |
 | Transactional email | Resend | Monthly volume tiers | **Unknown** |
@@ -51,10 +51,10 @@ Source: Phase 12 `INFRASTRUCTURE_COST_MODEL.md`. Phase 13 changes **only the ven
 
 | Component | Lean | Growth | HA | Phase 13 mapping / note |
 |---|---|---|---|---|
-| Compute (web + API + worker + sandbox; prod + staging) | 40–120 | 200–800 | **Unknown** | Vercel (web) + Fly.io (API/worker/sandbox). Splitting web onto Vercel may add a per-seat/plan cost not in the Phase 12 range — **gap** |
+| Compute (web + API + worker + sandbox; prod + staging) | 40–120 | 200–800 | **Unknown** | Vercel (web) + Railway (API/worker/sandbox). Splitting web onto Vercel may add a per-seat/plan cost not in the Phase 12 range — **gap** |
 | PostgreSQL (prod + staging) | 20–80 | 100–400 | **Unknown** | Supabase; two projects (staging/prod) |
 | Backups / PITR | Unknown | Unknown | Unknown | Add-on price unverified |
-| Redis (TLS + persistence) | 10–40 | 50–200 | **Unknown** | Must support Lua |
+| Redis (private + persistence) | 10–40 | 50–200 | **Unknown** | Must support Lua + pub/sub; never public TCP |
 | Object storage + egress | 5–30 | 50–400 | Unknown | R2; media growth is the driver |
 | CDN / WAF / DNS | 0–20 | 20–200 | Unknown | Cloudflare |
 | Transactional email | 0–20 | 20–150 | Unknown | Resend |

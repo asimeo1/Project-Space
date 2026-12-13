@@ -21,9 +21,10 @@
 |---|---|---|---|
 | **Fly Redis / Upstash Redis** (evaluate carefully) | Convenient with Fly topology | Confirm Lua + pub/sub parity; some serverless Redis offerings restrict Lua | **Unknown** — verify official pricing before purchase |
 | **Redis Cloud** | Full Redis feature set | Separate vendor account | **Unknown** |
-| **Railway Redis / Render Redis** | Simple colocated add-on | Confirm TLS + Lua | **Unknown** |
+| **Railway Redis** (`space-redis`) | Colocated with Proposed Railway backends; private by default | Confirm AUTH + Lua + pub/sub; **never** enable Public Access / TCP proxy | **Unknown** |
+| Redis Cloud / Fly Redis / Render Redis | Full-featured or colocated alternatives | Confirm TLS + Lua + pub/sub | **Unknown** |
 
-**Recommendation (Proposed):** prefer a full-featured managed Redis with TLS + Lua (Redis Cloud or Fly Redis after capability verification) over Lua-limited serverless tiers. Do not choose solely on free-tier marketing.
+**Recommendation (Proposed):** **Railway Redis** for the Vercel+Railway topology (`REDIS-PROVIDER` Proposed), after verifying Lua atomic scripts and pub/sub. Prefer full-featured Redis over Lua-limited serverless tiers. Do not choose solely on free-tier marketing. See `RAILWAY_DEPLOYMENT_RUNBOOK.md`.
 
 ## Activation prerequisites
 

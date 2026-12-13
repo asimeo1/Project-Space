@@ -1,29 +1,31 @@
-# Deploy Topology — Phase 13 (Proposed samples only)
+# Deploy Topology — Railway staging prep (Proposed samples only)
 
 **Status:** Proposed design + committed samples. **Nothing provisioned or deployed.**  
-**Branch:** `phase-13-final-platform-assurance`  
-**Related:** `PRODUCTION_ACTIVATION_MATRIX.md`, `deploy/fly/*.fly.toml.sample`, `vercel.json`, `runbooks/REDIS_MANAGED_EVALUATION.md`
+**Branch:** `launch/railway-staging-preparation`  
+**Related:** `PRODUCTION_ACTIVATION_MATRIX.md`, `docs/RAILWAY_DEPLOYMENT_RUNBOOK.md`, `deploy/railway/*`, `deploy/fly/*.fly.toml.sample` (legacy), `vercel.json`, `runbooks/REDIS_MANAGED_EVALUATION.md`
 
 ## Process split
 
 | Process | Host (Proposed) | Why separate | Sample / config |
 |---|---|---|---|
 | Next.js web (`apps/web`) | **Vercel** | SSR/static edge fit; no persistent WS/FFmpeg | `vercel.json`, `docs/VERCEL_DEPLOYMENT_RUNBOOK.md` |
-| NestJS API + Socket.IO | **Fly.io** (Railway alt.) | Persistent WebSockets, Redis adapter, long-lived connections | `deploy/fly/api.fly.toml.sample` |
-| Background workers | **Fly.io** (separate app) | Outbox, moderation, retention, finance synthetic, heartbeats | `deploy/fly/worker.fly.toml.sample` |
-| Sandbox renderer | **Fly.io** (separate app, separate eTLD) | Isolation boundary for Profile Studio HTML/CSS | `deploy/fly/sandbox.fly.toml.sample` |
+| NestJS API + Socket.IO | **Railway `space-api`** | Persistent WebSockets, Redis adapter, long-lived connections | `deploy/railway/space-api.env.sample`, `RAILWAY_DEPLOYMENT_RUNBOOK.md` |
+| Background workers | **Railway `space-worker`** | Outbox, moderation, retention, finance synthetic, heartbeats | `deploy/railway/space-worker.env.sample` |
+| Sandbox renderer | **Railway `space-sandbox`** (separate eTLD) | Isolation boundary for Profile Studio HTML/CSS | `deploy/railway/space-sandbox.env.sample`; `SANDBOX-DOMAIN` **Unset** |
 | Postgres | **Supabase** (existing) | Auth/RBAC/schema preserved; no Supabase Auth/SDK | `docs/SUPABASE_MIGRATION_RUNBOOK.md` |
-| Redis | Managed (TLS + Lua + pub/sub) | Rate limit + Socket.IO adapter | `docs/runbooks/REDIS_MANAGED_EVALUATION.md` |
+| Redis | **Railway `space-redis`** (Proposed; Lua/pubsub verify pending) | Rate limit + Socket.IO adapter; **never** public TCP | `deploy/railway/space-redis.notes.md` |
 | Object storage | Cloudflare R2 (S3 API) | Quarantine / public / private / evidence | `docs/STORAGE_PROVIDER_EVALUATION.md` |
 | Email | Resend adapter (inactive without secrets) | Transactional outbox | `docs/RESEND_SETUP_RUNBOOK.md` |
 
 ```text
 Users → Vercel (web)
-         └─ same-origin rewrite /api → Fly API
-Users → Sandbox renderer (separate eTLD)
-API  → Supabase Postgres + Managed Redis + R2
-Worker → same backends + Resend outbox transport
+         └─ same-origin rewrite /api → space-api (Railway)
+Users → space-sandbox (Railway, separate eTLD+1 only)
+space-api / space-worker → Supabase Postgres + space-redis (private)
+space-api ── signed render only ──► space-sandbox
 ```
+
+Fly.io samples under `deploy/fly/` remain as a **legacy alternative**; Decision Register `HOST-PROVIDER` Proposed value is Vercel + Railway.
 
 ## Worker inventory (single worker process today)
 
@@ -38,7 +40,7 @@ Local/CI runs one `apps/worker` process that hosts multiple loops. Production ma
 | Heartbeat (60s) | `ops_structured_events` liveness | External monitor detects gap |
 | Finance synthetic / hold release | Local/test only paths | Production gated Unset |
 
-Heartbeats, leases, and DLQ already exist in code. Hosted resource sizing is **Unknown** until staging load is measured; sample VMs use `shared-cpu-1x` / 1GB as a Lean starting point only.
+Heartbeats, leases, and DLQ already exist in code. Hosted resource sizing is **Unknown** until staging load is measured; lean Railway sizes aligned with Fly `shared-cpu-1x` / ~1GB are **estimates only**.
 
 ## Realtime multi-instance requirements
 
@@ -49,7 +51,7 @@ Heartbeats, leases, and DLQ already exist in code. Hosted resource sizing is **U
 
 ## Staging vs production isolation
 
-- Separate Vercel projects, Fly orgs/apps, Supabase projects, Redis instances, R2 buckets, Resend keys, monitoring projects.
+- Separate Vercel projects, Railway environments (and preferably a **dedicated Railway workspace** before production secrets — see `RAILWAY_DEPLOYMENT_RUNBOOK.md` §8), Supabase projects, Redis instances, R2 buckets, Resend keys, monitoring projects.
 - Preview deployments must not use production DB or finance credentials (`VERCEL_DEPLOYMENT_RUNBOOK.md`).
 - `APP_ENV=staging|production` refuses local providers (Mailpit, synthetic age, loopback Redis) per Phase 12 guards.
 

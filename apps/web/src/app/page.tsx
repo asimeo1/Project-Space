@@ -266,7 +266,9 @@ export default function HomePage() {
               </div>
               <p className="retro-help" style={{ margin: 0 }}>
                 Customize your profile, connect with Friends and Top Friends, share blogs and
-                bulletins, and explore community forums with built-in privacy and safety tools.
+                bulletins, and explore community forums with built-in privacy and safety tools. This
+                community is 16+; date of birth at sign-up is self-declared and does not verify
+                adult status.
               </p>
             </div>
           </div>

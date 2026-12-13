@@ -21,16 +21,16 @@ export const RESTRICTED_ACCOUNT_STATES: Record<RestrictedAccountStateKind, Restr
   },
   age_assurance_pending: {
     heading: "Age Assurance Pending",
-    summary: "Additional age verification is required before normal sign-in can be granted.",
+    summary: "Additional verified age assurance is required before normal sign-in can be granted.",
     guidance:
-      "Adult capabilities are never granted from a self-declared date of birth alone. Your account remains restricted until age assurance completes.",
+      "Registration uses a self-declared date of birth only. Adult capabilities are never granted from self-declaration. Your account remains restricted until a verified age-assurance path completes.",
     tone: "info",
   },
   age_restricted: {
     heading: "Age Eligibility Restriction",
-    summary: "This account does not currently meet the minimum age eligibility requirements.",
+    summary: "This account does not currently meet the platform’s 16+ eligibility requirements.",
     guidance:
-      "Accounts below the platform minimum age cannot be activated. No platform access is granted.",
+      "Accounts below the 16+ minimum cannot be activated. Self-declared dates of birth that evaluate under 16 receive no platform access.",
     tone: "error",
   },
   suspended: {
@@ -97,7 +97,7 @@ export const RESTRICTED_ACCOUNT_STATES: Record<RestrictedAccountStateKind, Restr
     heading: "Public Registration Currently Closed",
     summary: "New account registration is disabled in this environment.",
     guidance:
-      "Public sign-ups remain closed until safety, age-assurance, and launch prerequisites are approved. Existing authorised accounts may sign in normally.",
+      "Public sign-ups remain closed until safety, legal age-assurance (where required), and launch prerequisites are approved. The service is 16+ with self-declared DOB at registration. Existing authorised accounts may sign in normally.",
     tone: "info",
     actionHref: "/login",
     actionLabel: "Go to Sign In",

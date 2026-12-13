@@ -1,8 +1,8 @@
 # Controlled Launch Plan (Stages 0–7)
 
-**Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
-**Status:** **Proposed plan — not approved, not started beyond Stage 0.** Every stage transition requires an **explicit, recorded owner authorisation**. Numeric caps and durations are **placeholders** for the owner to set.
-**Related:** [`PRODUCTION_ACTIVATION_MATRIX.md`](PRODUCTION_ACTIVATION_MATRIX.md) · [`PRODUCTION_READINESS_REGISTER.md`](PRODUCTION_READINESS_REGISTER.md) · `docs/runbooks/` · `docs/CHILD_SAFETY.md`
+**Project:** Project Space · **Branch:** `launch/railway-staging-preparation` · **Updated:** 2026-12-13  
+**Status:** **Proposed plan — not approved, not started beyond Stage 0.** Every stage transition requires an **explicit, recorded owner authorisation**. Numeric caps and durations are **placeholders** for the owner to set. Railway staging prep is **documentation/artifacts only** (G02 Not activated).  
+**Related:** [`PRODUCTION_ACTIVATION_MATRIX.md`](PRODUCTION_ACTIVATION_MATRIX.md) · [`PRODUCTION_READINESS_REGISTER.md`](PRODUCTION_READINESS_REGISTER.md) · [`RAILWAY_DEPLOYMENT_RUNBOOK.md`](RAILWAY_DEPLOYMENT_RUNBOOK.md) · `docs/runbooks/` · `docs/CHILD_SAFETY.md`
 
 > ## Rules of the plan
 >
@@ -11,7 +11,7 @@
 > 3. **Passing CI or a stage checklist is not a production-readiness declaration.** Readiness is the owner's call on external evidence.
 > 4. **Safety before scale.** Moderation, age gates, rate limits, audit and reporting capacity must exist for the stage's population *before* admitting it.
 > 5. **Every stage has an immediate rollback** (§Rollback): close intake via maintenance flags, revoke outstanding invites, keep existing members safe.
-> 6. **Minors:** the platform is 16+. 16–17 accounts carry fail-closed protections. Age-assurance vendor activation is required before adult-gated features are offered to anyone beyond staff/test accounts.
+> 6. **Minors:** the platform is 16+ with **Accepted** self-declared DOB registration (`AGE-REGISTRATION-SELF-DECLARED-16PLUS`). 16–17 accounts carry fail-closed protections. **Verified** age-assurance vendor activation (`AGE-ASSURANCE-PROVIDER` Unset) is required before adult-gated features; self-declaration never unlocks them. Legal counsel remains an external blocker wherever stronger assurance is required for public launch.
 > 7. **Prohibited at every stage unless separately authorised:** real-money payments, public registration, advertising/marketing push, uncontrolled link sharing of invites.
 
 ---
@@ -20,8 +20,8 @@
 
 | Stage | Name | Population | Registration | Finance | Hosting |
 |---|---|---|---|---|---|
-| **0** | Local / CI baseline *(current)* | Developers | Local only | Synthetic only | Docker/local; hosted Supabase at `0000`–`0003` |
-| **1** | Private staging | Owner + named staff | Staff invites only | Disabled | Separate staging env |
+| **0** | Local / CI baseline *(current)* | Developers | Local only | Synthetic only | Docker/local; hosted Supabase at `0000`–`0003`; Railway/Vercel samples only |
+| **1** | Private staging | Owner + named staff | Staff invites only | Disabled | Separate staging: Vercel web + Railway backends + managed Redis (see G01/G02/G04) |
 | **2** | Closed alpha | Trusted invitees (placeholder cap ≈ 25) | Invite-only | Disabled | Staging-grade production env, `APP_ENV=production` |
 | **3** | Invite beta | Placeholder cap ≈ 150 | Invite-only | Disabled | Production |
 | **4** | Wide invite beta | Placeholder cap ≈ 1,000 | Invite-only (member invites allowed, capped) | Disabled | Production, moderation staffed |
@@ -37,10 +37,10 @@ Stages 6 and 7 are **independent decisions**; Stage 7 may follow or precede Stag
 
 | Item | Detail |
 |---|---|
-| **Entry** | Repository state at `v0.14.0-production-infrastructure` + Phase 13 branch work |
-| **What exists** | Local Docker infra; CI on PG 16/17, Redis 7.4, Mailpit; synthetic providers; `PUBLIC_REGISTRATION_ENABLED=false` |
-| **What does not** | Any hosted service beyond the Supabase baseline (`0000`–`0003`, no application running) |
-| **Exit criteria** | Owner reviews Phase 13 acceptance report; answers or defers `OWNER_DECISION_PACKAGE_PHASE_13.md`; authorises building **Stage 1** |
+| **Entry** | Repository state at `v0.15.0-final-platform-assurance` + `launch/railway-staging-preparation` artifacts |
+| **What exists** | Local Docker infra; CI on PG 16/17, Redis 7.4, Mailpit; synthetic providers; `PUBLIC_REGISTRATION_ENABLED=false`; Railway/Vercel runbooks + samples |
+| **What does not** | Any Railway/Vercel deploy from agents; hosted migrations beyond `0000`–`0003` |
+| **Exit criteria** | Owner reviews Phase 13 acceptance + Railway prep report; answers or defers `OWNER_DECISION_PACKAGE_PHASE_13.md`; authorises building **Stage 1** |
 | **Owner authorisation required** | Yes — to start any paid/hosted provisioning |
 | **Rollback** | N/A (nothing hosted) |
 
@@ -49,7 +49,7 @@ Stages 6 and 7 are **independent decisions**; Stage 7 may follow or precede Stag
 | Item | Detail |
 |---|---|
 | **Purpose** | Prove the hosted topology and runbooks; no external users |
-| **Entry criteria** | Decisions recorded for `HOST-PROVIDER`, `BRAND-DOMAIN` (or an internal hostname plan), `SANDBOX-DOMAIN`, `INFRA-BUDGET` cap; separate staging accounts/projects/credentials (PRR #2); hosted staging Postgres migrated per `SUPABASE_MIGRATION_RUNBOOK.md` (PRR #1) after backup + restore proof (PRR #3/#4); managed Redis with TLS+Lua (PRR #6); R2 staging buckets (PRR #7); staff MFA KMS (PRR #12/#13); email provider on staging (PRR #8) |
+| **Entry criteria** | Decisions recorded for `HOST-PROVIDER` (Vercel+Railway Proposed), `REDIS-PROVIDER`, `BRAND-DOMAIN` (or an internal hostname plan), `SANDBOX-DOMAIN`, `INFRA-BUDGET` cap; prefer dedicated Railway workspace before production secrets; separate staging accounts/projects/credentials (PRR #2); hosted staging Postgres migrated per `SUPABASE_MIGRATION_RUNBOOK.md` (PRR #1) after backup + restore proof (PRR #3/#4); managed Redis with Lua+pubsub (PRR #6 / G04); R2 staging buckets (PRR #7); staff MFA KMS (PRR #12/#13); email provider on staging (PRR #8) |
 | **Enabled** | Staff accounts only; admin console; synthetic data; monitoring on staging (PRR #24 basics) |
 | **Disabled** | Public registration; payments; real moderation vendors optional; adult features |
 | **Verification** | Deployment rehearsal (`runbooks/DEPLOYMENT_REHEARSAL.md`); cookie/CSRF/IP-trust checks across Vercel↔API (`FINAL_SECURITY_AUDIT.md` R-01); production-like load smoke; alert test (stage down → alert received) |

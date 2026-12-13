@@ -1,0 +1,203 @@
+# Railway Deployment Runbook (API / worker / sandbox / Redis)
+
+**Project:** Project Space · **Branch:** `launch/railway-staging-preparation` · **Prepared:** 2026-12  
+**Status:** **Draft, owner-executable dashboard checklist. NOT provisioned. NOT deployed.**  
+**Related:** `deploy/railway/*`, `docs/DEPLOY_TOPOLOGY.md`, `docs/PRODUCTION_ACTIVATION_MATRIX.md` (G02), `docs/VERCEL_DEPLOYMENT_RUNBOOK.md`, `docs/SANDBOX_THREAT_MODEL.md`
+
+> ## Hard boundaries
+>
+> - Agents do **not** create Railway services, connect billing, inject secrets, enable GitHub auto-deploy, or run `railway` CLI against live projects.
+> - This runbook does **not** authorize public registration, finance activation, Resend activation, hosted Supabase migration, or production DNS.
+> - Prefer **dashboard settings + these samples** over Config-as-Code. Railway’s newer Config-as-Code is opt-in / evolving — do not treat repo samples as applied IaC.
+> - Fly samples under `deploy/fly/` had historical PORT / `main.js` mismatches; Railway must use `PORT` injection, `dist/main.mjs` (API/worker), `dist/server.js` (sandbox), health `/v1/health` + readiness `/v1/health/ready` (API), `/health` (sandbox).
+
+---
+
+## 1. Locked topology (owner brief)
+
+| Component | Host | Notes |
+|---|---|---|
+| Next.js web (`apps/web`) | **Vercel** | See `VERCEL_DEPLOYMENT_RUNBOOK.md`; `/api` rewrite → `space-api` |
+| NestJS API + Socket.IO | Railway **`space-api`** | Public HTTPS; `API_HOST=0.0.0.0`; private Redis |
+| Background worker | Railway **`space-worker`** | **No** public domain; single replica initially |
+| Sandbox renderer | Railway **`space-sandbox`** | Public only on **separate eTLD+1**; credential-free |
+| Redis | Railway **`space-redis`** | **Never** public TCP |
+| Postgres | Existing **Supabase** | Do **not** migrate schema from this runbook |
+| Email | Resend (inactive) | Do not activate here |
+| Object storage / antibot | R2 / Turnstile **Proposed** | Not purchased here |
+| Monitoring | Sentry / Better Stack **deferred** | No new paid monitoring in this prep |
+
+```text
+Users → Vercel (web)
+         └─ same-origin rewrite /api → space-api (Railway, public HTTPS)
+Users → space-sandbox (Railway, separate eTLD+1 only)
+space-api / space-worker → Supabase Postgres + space-redis (private)
+space-api ── signed render only ──► space-sandbox
+```
+
+### Dashboard IDs (owner checklist)
+
+| Resource | ID / name |
+|---|---|
+| Railway project | `983e1f7a-…` (complete in dashboard; do not paste live secrets into git) |
+| Staging environment | `d4c83694-…` |
+| Production environment | Separate env within project or dedicated workspace (see §8) — **do not** share staging secrets |
+
+Region: prefer **EU** near the existing Supabase region.
+
+---
+
+## 2. Per-service dashboard checklist
+
+Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sandbox`**.
+
+### 2.1 `space-redis` (plugin)
+
+- [ ] Add Railway Redis plugin named exactly `space-redis` in the **staging** environment.
+- [ ] Confirm **Public Access / TCP proxy is OFF**.
+- [ ] Confirm private `REDIS_URL` is available for variable references (`${{space-redis.REDIS_URL}}`).
+- [ ] Enable persistence / volume per plugin defaults; note eviction policy.
+- [ ] **Do not** attach a public domain.
+
+### 2.2 `space-api`
+
+- [ ] Create service named exactly `space-api`.
+- [ ] Connect GitHub repo; set **Dockerfile path** = `apps/api/Dockerfile`.
+- [ ] **Root Directory** = empty (monorepo root = build context).
+- [ ] Watch paths / auto-deploy: **OFF** until owner authorizes (prefer **manual** first staging deploy).
+- [ ] Generate domain (HTTPS). Record origin for Vercel `API_INTERNAL_ORIGIN`.
+- [ ] Health check path: `/v1/health` (liveness). After boot, verify `/v1/health/ready` manually.
+- [ ] Variables: copy checklist from `deploy/railway/space-api.env.sample` (no secret values in git).
+  - Required bind: `API_HOST=0.0.0.0`; rely on Railway `PORT`.
+  - `REDIS_URL=${{space-redis.REDIS_URL}}`
+  - Staging Supabase `DATABASE_URL` only (not production).
+  - `PUBLIC_REGISTRATION_ENABLED=false`, `INVITE_ONLY_REGISTRATION_ENABLED=false` until launch gates.
+- [ ] Confirm WebSockets / Socket.IO work through Railway HTTPS proxy (sticky or Redis adapter).
+- [ ] Lean size estimate only: ~shared-cpu-1x / ~1GB class (align with Fly samples — **not** a purchase commitment).
+
+### 2.3 `space-worker`
+
+- [ ] Create service named exactly `space-worker`.
+- [ ] Dockerfile path = `apps/worker/Dockerfile`; Root Directory empty.
+- [ ] **No public domain.**
+- [ ] Auto-deploy OFF until authorized; manual first deploy.
+- [ ] Variables from `deploy/railway/space-worker.env.sample`.
+- [ ] Restart policy: restart on failure; observe structured `worker_ready` / heartbeat logs (no HTTP health).
+- [ ] Replicas: **1** initially.
+
+### 2.4 `space-sandbox`
+
+- [ ] Create service named exactly `space-sandbox`.
+- [ ] Dockerfile path = `apps/sandbox-renderer/Dockerfile`; Root Directory empty.
+- [ ] Public hostname **only** after `SANDBOX-DOMAIN` is decided — must be a **different registrable domain** than the app (`packages/config` eTLD+1 check).
+- [ ] Variables from `deploy/railway/space-sandbox.env.sample` — **signing secret only**.
+- [ ] Confirm **absent**: database/redis URLs, session HMAC material, object-storage credentials, messaging/MFA/outbox key rings, Resend and payment credentials.
+- [ ] Health: `/health`.
+- [ ] Private Railway mesh alone is **insufficient** for the sandbox threat model — see §3.
+
+---
+
+## 3. Sandbox threat model vs Railway
+
+| Control | Required? | Railway private net alone? |
+|---|---|---|
+| Separate eTLD+1 public hostname | **Yes** (`SANDBOX-DOMAIN` Unset until owner decision) | **No** — private DNS ≠ browser origin isolation |
+| Credential-free process | **Yes** | **No** — mis-set vars defeat isolation |
+| API → sandbox only via signed render bundles | **Yes** | N/A — application control |
+| Fail-closed CSP / `sandbox=""` iframe | **Yes** | N/A — web + renderer |
+
+**`SANDBOX-DOMAIN` remains Unset.** Do not point staging sandbox at the same registrable domain as the web app.
+
+---
+
+## 4. GitHub auto-deploy controls
+
+- Prefer **manual Deploy** for the first staging pass.
+- Keep branch auto-deploy **off** until the owner explicitly authorizes a branch (this prep branch does not authorize production).
+- Rollback: Railway **deployment history → Redeploy** previous successful deployment (schema-compatible images only; do not roll forward hosted Supabase from this checklist).
+
+---
+
+## 5. Environment variable matrices (names only)
+
+Full templates: `deploy/railway/*.env.sample` and repo `.env.example` / `packages/config/src/server.ts`.
+
+| Variable family | `space-api` | `space-worker` | `space-sandbox` | `space-redis` |
+|---|---|---|---|---|
+| `PORT` (injected) | yes | n/a | yes | n/a |
+| `API_HOST` / `SANDBOX_HOST` = `0.0.0.0` | yes | n/a | yes | n/a |
+| `DATABASE_URL` | yes | yes | **forbidden** | n/a |
+| `REDIS_URL` (private) | yes | yes | **forbidden** | plugin |
+| Session / rate-limit / MFA / msg / outbox secrets | yes (as needed) | as needed | **forbidden** | n/a |
+| `SANDBOX_RENDER_SIGNING_*` | API may hold verifier/signer as designed | usually no | **yes (only privileged secret)** | n/a |
+| `PUBLIC_REGISTRATION_ENABLED` | `false` | `false` | n/a | n/a |
+| S3 / Resend / payments | only when Accepted | only when Accepted | **forbidden** | n/a |
+
+---
+
+## 6. Spending (estimates only)
+
+| Service | Lean starting class (estimate) | Notes |
+|---|---|---|
+| `space-api` | ~1 vCPU shared / ~1 GB | Aligns with Fly `shared-cpu-1x` / 1024mb sample |
+| `space-worker` | ~1 vCPU shared / ~1 GB | Single replica |
+| `space-sandbox` | ~0.5–1 GB | Smaller OK if CPU-light |
+| `space-redis` | plugin default | Confirm memory vs rate-limit key volume |
+
+Prices and plan limits are **Unknown** here — verify in Railway billing UI before purchase/scale. No agent purchases.
+
+---
+
+## 7. Deploy verification (owner, after first manual deploy)
+
+1. `space-redis` reachable only privately from `space-api`.
+2. `GET https://<space-api>/v1/health` → 200; `GET …/v1/health/ready` after deps up.
+3. Worker logs show ready/heartbeat; no public URL.
+4. Sandbox `/health` 200; confirm credential env empty; confirm distinct hostname plan.
+5. Vercel staging rewrite points at staging `space-api` only.
+6. Rate-limit fail-closed: with Redis stopped, auth-sensitive routes return `503` (not open).
+7. **Hard stops still in force:** no public registration, no hosted migrate beyond already-applied baseline, no Resend/payments activation, no production secrets in staging.
+
+---
+
+## 8. Shared Railway workspace security
+
+**Do not inspect other projects in the shared account from agents.** Documented risks only:
+
+### 8.1 Workspace roles (Railway Workspaces)
+
+| Role | Typical capabilities (verify in current Railway docs) |
+|---|---|
+| **Admin** | Manage workspace/project; view/modify variables and secrets |
+| **Member** | Project work including variable visibility/modification as permitted |
+| **Deployer** | Can auto-deploy via GitHub integration; **must not** be able to edit secrets |
+
+Treat **Admins and Members with variable access as having secret visibility** for projects they can open.
+
+### 8.2 Shared-account blast radius
+
+Project “Project Space” currently sits in a **shared Railway account/workspace with other projects**. Consequences:
+
+- **Billing** blast radius is shared (spend spikes, payment method).
+- **Admin** blast radius is shared: a workspace Admin who can access multiple projects can view those projects’ variables.
+- Until isolation improves, assume every workspace Admin is a secret custodian for Project Space.
+
+### 8.3 Recommendation (before real user data / production secrets)
+
+1. Transfer Project Space to a **dedicated Railway workspace**.
+2. Least-privilege membership; prefer Deployer for CI/CD bots where possible.
+3. Enforce **2FA** on all Admin/Member accounts.
+4. Keep staging and production as **separate environments** (already isolates private networks and variable scopes within a project) — still insufficient if workspace Admins are overly broad.
+5. Rotate any secret that may have been visible to shared-workspace Admins before production cutover.
+
+Staging vs production environments inside one project isolate private networking and variables **within** the project; they do **not** fix cross-project Admin visibility in a shared workspace.
+
+---
+
+## 9. Explicit non-goals
+
+- No Railway service creation via CLI/API from agents  
+- No credential use, no deploy, no merge/tag from this prep alone  
+- No hosted Supabase DDL  
+- No Resend / payments / moderation vendor / public registration activation  
+- No real-user invites

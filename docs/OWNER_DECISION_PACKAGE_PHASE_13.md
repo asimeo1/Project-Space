@@ -20,14 +20,14 @@
 
 | # | Decision | Register ID(s) | Today | Recommended (Proposed) | PRR |
 |---|---|---|---|---|---|
-| 1 | Web hosting | `HOST-PROVIDER` | Unset | **Vercel** for `apps/web` only | #2, #26 |
-| 2 | Backend hosting (API/WebSocket/workers/sandbox) | `HOST-PROVIDER`, `PROD-LIKE-TOPOLOGY` | Unset / Proposed | **Fly.io** (Railway alternative) | #2, #6, #30 |
+| 1 | Web hosting | `HOST-PROVIDER` | Proposed | **Vercel** for `apps/web` only | #2, #26 |
+| 2 | Backend hosting (API/WebSocket/workers/sandbox) | `HOST-PROVIDER`, `PROD-LIKE-TOPOLOGY` | Proposed | **Railway** (`space-api`, `space-worker`, `space-sandbox`); Fly samples legacy | #2, #6, #30 |
 | 3 | Database | `HOST-PROVIDER`, `BACKUP-RETENTION` | Unset / Proposed | **Keep Supabase Postgres** | #1, #3–#5 |
-| 4 | Hosted migration approval | `HOSTED-MIGRATION-APPROVAL` *(not yet in register)* | — | Register as **Unset**; owner approves per run | #1 |
+| 4 | Hosted migration approval | `HOSTED-MIGRATION-APPROVAL` | Unset | Owner approves per run | #1 |
 | 5 | Transactional email | `EMAIL-PROVIDER` | Proposed (Postmark) | **Resend** (Postmark superseded as preferred) | #8 |
 | 6 | Object storage | `STORAGE` | Proposed (R2) | **Cloudflare R2** | #7, #29, #31 |
-| 7 | Managed Redis | `HOST-PROVIDER` | Unset | **TLS + Lua + persistence**; Redis Cloud / Fly Redis candidates | #6 |
-| 8 | Monitoring & paging | `MONITORING-STACK` | Proposed | **Sentry + Better Stack** | #24, #36 |
+| 7 | Managed Redis | `REDIS-PROVIDER` | Proposed | **Railway Redis** (`space-redis`); verify Lua + pub/sub; never public TCP | #6 |
+| 8 | Monitoring & paging | `MONITORING-STACK` | Proposed | **Sentry + Better Stack** (deferred — no new paid monitoring in Railway prep) | #24, #36 |
 | 9 | Audit immutability | *(new)* `AUDIT-ARCHIVAL` | — | Hash chain + object-locked archive | #14 |
 | 10 | Age assurance | `AGE-ASSURANCE-PROVIDER` | Unset | **Provider-agnostic**; shortlist Yoti / Persona / Veriff | #11, #17 |
 | 11 | Moderation vendors & dictionaries | `MOD-AI-PROVIDER`, `MOD-OCR-IMAGE-MALWARE`, `MOD-FILTER-DICTIONARIES` | Unset | Escalation-only AI; AV **fail-closed**; no vendor named | #28 |
@@ -63,7 +63,7 @@ New register IDs suggested above (`HOSTED-MIGRATION-APPROVAL`, `AUDIT-ARCHIVAL`,
 | | |
 |---|---|
 | **Question** | Where do API, Socket.IO, workers and the sandbox renderer run? |
-| **Recommended (Proposed)** | **Fly.io** containers (API, worker, sandbox as separate apps), EU region near the database; **Railway** as documented alternative |
+| **Recommended (Proposed)** | **Railway** services `space-api`, `space-worker`, `space-sandbox` (+ `space-redis`), EU region near the database; prefer dedicated Railway workspace before production secrets; **Fly.io** samples retained as legacy alternative (`RAILWAY_DEPLOYMENT_RUNBOOK.md`) |
 | **Alternatives** | Other container PaaS; a VPS with Compose (cheaper, more ops/security burden); hyperscaler (most capable, most complex) |
 | **Why not serverless** | Persistent WebSockets, long-running workers, FFmpeg/chain monitors |
 | **Unknowns** | VM sizing for Argon2id memory; sticky-session/WebSocket behaviour; private networking to Supabase/Redis; worker multi-instance safety (`PRODUCTION_ACTIVATION_MATRIX.md` §3.1); pricing **Unknown** |
@@ -80,7 +80,7 @@ New register IDs suggested above (`HOSTED-MIGRATION-APPROVAL`, `AUDIT-ARCHIVAL`,
 
 ## 4. Hosted migration approval — `HOSTED-MIGRATION-APPROVAL`
 
-Hosted Supabase is still on `0000`–`0003`; `0004`–`0026` (and any Phase 13 migration) are local/CI only. **Recommended (Proposed):** register `HOSTED-MIGRATION-APPROVAL` as **Unset** and approve **each** hosted run explicitly (SHA, target, backup id, window). Prerequisites: verified backup + restore, local upgrade rehearsal, runbook read. **Owner action:** none now; approve at Stage 1.
+Hosted Supabase is still on `0000`–`0003`; `0004`–`0029` are local/CI only (journal through underage-report migration `0029`). **Recommended (Proposed):** keep `HOSTED-MIGRATION-APPROVAL` **Unset** and approve **each** hosted run explicitly (SHA, target, backup id, window). Prerequisites: verified backup + restore, local upgrade rehearsal, runbook read. **Owner action:** none now; approve at Stage 1.
 
 ## 5. Transactional email — `EMAIL-PROVIDER`
 
@@ -106,7 +106,7 @@ Hosted Supabase is still on `0000`–`0003`; `0004`–`0026` (and any Phase 13 m
 | | |
 |---|---|
 | **Requirement** | TLS, AUTH, **Lua scripting**, persistence, pub/sub (rate limiter fails closed `503` without Redis; Socket.IO adapter) |
-| **Recommended (Proposed)** | A managed Redis tier that verifiably supports the above (Redis Cloud or Fly-hosted Redis are candidates); **avoid** serverless/REST-only Redis that lacks Lua/pub-sub |
+| **Recommended (Proposed)** | **Railway Redis** (`space-redis`) colocated with backends; private network only; verify Lua + pub/sub before Accept; **avoid** serverless/REST-only Redis that lacks Lua/pub-sub |
 | **Unknowns** | Price; HA; failure behaviour |
 | **Owner action** | Choose vendor; accept a staging verification test before production |
 
@@ -204,7 +204,7 @@ Prerequisites only: **all PRR #1–#26 satisfied with evidence**, Controlled Lau
 | # | Item | Needed for | Phase 13 provides |
 |---|---|---|---|
 | 1 | Decision on domain(s) and registrar access | G01, G07, G13 | Runbooks |
-| 2 | Accounts: Vercel, Fly.io, Supabase (staging + prod), Redis vendor, Cloudflare (R2 + CDN), Resend, Sentry, Better Stack | Stage 1 | Runbooks/evaluations |
+| 2 | Accounts: Vercel, Railway (prefer dedicated workspace), Supabase (staging + prod), Redis (Railway plugin or Accepted alternative), Cloudflare (R2 + CDN), Resend; Sentry/Better Stack deferred until monitoring gate | Stage 1 | Runbooks/evaluations |
 | 3 | Budget cap + billing alerts | All | Budget model |
 | 4 | Legal counsel engaged | Stage 2 | Drafts + question list |
 | 5 | Named incident/on-call and moderation reviewers | Stage 2 | Runbooks, alert catalogue |
