@@ -22,14 +22,16 @@ function InviteContent() {
           <div className="retro-panel-body">
             <p style={{ marginTop: 0 }}>
               Project Space uses invite-only registration during controlled launch. Public
-              registration remains disabled until the owner explicitly authorizes it.
+              registration remains disabled until the owner explicitly authorizes it. The platform
+              is 16+ only: registration collects a self-declared date of birth (not a verified age
+              check). Adult-only features remain locked without verified age assurance.
             </p>
             {token ? (
               <div className="retro-alert retro-alert-success" role="status">
                 <p style={{ margin: "0 0 8px" }}>
                   An invitation token was detected in this link. Continue to registration to redeem
-                  it. Invitations never bypass age assurance, email verification, anti-bot checks,
-                  or Terms acceptance.
+                  it. Invitations never bypass the 16+ self-declared DOB gate, email verification,
+                  anti-bot checks, or Terms acceptance — and never grant verified-adult status.
                 </p>
                 <p style={{ margin: 0 }}>
                   <Link href={registerHref}>Continue to registration</Link>

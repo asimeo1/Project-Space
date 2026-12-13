@@ -1,7 +1,7 @@
 # Supabase Migration Runbook (hosted `0000`–`0003` → current)
 
 **Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
-**Status:** **Draft, owner-executable, NOT executed.** Hosted Supabase project `tiwkuxgetostpherkpsp` remains on the approved `v0.1.0-foundation` baseline: migrations **`0000`–`0003`**, 26 `app` tables. Local/CI Phase 13 branch expects `0000`–`0027` (28 journal rows) after `0027_phase13_launch_assurance.sql`; table count recorded in `PHASE_13_ACCEPTANCE_REPORT.md` (baseline before 0027 was **224** `app` tables).
+**Status:** **Draft, owner-executable, NOT executed.** Hosted Supabase project `tiwkuxgetostpherkpsp` remains on the approved `v0.1.0-foundation` baseline: migrations **`0000`–`0003`**, 26 `app` tables. Local/CI on `launch/railway-staging-preparation` expects journal **`0000`–`0029`** (30 rows) including `0029_underage_account_reports.sql` (**no new tables** — additive CHECK/index only). Hosted must **not** apply `0004`–`0029` without `HOSTED-MIGRATION-APPROVAL`.
 **Companion (authoritative procedure detail):** [`DATABASE_MIGRATION_RUNBOOK.md`](DATABASE_MIGRATION_RUNBOOK.md) (Phase 12) · [`DATABASE_OPERATIONS.md`](DATABASE_OPERATIONS.md) · [`SUPABASE_INTEGRATION_PLAN.md`](SUPABASE_INTEGRATION_PLAN.md) · [`runbooks/BACKUP_RESTORE.md`](runbooks/BACKUP_RESTORE.md)
 
 > ## Hard boundaries
@@ -10,7 +10,7 @@
 > - PRR #1 (hosted migrations) stays **Blocker** for Staging, Production and Public Registration until the owner executes and records this procedure.
 > - This runbook **adds no new rules** to `DATABASE_MIGRATION_RUNBOOK.md`; it is the Phase 13 owner checklist and the place where Supabase-specific unknowns are listed. If the two ever disagree, the stricter rule applies and the discrepancy is a documentation bug.
 > - Supabase product behaviour, limits and prices below are **Unverified** against live Supabase docs unless explicitly stated as repository facts.
-> - If Phase 13 adds a migration (for example for invite-only registration), the expected journal row count and table count change. **`docs/PHASE_13_ACCEPTANCE_REPORT.md` is the authority on final counts**; the figures here are the baseline (`0000`–`0026`, 27 rows, 224 tables).
+> - Journal/table counts drift as forward migrations land. Authority for Phase 13 tip counts: `PHASE_13_ACCEPTANCE_REPORT.md` / `DEVELOPMENT_PROGRESS.md`. Current launch-prep tip: **30** journal rows (`0000`–`0029`); hosted baseline remains **4** rows (`0000`–`0003`).
 
 ---
 
@@ -98,8 +98,8 @@ Rehearsal limits: it proves the SQL applies on **vanilla Postgres 16/17 in Docke
 
 | Check | Expected | Notes |
 |---|---|---|
-| Journal | 27 rows (`0000`–`0026`) [or per acceptance report if Phase 13 adds migrations]; baseline hashes unchanged | `pnpm db:status` |
-| Table counts | `app`: 224; `public`: 0; `drizzle`: journal only | Counts change if new migrations land |
+| Journal | 30 rows (`0000`–`0029`) on launch-prep tip [or per acceptance report]; baseline hashes for `0000`–`0003` unchanged | `pnpm db:status` |
+| Table counts | `app`: unchanged by `0029` (CHECK/index only); `public`: 0; `drizzle`: journal only | Confirm against tip after migrate |
 | Runtime privileges | `retro_api_runtime` cannot `UPDATE`/`DELETE` `audit_logs`, `security_events`, `evidence_access_history`, financial ledger tables; `retro_worker_runtime` has no access to credentials / MFA / session-token hashes | Four-role negative probes (`roles.integration.test.ts` logic; run equivalent SQL on hosted) |
 | Read-only role | `retro_ops_readonly` read-only, PII-free, `search_path = app, pg_catalog` | |
 | Default privileges | No grants to `PUBLIC`, `anon`, `authenticated`, `service_role` on `app` objects | **Supabase-specific — verify explicitly**; Supabase may install default privileges on `public`/others |

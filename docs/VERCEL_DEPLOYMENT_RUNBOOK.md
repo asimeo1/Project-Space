@@ -16,19 +16,19 @@
 
 ```
 Browser ──► Vercel (apps/web, Next.js 15)
-              │  /api/*  rewrite (server-side)  ─────►  Fly.io: Nest API (container)  ──► Supabase Postgres
-              │                                                      │                ──► Managed Redis (TLS+Lua)
-              │                                                      │                ──► Cloudflare R2
-Browser ──► Sandbox renderer (separate eTLD+1, Fly.io)   ◄── iframe sandbox="" from web pages
-Workers (Fly.io) ──► Supabase, Redis, R2, Resend (inactive until activated)
+              │  /api/*  rewrite (server-side)  ─────►  Railway space-api  ──► Supabase Postgres
+              │                                                      │     ──► space-redis (private)
+              │                                                      │     ──► Cloudflare R2
+Browser ──► Sandbox renderer (separate eTLD+1, Railway space-sandbox)   ◄── iframe sandbox="" from web pages
+Workers (Railway space-worker) ──► Supabase, Redis, R2, Resend (inactive until activated)
 ```
 
 | Component | Host (Proposed) | Reason |
 |---|---|---|
 | `apps/web` | Vercel | Next.js SSR/static; owner preference |
-| `apps/api` (+ Socket.IO) | Fly.io (Railway alternative) | Persistent connections; not suited to serverless functions |
-| `apps/worker` | Fly.io | Long-running processes, FFmpeg, chain monitors |
-| `apps/sandbox-renderer` | Fly.io, **separate registrable domain** | Origin isolation for untrusted user HTML/CSS (`SANDBOX-DOMAIN` Unset) |
+| `apps/api` (+ Socket.IO) | Railway `space-api` | Persistent connections; not suited to serverless functions |
+| `apps/worker` | Railway `space-worker` | Long-running processes, FFmpeg, chain monitors |
+| `apps/sandbox-renderer` | Railway `space-sandbox`, **separate registrable domain** | Origin isolation for untrusted user HTML/CSS (`SANDBOX-DOMAIN` Unset) |
 
 ## 2. Repository facts that drive the configuration
 
@@ -46,7 +46,7 @@ Workers (Fly.io) ──► Supabase, Redis, R2, Resend (inactive until activated
 
 - [ ] `BRAND-DOMAIN` decided (**Unset**). Without a domain, use only the platform's default preview hostname for internal rehearsal.
 - [ ] `SANDBOX-DOMAIN` decided — a **different registrable domain** from the app (**Unset**).
-- [ ] Staging API origin exists (Fly.io staging app) and is reachable over HTTPS. **Do not** point any Vercel project at a production API until the Production Activation Matrix gates are satisfied.
+- [ ] Staging API origin exists (Railway `space-api`) and is reachable over HTTPS. **Do not** point any Vercel project at a production API until the Production Activation Matrix gates are satisfied. See `RAILWAY_DEPLOYMENT_RUNBOOK.md`.
 - [ ] Staging Postgres/Redis/R2/Resend are **separate** from production; no shared credentials.
 - [ ] Owner has read `FINAL_SECURITY_AUDIT.md` SA-001 and R-01/R-02.
 
@@ -68,7 +68,7 @@ Principle: **the web app needs almost no environment.** At baseline the web sour
 | Variable | Scope | Value guidance | Secret? |
 |---|---|---|---|
 | `APP_ENV` | per project | `staging` on staging project; `production` only on the production project | No |
-| `API_INTERNAL_ORIGIN` | **build + runtime** | HTTPS origin of the matching Fly.io API (staging→staging) | No (origin only) |
+| `API_INTERNAL_ORIGIN` | **build + runtime** | HTTPS origin of the matching Railway `space-api` (staging→staging) | No (origin only) |
 | `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` | build | HTTPS origin of the sandbox renderer on the **separate** domain | No |
 | `PUBLIC_ORIGIN` | per project | The web origin | No |
 | `API_PUBLIC_PATH` | per project | `/api` (default) | No |

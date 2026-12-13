@@ -10,7 +10,8 @@ import { SANDBOX_POLICY_VERSION, createSandboxHandler } from "./render.js";
  * - Renders ONLY pre-sanitized HTML/CSS bundles fetched over HMAC-signed internal capability requests.
  * - Emits fail-closed CSP (`default-src 'none'; script-src 'none'; font-src 'none'; connect-src 'none'; form-action 'none'`).
  */
-const port = Number(process.env.SANDBOX_PORT ?? "3005");
+// Railway injects PORT; local/compose may set SANDBOX_PORT. Prefer PORT when present.
+const port = Number(process.env.PORT ?? process.env.SANDBOX_PORT ?? "3005");
 const host = process.env.SANDBOX_HOST ?? "127.0.0.1";
 const appEnv = process.env.APP_ENV ?? "local";
 const apiInternalOrigin = process.env.SANDBOX_API_INTERNAL_ORIGIN ?? "http://127.0.0.1:4000";

@@ -22,6 +22,30 @@ const STAFF_AUTH_PROOF: DobCorrectionAuthorizationProof = {
 describe("P1B-04 & REV1-01 deterministic age-eligibility, assurance, and effective-permission model", () => {
   const AS_OF = "2026-12-09";
 
+  it("owner 16+ self-declared registration never unlocks verified adult capabilities", () => {
+    // AGE-REGISTRATION-SELF-DECLARED-16PLUS: boundary day under 16 rejects; adult DOB stays self_declared.
+    const turns16Tomorrow = evaluateAgeState({
+      dateOfBirth: "2010-12-10",
+      asOfDate: AS_OF,
+      ageAssuranceStatus: "self_declared",
+    });
+    expect(turns16Tomorrow.ageEligibility).toBe("rejected_underage");
+    expect(turns16Tomorrow.ageAssuranceStatus).toBe("self_declared");
+    expect(turns16Tomorrow.ageRestrictions.allowAdultCapabilities).toBe(false);
+
+    const selfDeclaredAdult = evaluateAgeState({
+      dateOfBirth: "1990-01-15",
+      asOfDate: AS_OF,
+      ageAssuranceStatus: "self_declared",
+    });
+    expect(selfDeclaredAdult.ageEligibility).toBe("eligible_16_plus");
+    expect(selfDeclaredAdult.ageBand).toBe("adult");
+    expect(selfDeclaredAdult.ageAssuranceStatus).toBe("self_declared");
+    expect(selfDeclaredAdult.ageRestrictions.allowAdultCapabilities).toBe(false);
+    expect(selfDeclaredAdult.ageRestrictions.allowPublicShowcase).toBe(false);
+    expect(selfDeclaredAdult.ageRestrictions.allowUnsolicitedAdultMessages).toBe(false);
+  });
+
   it("classifies under-16 as rejected_underage / underage with fail-closed restrictions", () => {
     const state = evaluateAgeState({
       dateOfBirth: "2010-12-10", // turns 16 tomorrow

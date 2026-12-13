@@ -131,6 +131,8 @@ function CasesInner() {
                 <option value="threats">threats (critical)</option>
                 <option value="sexual_harassment">sexual_harassment (critical)</option>
                 <option value="child_exploitation">child_exploitation (critical)</option>
+                <option value="underage_account">underage_account (high — human review)</option>
+                <option value="other_policy">other_policy</option>
               </select>
             </div>
             <div className="admin-field" style={{ flex: 1, minWidth: 220 }}>

@@ -1,18 +1,19 @@
-# Age Assurance Architecture (Phase 13)
+# Age Assurance Architecture (Phase 13+)
 
-**Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
-**Status:** **Proposed architecture.** `AGE-ASSURANCE-PROVIDER` is **Unset**. No vendor is selected, contracted, integrated, or tested. Nothing here is Accepted. Not legal advice.
-**Related:** PRR #11, #17, #29 · `docs/CHILD_SAFETY.md` · `docs/AUTHENTICATION_ARCHITECTURE.md` · `docs/AUTHENTICATION_THREAT_MODEL.md`
+**Project:** Project Space · **Branch:** `launch/railway-staging-preparation` · **Updated:** 2026-12-13  
+**Status:** **Registration model Accepted** (`AGE-REGISTRATION-SELF-DECLARED-16PLUS`). **Vendor path Unset** (`AGE-ASSURANCE-PROVIDER`). Provider-independent session/callback design remains Proposed for future legal/adult-only needs. Not legal advice.  
+**Related:** PRR #11, #17, #29 · `docs/CHILD_SAFETY.md` · `docs/AUTHENTICATION_ARCHITECTURE.md` · `docs/AUTHENTICATION_THREAT_MODEL.md` · Decision Register
 
 > ## Principles that must hold regardless of vendor
 >
 > 1. **Date of birth is a declaration, not verification.** A DOB-only result never yields `verified`.
-> 2. **The platform minimum is 16+ and is enforced server-side**, independent of any vendor.
-> 3. **Fail closed.** Unknown, pending, failed, unsupported, or unconfigured ⇒ adult capabilities stay restricted.
+> 2. **The platform minimum is 16+ and is enforced server-side**, independent of any vendor. **Owner policy:** registration = self-declared DOB + server 16+ gate.
+> 3. **Fail closed.** Unknown, pending, failed, unsupported, or unconfigured ⇒ adult capabilities stay restricted. **Do not** grant `allowAdultCapabilities` from self-declaration.
 > 4. **No peer exposure of DOB.** Other users never see DOB or exact age; only the minimum derived signal needed for safety policy.
 > 5. **Data minimisation.** Store the vendor's *result* and non-reversible references, not ID images, biometric templates, or document numbers.
-> 6. **Unverified changes never relax gates.** Changing a declared birthday cannot move an account to a less-restricted state without verified evidence or an authorised correction proof.
+> 6. **Unverified changes never relax gates.** Members have **no self-service DOB change**. Staff-only `age.dob.correct` + audit; corrections cannot relax restrictions without verified evidence.
 > 7. **Synthetic adapters are local/test only** and rejected by configuration in staging/production.
+> 8. **Underage account reports** use dedicated category `underage_account` (not CSAM `child_exploitation`); human review only — **never auto-ban** on report alone.
 
 ---
 
@@ -136,15 +137,26 @@ The interface is vendor-agnostic so a different vendor (or several) can be subst
 | Outage | Vendor error ⇒ not verified; adult capabilities stay restricted |
 | No PII in events | Security-event schemas reject DOB/document fields |
 
-## 8. Activation prerequisites (not done in Phase 13)
+## 8. Owner registration policy vs verified unlock
 
-Owner selects vendor (`AGE-ASSURANCE-PROVIDER`); DPA/sub-processor review; legal sign-off on flows and copy; sandbox integration test against the real vendor; production credentials in secret store; owner activation approval recorded in `PRODUCTION_ACTIVATION_MATRIX.md`. **Until then: PRR #11 remains a Blocker for adult features and public registration.**
+| Layer | Decision | Effect |
+|---|---|---|
+| Registration | **Accepted** `AGE-REGISTRATION-SELF-DECLARED-16PLUS` | Collect DOB; reject `<16` (`AGE_INELIGIBLE`); store `self_declared`; never claim `verified` in session/API from DOB alone |
+| Verified adult unlock | **Unset** `AGE-ASSURANCE-PROVIDER` | Payments, showcases, New Members, verified-adult messaging, and other gates needing `verified` + assurance record + confidence ≥80 stay **fail-closed** |
+| Legal | **External blocker** | Wherever jurisdictions require stronger assurance than self-declaration, counsel must clear before public launch / adult feature activation |
 
-## 9. Classification
+Provider-independent session/callback machinery remains in the architecture so a future vendor can be added without rewriting account eligibility.
+
+## 9. Activation prerequisites (vendor path — not done)
+
+Owner selects vendor (`AGE-ASSURANCE-PROVIDER`); DPA/sub-processor review; legal sign-off on flows and copy; sandbox integration test against the real vendor; production credentials in secret store; owner activation approval recorded in `PRODUCTION_ACTIVATION_MATRIX.md`. **Until then: PRR #11 remains a Blocker for verified adult features and for public registration where stronger assurance is legally required.** Self-declared 16+ registration itself is Accepted as the product model and is already enforced in local/CI code.
+
+## 10. Classification
 
 | Capability | Classification |
 |---|---|
-| DOB gate (16+) and fail-closed restrictions | **Complete locally** |
-| Provider-independent session/callback model | **Partial** (design here; local synthetic implementation only if landed — see acceptance report) |
+| Self-declared DOB + server 16+ registration gate | **Accepted policy; complete locally** |
+| Fail-closed restrictions (`allowAdultCapabilities` only when `verified`) | **Complete locally** |
+| Provider-independent session/callback model | **Partial** (design + local synthetic where landed) |
 | Real vendor verification | **Missing / Blocked** (owner decision, vendor, legal) |
 | Age verification in production | **Not available** |

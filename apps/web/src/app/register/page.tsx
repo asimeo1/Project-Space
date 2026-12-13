@@ -244,8 +244,10 @@ function RegisterForm() {
                       disabled={submitting}
                     />
                     <p id="reg-dob-help" className="retro-help">
-                      Minimum age is 16. Adult capabilities are never granted from date of birth
-                      alone.
+                      This platform is 16+. Your date of birth is self-declared and is not verified
+                      at registration. Adult features (payments, certain messaging, showcases, and
+                      verified-only capabilities) stay locked until a future verified age-assurance
+                      path is available — declaring an adult birthday does not unlock them.
                     </p>
                   </div>
 

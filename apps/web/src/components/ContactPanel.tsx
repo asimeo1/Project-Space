@@ -30,6 +30,7 @@ const REPORT_CATEGORIES = [
   { value: "impersonation", label: "Impersonation" },
   { value: "inappropriate_profile_content", label: "Inappropriate profile content" },
   { value: "minor_safety_concern", label: "Minor safety concern (Urgent)" },
+  { value: "underage_account", label: "User is under 16" },
   { value: "spam_or_scam", label: "Spam or scam" },
   { value: "threats_or_violence", label: "Threats or violence (Urgent)" },
   { value: "other", label: "Other safety concern" },

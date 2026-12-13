@@ -1,7 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { HttpStatus } from "@nestjs/common";
 import { moderationCases, moderationReports, users } from "@retro-social/db";
-import { eq, recordAuditLog, withTransaction, type DbHandle } from "@retro-social/db/client";
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  recordAuditLog,
+  withTransaction,
+  type DbHandle,
+} from "@retro-social/db/client";
 import { AuthApiError } from "../auth/auth.errors.js";
 import type { ValidatedSessionContext } from "../auth/session.service.js";
 import { ProfileVisibilityPolicyService } from "./profile-visibility.service.js";
@@ -12,6 +20,7 @@ export const USER_REPORT_CATEGORIES = [
   "impersonation",
   "inappropriate_profile_content",
   "minor_safety_concern",
+  "underage_account",
   "spam_or_scam",
   "threats_or_violence",
   "other",
@@ -19,6 +28,7 @@ export const USER_REPORT_CATEGORIES = [
 
 export type UserReportCategory = (typeof USER_REPORT_CATEGORIES)[number];
 
+/** Critical CSAM/violence categories — never include underage_account (separate human review path). */
 const CRITICAL_REPORT_CATEGORIES = new Set<UserReportCategory>([
   "minor_safety_concern",
   "threats_or_violence",
@@ -30,16 +40,21 @@ const REPORT_CATEGORY_TO_CASE_VIOLATION: Record<UserReportCategory, string> = {
   impersonation: "other_policy",
   inappropriate_profile_content: "prohibited_nsfw",
   minor_safety_concern: "child_exploitation",
+  underage_account: "underage_account",
   spam_or_scam: "spam_abuse",
   threats_or_violence: "threats",
   other: "other_policy",
 };
+
+/** Coalesce duplicate underage reports from the same reporter→target within this window. */
+export const UNDERAGE_REPORT_DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Member-facing Abuse & Safety Report Intake (`POST /v1/reports`).
  * Creates Phase 1E `app.moderation_cases` + `app.moderation_reports` rows (`source: 'user_report'`),
  * auto-elevating priority when critical categories or minor accounts are involved.
  * Reporter identity is strictly protected and never exposed to reported targets.
+ * Underage-account reports never auto-enforce; staff act only after human review.
  */
 export class UserReportService {
   constructor(
@@ -88,6 +103,24 @@ export class UserReportService {
       });
     }
 
+    if (input.category === "underage_account") {
+      const duplicate = await this.findRecentUnderageDuplicate(
+        actorSession.userId,
+        target.id,
+        now,
+      );
+      if (duplicate) {
+        return {
+          reportId: duplicate.reportId,
+          caseRef: duplicate.caseRef,
+          status: "submitted",
+          duplicate: true,
+          message:
+            "Thank you. An underage-account report for this member is already under Trust & Safety review.",
+        };
+      }
+    }
+
     const [reporterPrivacy, targetPrivacy] = await Promise.all([
       this.visibilityPolicy.getEffectivePrivacy(actorSession.userId, now),
       this.visibilityPolicy.getEffectivePrivacy(target.id, now),
@@ -97,11 +130,20 @@ export class UserReportService {
       reporterPrivacy.ageEvaluated?.ageBand === "minor_16_17" ||
       targetPrivacy.ageEvaluated?.ageBand === "minor_16_17";
     const isCritical = CRITICAL_REPORT_CATEGORIES.has(input.category);
+    const isUnderageAccount = input.category === "underage_account";
 
     const severityClass = isCritical ? "critical" : "moderate";
-    const priority = isCritical ? "critical" : involvesMinor ? "high" : "normal";
+    const priority = isCritical
+      ? "critical"
+      : isUnderageAccount
+        ? "high"
+        : involvesMinor
+          ? "high"
+          : "normal";
     const caseRef = `RPT-${now.toISOString().slice(0, 10).replaceAll("-", "")}-${randomBytes(4).toString("hex").toUpperCase()}`;
-    const safeSummary = `Member report (${input.category}) regarding ${input.targetType} @${target.username}: ${details.slice(0, 280)}`;
+    const safeSummary = isUnderageAccount
+      ? `Member report (underage_account) regarding ${input.targetType} @${target.username}: ${details.slice(0, 280)}`
+      : `Member report (${input.category}) regarding ${input.targetType} @${target.username}: ${details.slice(0, 280)}`;
 
     const created = await withTransaction(this.dbHandle.db, async (tx) => {
       const [modCase] = await tx
@@ -148,6 +190,7 @@ export class UserReportService {
           category: input.category,
           targetType: input.targetType,
           priority,
+          // Never log DOB, suspected age, or raw reporter notes beyond bounded meta.
         },
       });
 
@@ -158,7 +201,37 @@ export class UserReportService {
       reportId: created.reportId,
       caseRef: created.caseRef,
       status: "submitted",
+      duplicate: false,
       message: "Thank you. Your safety report has been submitted for Trust & Safety review.",
     };
+  }
+
+  private async findRecentUnderageDuplicate(
+    reporterUserId: string,
+    targetUserId: string,
+    now: Date,
+  ): Promise<{ reportId: string; caseRef: string } | null> {
+    const since = new Date(now.getTime() - UNDERAGE_REPORT_DEDUPE_WINDOW_MS);
+    const rows = await this.dbHandle.db
+      .select({
+        reportId: moderationReports.id,
+        caseRef: moderationCases.caseRef,
+        caseStatus: moderationCases.status,
+      })
+      .from(moderationReports)
+      .innerJoin(moderationCases, eq(moderationReports.caseId, moderationCases.id))
+      .where(
+        and(
+          eq(moderationReports.reporterUserId, reporterUserId),
+          eq(moderationReports.targetUserId, targetUserId),
+          eq(moderationReports.category, "underage_account"),
+          gte(moderationReports.createdAt, since),
+          inArray(moderationCases.status, ["open", "triaging", "under_review", "escalated"]),
+        ),
+      )
+      .limit(1);
+
+    const hit = rows[0];
+    return hit ? { reportId: hit.reportId, caseRef: hit.caseRef } : null;
   }
 }

@@ -137,6 +137,7 @@ export const MODERATION_VIOLATION_CATEGORIES = [
   "illegal_drug_distribution",
   "criminal_recruitment",
   "child_exploitation",
+  "underage_account",
   "other_policy",
 ] as const;
 
