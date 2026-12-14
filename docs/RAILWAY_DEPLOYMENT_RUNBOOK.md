@@ -1,6 +1,6 @@
 # Railway Deployment Runbook (API / worker / sandbox / Redis)
 
-**Project:** Project Space · **Branch:** `hotfix/railway-dockerfile-cache-mounts` · **Updated:** 2026-12-14  
+**Project:** Project Space · **Branch:** `main` · **Updated:** 2026-12-14  
 **Status:** **Draft, owner-executable dashboard checklist. NOT provisioned. NOT deployed by agents.**  
 **Related:** `deploy/railway/*`, `docs/DEPLOY_TOPOLOGY.md`, `docs/PRODUCTION_ACTIVATION_MATRIX.md` (G02), `docs/VERCEL_DEPLOYMENT_RUNBOOK.md`, `docs/SANDBOX_THREAT_MODEL.md`
 
