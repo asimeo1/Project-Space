@@ -1,7 +1,7 @@
 # Railway Deployment Runbook (API / worker / sandbox / Redis)
 
-**Project:** Project Space · **Branch:** `launch/railway-staging-preparation` · **Prepared:** 2026-12  
-**Status:** **Draft, owner-executable dashboard checklist. NOT provisioned. NOT deployed.**  
+**Project:** Project Space · **Branch:** `hotfix/railway-dockerfile-cache-mounts` · **Updated:** 2026-12-14  
+**Status:** **Draft, owner-executable dashboard checklist. NOT provisioned. NOT deployed by agents.**  
 **Related:** `deploy/railway/*`, `docs/DEPLOY_TOPOLOGY.md`, `docs/PRODUCTION_ACTIVATION_MATRIX.md` (G02), `docs/VERCEL_DEPLOYMENT_RUNBOOK.md`, `docs/SANDBOX_THREAT_MODEL.md`
 
 > ## Hard boundaries
@@ -10,6 +10,7 @@
 > - This runbook does **not** authorize public registration, finance activation, Resend activation, hosted Supabase migration, or production DNS.
 > - Prefer **dashboard settings + these samples** over Config-as-Code. Railway’s newer Config-as-Code is opt-in / evolving — do not treat repo samples as applied IaC.
 > - Fly samples under `deploy/fly/` had historical PORT / `main.js` mismatches; Railway must use `PORT` injection, `dist/main.mjs` (API/worker), `dist/server.js` (sandbox), health `/v1/health` + readiness `/v1/health/ready` (API), `/health` (sandbox).
+> - **Dockerfile cache mounts:** Railway only accepts `--mount=type=cache,id=s/<serviceId>-<target>,target=<target>` ([docs](https://docs.railway.com/builds/dockerfiles#cache-mounts)). Plain `id=pnpm-store` fails validation. Repo Dockerfiles **do not** use BuildKit cache mounts; they use portable `pnpm fetch` + Docker layer caching + `PNPM_STORE_DIR` inside the build stage (no hardcoded Railway service IDs).
 
 ---
 
@@ -62,8 +63,9 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 ### 2.2 `space-api`
 
 - [ ] Create service named exactly `space-api`.
-- [ ] Connect GitHub repo; set **Dockerfile path** = `apps/api/Dockerfile`.
-- [ ] **Root Directory** = empty (monorepo root = build context).
+- [ ] Connect GitHub repo; set **Dockerfile path** = `apps/api/Dockerfile` (or `RAILWAY_DOCKERFILE_PATH=apps/api/Dockerfile`).
+- [ ] **Root Directory** = empty (monorepo root = build context). Do **not** set Root Directory to `apps/api`.
+- [ ] Confirm the image builds without BuildKit cache-mount validation errors (repo Dockerfiles avoid non-portable `id=pnpm-store` mounts).
 - [ ] Watch paths / auto-deploy: **OFF** until owner authorizes (prefer **manual** first staging deploy).
 - [ ] Generate domain (HTTPS). Record origin for Vercel `API_INTERNAL_ORIGIN`.
 - [ ] Health check path: `/v1/health` (liveness). After boot, verify `/v1/health/ready` manually.
