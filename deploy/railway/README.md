@@ -19,3 +19,4 @@ Related: `docs/RAILWAY_DEPLOYMENT_RUNBOOK.md`, `docs/DEPLOY_TOPOLOGY.md`, Fly sa
 2. Sandbox (`space-sandbox`) must stay **credential-free** (no `DATABASE_URL`, `REDIS_URL`, `SESSION_SECRET`, S3 keys).
 3. Sandbox public hostname must be a **separate eTLD+1** from the app (`SANDBOX-DOMAIN` still **Unset**).
 4. Prefer Railway **dashboard** settings over applying Config-as-Code; these files are checklists, not applied IaC.
+5. Dockerfiles must stay Railway-compatible without service-ID-coupled cache mounts (`pnpm fetch` + layer cache; see `RAILWAY_DEPLOYMENT_RUNBOOK.md`).

@@ -3,7 +3,9 @@
 #   docker build -f apps/sandbox-renderer/Dockerfile -t retro-social/sandbox-renderer:local .
 #
 # - Node version matches .nvmrc / CI / package.json engines (22.14.0).
-# - Multi-stage: deps+build -> pruned production deploy -> minimal runtime.
+# - Multi-stage: lockfile fetch → offline install → build → pruned production deploy → minimal runtime.
+# - No BuildKit cache mounts: Railway requires service-ID-prefixed mount ids (non-portable).
+#   Caching relies on Docker layer cache (`pnpm fetch` when lockfile unchanged) + in-stage store.
 # - Runs as non-root uid/gid 10001. NO database/session credentials exist for this service
 #   (see docs/SANDBOX_THREAT_MODEL.md). Only SANDBOX_RENDER_SIGNING_SECRET (+ optional key ring)
 #   is injected at runtime; nothing secret is baked into the image.
@@ -18,6 +20,7 @@ FROM node:${NODE_VERSION}-bookworm-slim AS base
 ARG PNPM_VERSION
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
+    PNPM_STORE_DIR=/pnpm/store \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     CI=true
 RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
@@ -25,12 +28,13 @@ WORKDIR /repo
 
 # ---------------------------------------------------------------------------
 FROM base AS build
+# Lockfile-only fetch: layer stays cached until pnpm-lock.yaml changes (portable; no cache mounts).
+COPY pnpm-lock.yaml ./
+RUN pnpm fetch
 COPY . .
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --offline
 RUN pnpm --filter @retro-social/sandbox-renderer build
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm --filter @retro-social/sandbox-renderer deploy --prod /out \
+RUN pnpm --filter @retro-social/sandbox-renderer deploy --prod /out \
  && mkdir -p /out/dist && cp -r apps/sandbox-renderer/dist/. /out/dist/
 
 # ---------------------------------------------------------------------------

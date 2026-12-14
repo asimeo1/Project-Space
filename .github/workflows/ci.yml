@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "phase-*", "launch/**"]
+    branches: [main, "phase-*", "launch/**", "hotfix/**"]
   pull_request:
 
 permissions:

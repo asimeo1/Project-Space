@@ -3,7 +3,9 @@
 #   docker build -f apps/web/Dockerfile -t retro-social/web:local .
 #
 # - Node version matches .nvmrc / CI / package.json engines (22.14.0).
-# - Multi-stage: deps+build -> pruned production deploy -> minimal runtime.
+# - Multi-stage: lockfile fetch → offline install → build → pruned production deploy → minimal runtime.
+# - No BuildKit cache mounts: Railway requires service-ID-prefixed mount ids (non-portable).
+#   Caching relies on Docker layer cache (`pnpm fetch` when lockfile unchanged) + in-stage store.
 # - Runs as non-root uid/gid 10001. No secrets are baked into the image.
 #
 # BUILD-TIME (non-secret) ORIGINS: apps/web/next.config.ts evaluates `rewrites()` and `headers()`
@@ -28,6 +30,7 @@ FROM node:${NODE_VERSION}-bookworm-slim AS base
 ARG PNPM_VERSION
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
+    PNPM_STORE_DIR=/pnpm/store \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     NEXT_TELEMETRY_DISABLED=1 \
     CI=true
@@ -42,12 +45,13 @@ ARG NEXT_PUBLIC_SANDBOX_ORIGIN=http://127.0.0.1:3005
 ENV API_INTERNAL_ORIGIN=${API_INTERNAL_ORIGIN} \
     SANDBOX_ORIGIN=${SANDBOX_ORIGIN} \
     NEXT_PUBLIC_SANDBOX_ORIGIN=${NEXT_PUBLIC_SANDBOX_ORIGIN}
+# Lockfile-only fetch: layer stays cached until pnpm-lock.yaml changes (portable; no cache mounts).
+COPY pnpm-lock.yaml ./
+RUN pnpm fetch
 COPY . .
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --offline
 RUN pnpm --filter @retro-social/web build
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm --filter @retro-social/web deploy --prod /out \
+RUN pnpm --filter @retro-social/web deploy --prod /out \
  && mkdir -p /out/.next && cp -r apps/web/.next/. /out/.next/ \
  && rm -rf /out/.next/cache \
  && mkdir -p /out/public \
