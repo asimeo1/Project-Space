@@ -48,6 +48,24 @@ async function expectInsufficientPrivilege(promise: Promise<unknown>, desc: stri
   }
 }
 
+/**
+ * Assert a write is denied by table privileges (42501), not merely by the ops role's
+ * `default_transaction_read_only=on` GUC (25006). Clears the session GUC for the probe,
+ * then restores it so later ops checks keep the hosted read-only contract.
+ */
+async function expectOpsWriteDeniedByPrivilege(
+  pool: pg.Pool,
+  sql: string,
+  desc: string,
+): Promise<void> {
+  await pool.query(`SET SESSION default_transaction_read_only TO off`);
+  try {
+    await expectInsufficientPrivilege(pool.query(sql), desc);
+  } finally {
+    await pool.query(`SET SESSION default_transaction_read_only TO on`);
+  }
+}
+
 describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level least privilege", () => {
   let adminHandle: DbHandle;
   let testUrl: string;
@@ -426,9 +444,60 @@ describe("P1B-07 & REV1-03 PostgreSQL privilege separation and column-level leas
       opsPool.query(`SELECT * FROM app.user_age_state`),
       "ops SELECT user_age_state",
     );
-    await expectInsufficientPrivilege(
-      opsPool.query(`INSERT INTO app.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`),
+    // Catalog contract: ops has SELECT only on platform_settings (no DML/TRUNCATE).
+    // Independently of default_transaction_read_only (which yields 25006 first when on).
+    const opsPlatformPriv = await adminHandle.pool.query<{
+      ins: boolean;
+      upd: boolean;
+      del: boolean;
+      trunc: boolean;
+      sel: boolean;
+    }>(
+      `SELECT
+         has_table_privilege('retro_ops_readonly', 'app.platform_settings', 'INSERT') AS ins,
+         has_table_privilege('retro_ops_readonly', 'app.platform_settings', 'UPDATE') AS upd,
+         has_table_privilege('retro_ops_readonly', 'app.platform_settings', 'DELETE') AS del,
+         has_table_privilege('retro_ops_readonly', 'app.platform_settings', 'TRUNCATE') AS trunc,
+         has_table_privilege('retro_ops_readonly', 'app.platform_settings', 'SELECT') AS sel`,
+    );
+    expect(opsPlatformPriv.rows[0]).toEqual({
+      ins: false,
+      upd: false,
+      del: false,
+      trunc: false,
+      sel: true,
+    });
+
+    // Defense-in-depth: with role-default read-only left on, writes fail closed as 25006.
+    try {
+      await opsPool.query(
+        `INSERT INTO app.platform_settings (key, value) VALUES ('x_ro', '{}'::jsonb)`,
+      );
+      expect.unreachable("Expected read-only denial for ops INSERT with GUC on");
+    } catch (err) {
+      expect(getPgErrorCode(err), "ops INSERT under default_transaction_read_only").toBe("25006");
+    }
+
+    // Privilege contract: after clearing the session GUC, writes still fail as 42501.
+    await expectOpsWriteDeniedByPrivilege(
+      opsPool,
+      `INSERT INTO app.platform_settings (key, value) VALUES ('x', '{}'::jsonb)`,
       "ops INSERT platform_settings",
+    );
+    await expectOpsWriteDeniedByPrivilege(
+      opsPool,
+      `UPDATE app.platform_settings SET value = '{}'::jsonb WHERE false`,
+      "ops UPDATE platform_settings",
+    );
+    await expectOpsWriteDeniedByPrivilege(
+      opsPool,
+      `DELETE FROM app.platform_settings WHERE false`,
+      "ops DELETE platform_settings",
+    );
+    await expectOpsWriteDeniedByPrivilege(
+      opsPool,
+      `TRUNCATE app.platform_settings`,
+      "ops TRUNCATE platform_settings",
     );
 
     // Phase 2 append-only boundary: NEITHER api NOR worker runtime roles may UPDATE or DELETE app.moderation_decisions

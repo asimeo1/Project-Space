@@ -1,7 +1,7 @@
 # Supabase Migration Runbook (hosted `0000`–`0003` → current)
 
 **Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
-**Status:** **Draft, owner-executable, NOT executed.** Hosted Supabase project `tiwkuxgetostpherkpsp` remains on the approved `v0.1.0-foundation` baseline: migrations **`0000`–`0003`**, 26 `app` tables. Local/CI on `launch/railway-staging-preparation` expects journal **`0000`–`0029`** (30 rows) including `0029_underage_account_reports.sql` (**no new tables** — additive CHECK/index only). Hosted must **not** apply `0004`–`0029` without `HOSTED-MIGRATION-APPROVAL`.
+**Status:** **Draft, owner-executable, NOT executed.** Hosted Supabase project `tiwkuxgetostpherkpsp` remains on the approved `v0.1.0-foundation` baseline: migrations **`0000`–`0003`**, 26 `app` tables. Assurance tip expects journal **`0000`–`0030`** (31 rows) including `0030_disable_foundation_rls.sql`. Hosted must **not** apply `0004`–`0030` without `HOSTED-MIGRATION-APPROVAL`. Authoritative checklist: [`STAGE_C_HOSTED_MIGRATION_PLAN.md`](STAGE_C_HOSTED_MIGRATION_PLAN.md).
 **Companion (authoritative procedure detail):** [`DATABASE_MIGRATION_RUNBOOK.md`](DATABASE_MIGRATION_RUNBOOK.md) (Phase 12) · [`DATABASE_OPERATIONS.md`](DATABASE_OPERATIONS.md) · [`SUPABASE_INTEGRATION_PLAN.md`](SUPABASE_INTEGRATION_PLAN.md) · [`runbooks/BACKUP_RESTORE.md`](runbooks/BACKUP_RESTORE.md)
 
 > ## Hard boundaries
@@ -10,7 +10,7 @@
 > - PRR #1 (hosted migrations) stays **Blocker** for Staging, Production and Public Registration until the owner executes and records this procedure.
 > - This runbook **adds no new rules** to `DATABASE_MIGRATION_RUNBOOK.md`; it is the Phase 13 owner checklist and the place where Supabase-specific unknowns are listed. If the two ever disagree, the stricter rule applies and the discrepancy is a documentation bug.
 > - Supabase product behaviour, limits and prices below are **Unverified** against live Supabase docs unless explicitly stated as repository facts.
-> - Journal/table counts drift as forward migrations land. Authority for Phase 13 tip counts: `PHASE_13_ACCEPTANCE_REPORT.md` / `DEVELOPMENT_PROGRESS.md`. Current launch-prep tip: **30** journal rows (`0000`–`0029`); hosted baseline remains **4** rows (`0000`–`0003`).
+> - Journal/table counts drift as forward migrations land. Authority for tip counts: `PHASE_13_ACCEPTANCE_REPORT.md` / `DEVELOPMENT_PROGRESS.md` / this assurance branch. Current assurance tip: **31** journal rows (`0000`–`0030`); hosted baseline remains **4** rows (`0000`–`0003`).
 
 ---
 
