@@ -20,11 +20,7 @@ services:
     volumes:
       - hosted_restore_rehearsal_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test:
-        [
-          "CMD-SHELL",
-          "pg_isready -U rehearsal_restore_admin -d postgres",
-        ]
+      test: ["CMD-SHELL", "pg_isready -U rehearsal_restore_admin -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20

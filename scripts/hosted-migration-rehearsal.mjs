@@ -110,9 +110,7 @@ function runAllowFail(cmd, args, opts = {}) {
 
 function requireApproval(action) {
   if (!APPROVED) {
-    fail(
-      `${action} requires HOSTED_LOGICAL_BACKUP_APPROVED=1 (Stage B owner approval).`,
-    );
+    fail(`${action} requires HOSTED_LOGICAL_BACKUP_APPROVED=1 (Stage B owner approval).`);
   }
   if (!EXECUTE) fail(`${action} requires --execute.`);
 }
@@ -221,7 +219,10 @@ function containerExecArgs(...rest) {
 
 function writeDockerSecretEnv(password) {
   ensureConfigLayout();
-  const secretPath = path.join(ARTIFACT_DIR, `.pgpass-env-${process.pid}-${randomBytes(4).toString("hex")}`);
+  const secretPath = path.join(
+    ARTIFACT_DIR,
+    `.pgpass-env-${process.pid}-${randomBytes(4).toString("hex")}`,
+  );
   writeFileSync(
     secretPath,
     `PGSSLMODE=verify-full\nPGSSLROOTCERT=/ca/supabase-prod-ca.crt\nPGPASSWORD=${password}\n`,
@@ -349,11 +350,9 @@ async function cmdBackup() {
   const dumpSha = createHash("sha256").update(dumpBytes).digest("hex");
 
   // Inventory from dump TOC (no second hosted connection)
-  const list = await dockerPgRemote(
-    "pg_restore",
-    ["-l", `/artifacts/${dumpName}`],
-    { password: migratorPw },
-  );
+  const list = await dockerPgRemote("pg_restore", ["-l", `/artifacts/${dumpName}`], {
+    password: migratorPw,
+  });
   const tocPath = path.join(ARTIFACT_DIR, `toc-${stamp}.txt`);
   writeFileSync(tocPath, list.out || list.err || "", { mode: 0o600 });
   const toc = list.out || "";
@@ -474,7 +473,9 @@ async function cmdRestore() {
 
   const t0 = Date.now();
   log(`Creating DB ${DB_NAME}`);
-  await psqlLocal(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();`).catch(() => {});
+  await psqlLocal(
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${DB_NAME}' AND pid <> pg_backend_pid();`,
+  ).catch(() => {});
   await psqlLocal(`DROP DATABASE IF EXISTS ${DB_NAME};`);
   await psqlLocal(`CREATE DATABASE ${DB_NAME};`);
 
@@ -511,12 +512,15 @@ async function cmdRestore() {
     });
   }
 
-  const tables = (await psqlLocal(
-    `SELECT count(*)::text FROM information_schema.tables WHERE table_schema='app' AND table_type='BASE TABLE'`,
-    DB_NAME,
-  )).out.trim();
-  const migs = (await psqlLocal(`SELECT count(*)::text FROM drizzle.__drizzle_migrations`, DB_NAME))
-    .out.trim();
+  const tables = (
+    await psqlLocal(
+      `SELECT count(*)::text FROM information_schema.tables WHERE table_schema='app' AND table_type='BASE TABLE'`,
+      DB_NAME,
+    )
+  ).out.trim();
+  const migs = (
+    await psqlLocal(`SELECT count(*)::text FROM drizzle.__drizzle_migrations`, DB_NAME)
+  ).out.trim();
   const hashes = (
     await psqlLocalFull(
       `SELECT hash FROM drizzle.__drizzle_migrations ORDER BY created_at`,
@@ -584,9 +588,7 @@ async function verifyBaselineHashes(hashes) {
     const filePath = path.join(
       REPO_ROOT,
       "packages/db/migrations",
-      readdirSync(path.join(REPO_ROOT, "packages/db/migrations")).find((f) =>
-        f.startsWith(tag),
-      ),
+      readdirSync(path.join(REPO_ROOT, "packages/db/migrations")).find((f) => f.startsWith(tag)),
     );
     const fileSha = createHash("sha256").update(readFileSync(filePath)).digest("hex");
     if (fileSha !== h) {
@@ -648,8 +650,9 @@ async function cmdMigrate() {
       DB_NAME,
     )
   ).out.trim();
-  const migs = (await psqlLocal(`SELECT count(*)::text FROM drizzle.__drizzle_migrations`, DB_NAME))
-    .out.trim();
+  const migs = (
+    await psqlLocal(`SELECT count(*)::text FROM drizzle.__drizzle_migrations`, DB_NAME)
+  ).out.trim();
   writeFileSync(
     path.join(ARTIFACT_DIR, "migrate-result.txt"),
     `duration_ms=${durationMs}\napp_tables=${tables}\nmigration_rows=${migs}\nstatus=${JSON.stringify(status.out)}\n`,
@@ -710,7 +713,13 @@ async function cmdProbeRoles() {
       sql,
     ]);
     void url;
-    return { role, sql, code: r.code, out: (r.out || "").trim(), err: (r.err || "").trim().slice(0, 200) };
+    return {
+      role,
+      sql,
+      code: r.code,
+      out: (r.out || "").trim(),
+      err: (r.err || "").trim().slice(0, 200),
+    };
   };
 
   const apiPw = env.RETRO_API_RUNTIME_PASSWORD;
@@ -720,13 +729,7 @@ async function cmdProbeRoles() {
 
   // Positive / negative probes
   probes.push(await tryAs("retro_api_runtime", apiPw, `SELECT count(*) FROM app.users`));
-  probes.push(
-    await tryAs(
-      "retro_api_runtime",
-      apiPw,
-      `CREATE TABLE app._probe_denied(id int)`,
-    ),
-  );
+  probes.push(await tryAs("retro_api_runtime", apiPw, `CREATE TABLE app._probe_denied(id int)`));
   probes.push(
     await tryAs("retro_api_runtime", apiPw, `UPDATE app.audit_logs SET action='x' WHERE false`),
   );
@@ -734,16 +737,16 @@ async function cmdProbeRoles() {
     await tryAs("retro_api_runtime", apiPw, `DELETE FROM app.security_events WHERE false`),
   );
   probes.push(
-    await tryAs(
-      "retro_worker_runtime",
-      workerPw,
-      `SELECT token_hash FROM app.sessions LIMIT 1`,
-    ),
+    await tryAs("retro_worker_runtime", workerPw, `SELECT token_hash FROM app.sessions LIMIT 1`),
   );
   probes.push(await tryAs("retro_ops_readonly", opsPw, `SELECT count(*) FROM app.roles`));
   probes.push(await tryAs("retro_ops_readonly", opsPw, `SELECT count(*) FROM app.users`));
   probes.push(
-    await tryAs("retro_ops_readonly", opsPw, `INSERT INTO app.roles(id, name) VALUES (gen_random_uuid(), 'x')`),
+    await tryAs(
+      "retro_ops_readonly",
+      opsPw,
+      `INSERT INTO app.roles(id, name) VALUES (gen_random_uuid(), 'x')`,
+    ),
   );
 
   const text = probes.map((p) => JSON.stringify(p)).join("\n");
@@ -776,7 +779,16 @@ async function cmdIntegration() {
   );
 
   // Ensure companion services for API/worker tests
-  await runAllowFail("docker", ["compose", "-f", "docker-compose.yml", "up", "-d", "redis", "mailpit", "s3"]);
+  await runAllowFail("docker", [
+    "compose",
+    "-f",
+    "docker-compose.yml",
+    "up",
+    "-d",
+    "redis",
+    "mailpit",
+    "s3",
+  ]);
 
   const testUrl = testRoleUrl(DB_NAME);
   const commonEnv = {
