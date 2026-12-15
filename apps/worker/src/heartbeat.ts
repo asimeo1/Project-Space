@@ -1,20 +1,18 @@
-import { opsStructuredEvents } from "@retro-social/db";
 import type { DbHandle } from "@retro-social/db/client";
+import { sanitizeDbErrorMeta } from "./sql-error.js";
 
 /**
  * Worker liveness heartbeat (Phase 12).
  *
  * Contract consumed by `InfrastructureService.probeWorkerHeartbeat`: an append-only
  * `app.ops_structured_events` row with `service = 'worker'`, `category = 'worker.heartbeat'` and
- * `environment = APP_ENV`. (The category must contain a dot to satisfy the table CHECK constraint.)
+ * `environment = APP_ENV`.
  *
- * Fail-soft by design: a missing table (migration 0026 not applied), missing INSERT grant, or any
- * database outage is swallowed and reported to the caller via the return value — a heartbeat failure
- * must NEVER crash or stall the worker. The infrastructure console then (honestly) reports the
- * heartbeat as `unknown`/`stale` rather than healthy.
+ * Publication uses SECURITY DEFINER function `app.emit_worker_heartbeat(...)` so the worker
+ * receives EXECUTE only — no table INSERT/SELECT/UPDATE/DELETE on `ops_structured_events`.
+ * The function hard-codes service/category; the worker cannot write arbitrary ops events.
  *
- * Payload is deliberately minimal and non-sensitive (no config, secrets, URLs, or user data).
- * This is NOT a tamper-proof signal (`ops_structured_events` is database-grant append-only, not WORM).
+ * Fail-soft by design: missing function/grant or DB outage is swallowed. Must NEVER crash the worker.
  */
 export const WORKER_HEARTBEAT_CATEGORY = "worker.heartbeat";
 export const WORKER_HEARTBEAT_SERVICE = "worker";
@@ -24,10 +22,11 @@ export type HeartbeatEnvironment = "local" | "test" | "staging" | "production";
 
 const KNOWN_ENVIRONMENTS: readonly string[] = ["local", "test", "staging", "production"];
 
-export type HeartbeatResult = { ok: true } | { ok: false; reason: string };
+export type HeartbeatResult =
+  { ok: true } | { ok: false; reason: string; sqlstate?: string | null };
 
 export async function emitWorkerHeartbeat(
-  dbHandle: Pick<DbHandle, "db">,
+  dbHandle: Pick<DbHandle, "pool">,
   appEnv: string,
   meta: { startedAt: Date; now?: Date } & Record<string, unknown> = { startedAt: new Date() },
 ): Promise<HeartbeatResult> {
@@ -35,38 +34,34 @@ export async function emitWorkerHeartbeat(
     return { ok: false, reason: "unsupported_environment" };
   }
   const now = meta.now ?? new Date();
+  const metadataJson = {
+    pid: process.pid,
+    uptimeSeconds: Math.max(0, Math.floor((now.getTime() - meta.startedAt.getTime()) / 1000)),
+  };
   try {
-    await dbHandle.db.insert(opsStructuredEvents).values({
-      severity: "info",
-      service: WORKER_HEARTBEAT_SERVICE,
-      category: WORKER_HEARTBEAT_CATEGORY,
-      message: "Worker heartbeat.",
-      metadataJson: {
-        pid: process.pid,
-        uptimeSeconds: Math.max(0, Math.floor((now.getTime() - meta.startedAt.getTime()) / 1000)),
-      },
-      environment: appEnv as HeartbeatEnvironment,
-    });
+    // No RETURNING — EXECUTE-only publisher; worker never SELECTs ops_structured_events.
+    await dbHandle.pool.query(`SELECT app.emit_worker_heartbeat($1::text, $2::text, $3::jsonb)`, [
+      appEnv,
+      "Worker heartbeat.",
+      JSON.stringify(metadataJson),
+    ]);
     return { ok: true };
   } catch (err) {
-    // Typically `relation "app.ops_structured_events" does not exist` or a permission error.
-    const code =
-      err && typeof err === "object" && "code" in err && typeof err.code === "string"
-        ? err.code
-        : err instanceof Error
-          ? err.name
-          : "unknown";
-    return { ok: false, reason: `insert_failed:${code}` };
+    const sanitized = sanitizeDbErrorMeta(err);
+    return {
+      ok: false,
+      reason: `emit_failed:${sanitized.sqlstate ?? sanitized.errorName}`,
+      sqlstate: sanitized.sqlstate,
+    };
   }
 }
 
 /**
  * Starts the periodic emitter. The first beat is immediate; subsequent beats every `intervalMs`.
- * Failures are logged once per distinct reason (no per-minute log spam) and a recovery is logged once.
- * Returns a `stop()` function. The timer is `unref`'d so it never keeps the process alive.
+ * Failures are logged once per distinct reason; recovery is logged once.
  */
 export function startWorkerHeartbeat(options: {
-  dbHandle: Pick<DbHandle, "db">;
+  dbHandle: Pick<DbHandle, "pool">;
   appEnv: string;
   isReady: () => boolean;
   logger: {
@@ -75,6 +70,7 @@ export function startWorkerHeartbeat(options: {
   };
   intervalMs?: number;
   emit?: typeof emitWorkerHeartbeat;
+  onStatus?: (ok: boolean) => void;
 }): () => void {
   const startedAt = new Date();
   const emit = options.emit ?? emitWorkerHeartbeat;
@@ -86,6 +82,7 @@ export function startWorkerHeartbeat(options: {
     inFlight = true;
     void emit(options.dbHandle, options.appEnv, { startedAt })
       .then((res) => {
+        options.onStatus?.(res.ok);
         if (res.ok) {
           if (lastFailureReason !== null) {
             options.logger.info("worker_heartbeat_recovered", {});
@@ -94,7 +91,10 @@ export function startWorkerHeartbeat(options: {
           return;
         }
         if (res.reason !== lastFailureReason) {
-          options.logger.warn("worker_heartbeat_unavailable", { reason: res.reason });
+          options.logger.warn("worker_heartbeat_unavailable", {
+            reason: res.reason,
+            sqlstate: res.sqlstate ?? null,
+          });
           lastFailureReason = res.reason;
         }
       })

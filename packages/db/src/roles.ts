@@ -470,6 +470,505 @@ function assertNoUnexpectedElevatedPrivileges(
   }
 }
 
+export type SqlExecutor = {
+  query: (sql: string, values?: unknown[]) => Promise<unknown>;
+};
+
+/**
+ * Canonical least-privilege GRANTs for `retro_api_runtime`, `retro_worker_runtime`, and
+ * `retro_ops_readonly` on schema `app` (table/column/sequence). No CREATE ROLE, passwords,
+ * memberships, ownership, or RLS changes. Used by local/test provisioning and Stage C.1
+ * hosted grant reconciliation SQL generation.
+ */
+export async function applyCanonicalAppRuntimeGrants(client: SqlExecutor): Promise<void> {
+  // 7. API runtime role — USAGE only on app (NO CREATE/DDL, zero public grants), explicit DML, append-only audit/security logs.
+  const apiIdent = quoteIdent(DATABASE_ROLES.apiRuntime);
+  await client.query(`GRANT USAGE ON SCHEMA app TO ${apiIdent}`);
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON ${tableList(API_MUTABLE_TABLES)} TO ${apiIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT ON ${tableList(APPEND_ONLY_AUDIT_TABLES)} TO ${apiIdent}`,
+  );
+  await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${apiIdent}`);
+
+  // 8. Worker runtime role — strict table & COLUMN-level grants ONLY on schema app:
+  //    - ZERO access to credentials, MFA secrets, account_tokens, user_emails, device_sessions, audit_logs.
+  //    - ZERO access to sessions.token_hash / ip / user_agent or users username / display_name PII.
+  //    - Cannot mutate user_age_state.date_of_birth, manual_age_lock, or assurance records.
+  const workerIdent = quoteIdent(DATABASE_ROLES.workerRuntime);
+  await client.query(`GRANT USAGE ON SCHEMA app TO ${workerIdent}`);
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "event_id",
+      "event_type",
+      "payload_version",
+      "payload",
+      "status",
+      "attempt_count",
+      "next_attempt_at",
+      "last_error",
+      "idempotency_key",
+      "created_at",
+      "published_at",
+      "provider_message_id",
+      "delivery_outcome",
+      "delivery_outcome_at",
+    ])}), UPDATE (${columnList([
+      "status",
+      "attempt_count",
+      "next_attempt_at",
+      "last_error",
+      "published_at",
+      "provider_message_id",
+      "delivery_outcome",
+      "delivery_outcome_at",
+    ])}) ON "app"."outbox_events" TO ${workerIdent}`,
+  );
+  await client.query(`GRANT SELECT ON "app"."email_suppressions" TO ${workerIdent}`);
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "user_id",
+      "date_of_birth",
+      "age_eligibility",
+      "age_band",
+      "age_assurance_status",
+      "age_assurance_confidence",
+      "verified_assurance_record_id",
+      "age_restrictions",
+      "manual_age_lock",
+      "reconciled_at",
+    ])}), UPDATE (${columnList([
+      "age_eligibility",
+      "age_band",
+      "age_restrictions",
+      "reconciled_at",
+      "updated_at",
+    ])}) ON "app"."user_age_state" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "idle_expires_at",
+      "absolute_expires_at",
+      "revoked_at",
+    ])}) ON "app"."sessions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "account_status",
+      "deleted_at",
+      "scheduled_purge_at",
+    ])}) ON "app"."users" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "user_id",
+      "status",
+      "legal_hold",
+      "requested_at",
+      "completed_at",
+    ])}), UPDATE (${columnList(["status", "completed_at"])}) ON "app"."data_deletion_requests" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT INSERT (${columnList([
+      "category",
+      "user_id",
+      "request_id",
+      "outcome",
+      "meta",
+    ])}) ON "app"."security_events" TO ${workerIdent}`,
+  );
+  // Phase 1G retention purge worker grants: strictly scoped to expired non-held evidence redaction,
+  // expired non-held abuse-signal deletion, and append-only audit log recording (ZERO SELECT on
+  // audit_logs, storage_ref, credentials, MFA secrets, or user PII).
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "case_id",
+      "subject_user_id",
+      "retention_expires_at",
+      "legal_hold",
+      "created_at",
+      "purged_at",
+    ])}), UPDATE (${columnList([
+      "storage_ref",
+      "safe_redacted_summary",
+      "sha256_digest",
+      "purged_at",
+    ])}) ON "app"."moderation_evidence_items" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "user_id",
+      "signal_type",
+      "retention_expires_at",
+      "legal_hold",
+    ])}), UPDATE (${columnList(["resolved_at"])}), DELETE ON "app"."account_abuse_signals" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT INSERT (${columnList([
+      "category",
+      "outcome",
+      "target_user_id",
+      "request_id",
+      "source_context",
+      "meta",
+    ])}) ON "app"."audit_logs" TO ${workerIdent}`,
+  );
+  // Phase 2 Universal Moderation & Media Quarantine Worker Grants (strict least-privilege):
+  // - ZERO access to credentials, MFA secrets, user_emails, sessions.token_hash, investigation_access_grants.
+  // - Append-only INSERT+SELECT on moderation_decisions (zero UPDATE/DELETE).
+  // - Read-only on filter dictionaries, filter rules, link allowlist, platform_settings, and revisions.
+  await client.query(
+    `GRANT SELECT ON "app"."moderation_filter_dictionaries", "app"."moderation_filter_rules", "app"."moderation_link_allowlist", "app"."moderation_item_revisions", "app"."platform_settings" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE ON "app"."moderation_jobs", "app"."media_derivatives" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList([
+      "lifecycle_state",
+      "linked_case_id",
+      "priority",
+      "highest_severity",
+      "categories",
+      "requires_human_review",
+      "specialist_csam_escalation",
+      "last_infrastructure_failure",
+      "purged_at",
+      "updated_at",
+    ])}) ON "app"."moderation_items" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList([
+      "upload_state",
+      "detected_mime",
+      "actual_size_bytes",
+      "original_width",
+      "original_height",
+      "original_sha256",
+      "metadata_stripped",
+      "quarantine_deleted_at",
+      "approved_deleted_at",
+      "visibility_scope",
+      "updated_at",
+    ])}) ON "app"."media_objects" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT ON "app"."moderation_decisions", "app"."moderation_cases" TO ${workerIdent}`,
+  );
+  // Phase 3 Profile Revision & Media Promotion Worker Grants (strict least-privilege):
+  // Worker promotes approved profile revisions / pending avatars / pending banners ONLY.
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."profile_sections", "app"."profile_social_handles" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE ON "app"."profiles", "app"."profile_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "display_name", "account_status"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
+  );
+  // Phase 4 Profile Studio Layout Promotion & Retention Worker Grants (strict least-privilege):
+  // Worker verifies live eligibility (policy version, active account/enforcements, active approved assets & media),
+  // promotes approved layout revisions, revokes superseded/quarantined bundles, and purges expired bundles/imports ONLY.
+  // ZERO access to private user profile_layout_drafts, credentials, sessions, DOB, or emails!
+  await client.query(`GRANT SELECT, INSERT, UPDATE ON "app"."profile_layouts" TO ${workerIdent}`);
+  await client.query(
+    `GRANT SELECT, UPDATE, DELETE ON "app"."profile_layout_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "slug", "availability_status", "moderation_status"])}) ON "app"."profile_layout_assets" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "status", "capability_restrictions", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "community_layout_id", "community_layout_revision_id", "source_kind", "security_policy_version", "asset_refs_json", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,
+  );
+  // Phase 5 Community Layouts moderation, revocation propagation & popularity metrics worker grants:
+  // Strict least-privilege: worker transitions community_layout_revisions to pending_human_review
+  // (NEVER auto-publishes), recalculates popularity_score from deduplicated applications/favorites,
+  // and processes security_revocations across derived profile layouts.
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "qualified_apply_count", "favorites_count", "popularity_score", "updated_at"])}) ON "app"."community_layouts" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "diagnostics_json", "updated_at"])}), DELETE ON "app"."community_layout_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT ON "app"."community_layout_favorites", "app"."community_layout_applications", "app"."asset_versions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["affected_profiles_count", "revoked_bundles_count", "processed_at"])}) ON "app"."security_revocations" TO ${workerIdent}`,
+  );
+  // Phase 6 Social Feed, Blogs, Quality Engine, Ranking, Fraud Detection, Bulletins & Notifications worker grants:
+  // Strict least-privilege: ZERO access to private user drafts (`post_drafts`, `blog_drafts`),
+  // credentials, sessions, MFA secrets, emails, or DOB!
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "mood_text", "visibility", "comments_enabled", "published_revision_id", "published_revision_number", "reactions_count", "comments_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."posts" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."post_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, DELETE ON "app"."post_media", "app"."blog_media", "app"."bulletin_media" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT ON "app"."blog_categories", "app"."blog_quality_configs", "app"."blog_ranking_configs", "app"."blog_subscriptions", "app"."blog_kudos", "app"."blog_kudos_toggle_events", "app"."saved_blogs", "app"."content_reactions", "app"."friendships", "app"."user_blocks", "app"."notification_preferences", "app"."user_roles", "app"."role_permissions", "app"."permissions", "app"."user_age_state" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["is_active", "updated_at"])}), DELETE ON "app"."blog_featured_entries" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "published_revision_id", "published_revision_number", "replies_count", "reactions_count", "edited_at", "deleted_at", "updated_at"])}) ON "app"."content_comments" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."content_comment_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."hashtags", "app"."content_hashtags" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "title", "category_id", "visibility", "comment_policy", "sanitized_html", "plain_text", "excerpt", "cover_media_id", "mood_text", "estimated_read_minutes", "content_sha256", "simhash64", "published_revision_id", "published_revision_number", "quality_state", "quality_score", "kudos_count", "comments_count", "saves_count", "scheduled_publish_at", "schedule_status", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."blogs" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."blog_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE ON "app"."blog_quality_assessments", "app"."blog_reading_aggregates", "app"."blog_engagement_fraud_signals" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."notifications", "app"."blog_ranking_snapshots" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "subject", "body_text", "visibility", "replies_enabled", "published_revision_id", "published_revision_number", "replies_count", "expires_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."bulletins" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."bulletin_revisions" TO ${workerIdent}`,
+  );
+  // Phase 7 Classic Forums worker grants (strict least-privilege):
+  // - ZERO access to private user drafts (`forum_drafts`), credentials, sessions, MFA secrets, emails, or DOB!
+  // - Worker promotes approved forum topics, replies, signatures, polls; reconciles eligible forum activity counts;
+  //   and fans out eligible subscription notifications with live visibility & cross-age minor checks.
+  await client.query(
+    `GRANT SELECT ON "app"."forum_category_groups", "app"."forum_emoticons", "app"."forum_poll_options", "app"."forum_poll_votes", "app"."forum_quote_references", "app"."forum_topic_subscriptions", "app"."forum_board_subscriptions", "app"."forum_topic_favorites" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["topics_count", "replies_count", "last_topic_id", "last_reply_id", "last_activity_at", "last_activity_user_id", "updated_at"])}) ON "app"."forums" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "title", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "replies_count", "reactions_count", "last_reply_id", "last_activity_user_id", "last_activity_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_topics" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_topic_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, DELETE ON "app"."forum_topic_media", "app"."forum_reply_media", "app"."forum_signature_media" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_polls" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "reactions_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_replies" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_reply_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "media_id", "published_revision_id", "published_revision_number", "published_at", "updated_at"])}) ON "app"."forum_signatures" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_signature_revisions" TO ${workerIdent}`,
+  );
+  // Phase 8 Messaging, Group Chats & Communities worker grants (strict least-privilege):
+  // - ZERO access to private user drafts (`message_drafts`), encrypted `message_bodies`,
+  //   `message_participant_visibility`, credentials, sessions, MFA secrets, emails, or DOB!
+  // - Worker promotes approved/rejected/quarantined messages, conversations, community revisions,
+  //   announcements, join requests; maintains approved-only blind-index `message_search_tokens`;
+  //   dispatches `realtime_outbox_events` (metadata-only); and purges expired non-held records.
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "conversation_type", "community_id", "created_by_user_id", "subject_moderation_item_id", "subject_status", "title_moderation_item_id", "status", "request_state", "last_seq", "last_approved_message_at", "legal_hold", "created_at", "updated_at"])}), UPDATE (${columnList(["subject_status", "status", "last_approved_message_at", "updated_at"])}) ON "app"."conversations" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["conversation_id", "user_id", "role", "membership_status", "folder", "is_muted", "muted_until", "last_read_seq", "updated_at"])}) ON "app"."conversation_participants" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "conversation_id", "seq", "sender_user_id", "message_kind", "status", "moderation_item_id", "has_attachments", "attachment_count", "legal_hold", "retention_expires_at", "approved_at", "removed_at", "created_at", "updated_at"])}), UPDATE (${columnList(["status", "approved_at", "removed_at", "updated_at"])}), DELETE ON "app"."messages" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "message_id", "conversation_id", "media_object_id"])}) ON "app"."message_attachments" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, DELETE ON "app"."message_search_tokens" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."realtime_outbox_events" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT ON "app"."community_categories", "app"."community_config", "app"."messaging_config", "app"."community_members", "app"."community_invitations", "app"."group_chat_invitations" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "name", "description", "rules_text", "welcome_text", "theme_config_json", "avatar_media_id", "banner_media_id", "emblem_asset_slug", "published_revision_number", "discussion_count", "updated_at"])}) ON "app"."communities" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."community_revisions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "published_at", "updated_at"])}) ON "app"."community_announcements" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status"])}) ON "app"."community_join_requests" TO ${workerIdent}`,
+  );
+  await client.query(`GRANT SELECT, INSERT ON "app"."community_activity_events" TO ${workerIdent}`);
+  // Phase 9 Trust, XP Ledger, Levels, Ranks, Achievements & Leaderboards worker grants:
+  // - Append-only SELECT, INSERT on `xp_ledger` (ZERO UPDATE/DELETE).
+  // - ZERO access to private message_bodies, message_drafts, credentials, sessions.token_hash, user_emails, MFA, or DOB!
+  await client.query(
+    `GRANT SELECT ON "app"."xp_rule_versions", "app"."xp_event_rules", "app"."progression_level_configs", "app"."progression_rank_configs", "app"."achievement_artwork_assets", "app"."feature_unlock_rules", "app"."leaderboard_definitions", "app"."user_featured_achievements", "app"."featured_friends", "app"."favorites", "app"."user_favorite_assets", "app"."saved_posts" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["user_id", "profile_visibility", "progression_visibility", "leaderboard_opt_in", "show_achievements_on_profile"])}) ON "app"."privacy_settings" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList(["id", "email_verified_at", "account_status", "created_at"])}) ON "app"."users" TO ${workerIdent}`,
+  );
+  await client.query(`GRANT SELECT, INSERT ON "app"."xp_ledger" TO ${workerIdent}`);
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["observed_unlock_count", "observed_active_population", "observed_completion_rate_bps", "updated_at"])}) ON "app"."achievement_definitions" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE ON "app"."progression_events", "app"."user_progression_state", "app"."user_achievements", "app"."user_achievement_progress", "app"."progression_fraud_signals" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."leaderboard_snapshots", "app"."leaderboard_snapshot_entries" TO ${workerIdent}`,
+  );
+  // Phase 9.5 Extension — Modular Profiles, Guestbook, Portfolios & Media Derivatives worker grants:
+  // Strictly scoped to moderation status promotion & media derivative creation (ZERO credential/message/secret access).
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."media_derivatives" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."profile_page_translations", "app"."profile_guestbook_entries", "app"."portfolio_collections" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, UPDATE (${columnList(["status", "view_count", "favorite_count", "published_at", "updated_at"])}) ON "app"."portfolio_items" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT ON "app"."portfolio_item_media", "app"."portfolio_item_engagements" TO ${workerIdent}`,
+  );
+  // Phase 10 Financial, Entitlement, Blockchain Monitoring, Supporter Leaderboard & Discord Sync worker grants:
+  // Strict least-privilege: append-only ledger & audit tables get INSERT+SELECT ONLY (zero UPDATE/DELETE);
+  // zero access to account credentials, sessions, MFA secrets, private messages, or drafts.
+  await client.query(
+    `GRANT SELECT ON "app"."payment_products", "app"."payment_pricing_versions", "app"."financial_ledger_accounts", "app"."supporter_milestone_configs", "app"."crypto_receiving_destinations", "app"."crypto_address_allocations", "app"."exchange_rate_snapshots", "app"."crypto_destination_activations" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT ON "app"."payment_verification_records", "app"."payment_provider_observations", "app"."financial_ledger_transactions", "app"."financial_ledger_postings", "app"."financial_audit_events" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs", "app"."payment_reconciliation_runs" TO ${workerIdent}`,
+  );
+  await client.query(`GRANT DELETE ON "app"."supporter_leaderboard_entries" TO ${workerIdent}`);
+  // Phase 11 admin expansion — analytics/filter daily stats writers + SEO/notification read for workers.
+  await client.query(
+    `GRANT SELECT ON "app"."seo_site_settings", "app"."seo_page_overrides", "app"."notification_templates", "app"."notification_channel_configs" TO ${workerIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT, INSERT, UPDATE ON "app"."filter_detection_daily_stats", "app"."analytics_daily_snapshots" TO ${workerIdent}`,
+  );
+  await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
+  // Phase 12 worker heartbeat: EXECUTE-only on SECURITY DEFINER publisher.
+  // Hard-codes service='worker' / category='worker.heartbeat'.
+  // ZERO table INSERT/SELECT/UPDATE/DELETE on ops_structured_events for the worker role.
+  await client.query(
+    `GRANT EXECUTE ON FUNCTION "app"."emit_worker_heartbeat"(text, text, jsonb) TO ${workerIdent}`,
+  );
+
+  // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
+  //    operational job status columns ONLY on schema app; ZERO access to audit_logs,
+  //    security_events, users, credentials, sessions, DOB, or outbox payloads.
+  const opsIdent = quoteIdent(DATABASE_ROLES.opsReadonly);
+  await client.query(`GRANT USAGE ON SCHEMA app TO ${opsIdent}`);
+  await client.query(`GRANT SELECT ON ${tableList(OPS_READONLY_METADATA_TABLES)} TO ${opsIdent}`);
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "event_id",
+      "event_type",
+      "status",
+      "attempt_count",
+      "next_attempt_at",
+      "created_at",
+      "dispatched_at",
+    ])}) ON "app"."realtime_outbox_events" TO ${opsIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "conversation_type",
+      "status",
+      "request_state",
+      "last_seq",
+      "legal_hold",
+      "created_at",
+      "updated_at",
+    ])}) ON "app"."conversations" TO ${opsIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "status",
+      "membership_model",
+      "content_visibility",
+      "member_count",
+      "discussion_count",
+      "legal_hold",
+      "created_at",
+    ])}) ON "app"."communities" TO ${opsIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "event_id",
+      "event_type",
+      "payload_version",
+      "status",
+      "attempt_count",
+      "next_attempt_at",
+      "created_at",
+      "published_at",
+    ])}) ON "app"."outbox_events" TO ${opsIdent}`,
+  );
+  await client.query(
+    `GRANT SELECT (${columnList([
+      "id",
+      "status",
+      "legal_hold",
+      "requested_at",
+      "completed_at",
+    ])}) ON "app"."data_deletion_requests" TO ${opsIdent}`,
+  );
+}
+
+export async function collectCanonicalAppRuntimeGrantSql(): Promise<string[]> {
+  const statements: string[] = [];
+  await applyCanonicalAppRuntimeGrants({
+    query: async (sql: string) => {
+      statements.push(sql);
+      return { rows: [] };
+    },
+  });
+  return statements;
+}
+
 /**
  * Provision least-privilege PostgreSQL roles and explicit table/column grants on a verified
  * local development or disposable test database (P1B-07, REV1-03).
@@ -658,477 +1157,7 @@ export async function provisionDatabaseRoles(
       END $$;
     `);
 
-    // 7. API runtime role — USAGE only on app (NO CREATE/DDL, zero public grants), explicit DML, append-only audit/security logs.
-    const apiIdent = quoteIdent(DATABASE_ROLES.apiRuntime);
-    await client.query(`GRANT USAGE ON SCHEMA app TO ${apiIdent}`);
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON ${tableList(API_MUTABLE_TABLES)} TO ${apiIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT ON ${tableList(APPEND_ONLY_AUDIT_TABLES)} TO ${apiIdent}`,
-    );
-    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${apiIdent}`);
-
-    // 8. Worker runtime role — strict table & COLUMN-level grants ONLY on schema app:
-    //    - ZERO access to credentials, MFA secrets, account_tokens, user_emails, device_sessions, audit_logs.
-    //    - ZERO access to sessions.token_hash / ip / user_agent or users username / display_name PII.
-    //    - Cannot mutate user_age_state.date_of_birth, manual_age_lock, or assurance records.
-    const workerIdent = quoteIdent(DATABASE_ROLES.workerRuntime);
-    await client.query(`GRANT USAGE ON SCHEMA app TO ${workerIdent}`);
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "event_id",
-        "event_type",
-        "payload_version",
-        "payload",
-        "status",
-        "attempt_count",
-        "next_attempt_at",
-        "last_error",
-        "idempotency_key",
-        "created_at",
-        "published_at",
-        "provider_message_id",
-        "delivery_outcome",
-        "delivery_outcome_at",
-      ])}), UPDATE (${columnList([
-        "status",
-        "attempt_count",
-        "next_attempt_at",
-        "last_error",
-        "published_at",
-        "provider_message_id",
-        "delivery_outcome",
-        "delivery_outcome_at",
-      ])}) ON "app"."outbox_events" TO ${workerIdent}`,
-    );
-    await client.query(`GRANT SELECT ON "app"."email_suppressions" TO ${workerIdent}`);
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "user_id",
-        "date_of_birth",
-        "age_eligibility",
-        "age_band",
-        "age_assurance_status",
-        "age_assurance_confidence",
-        "verified_assurance_record_id",
-        "age_restrictions",
-        "manual_age_lock",
-        "reconciled_at",
-      ])}), UPDATE (${columnList([
-        "age_eligibility",
-        "age_band",
-        "age_restrictions",
-        "reconciled_at",
-        "updated_at",
-      ])}) ON "app"."user_age_state" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "idle_expires_at",
-        "absolute_expires_at",
-        "revoked_at",
-      ])}) ON "app"."sessions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "account_status",
-        "deleted_at",
-        "scheduled_purge_at",
-      ])}) ON "app"."users" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "user_id",
-        "status",
-        "legal_hold",
-        "requested_at",
-        "completed_at",
-      ])}), UPDATE (${columnList(["status", "completed_at"])}) ON "app"."data_deletion_requests" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT INSERT (${columnList([
-        "category",
-        "user_id",
-        "request_id",
-        "outcome",
-        "meta",
-      ])}) ON "app"."security_events" TO ${workerIdent}`,
-    );
-    // Phase 1G retention purge worker grants: strictly scoped to expired non-held evidence redaction,
-    // expired non-held abuse-signal deletion, and append-only audit log recording (ZERO SELECT on
-    // audit_logs, storage_ref, credentials, MFA secrets, or user PII).
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "case_id",
-        "subject_user_id",
-        "retention_expires_at",
-        "legal_hold",
-        "created_at",
-        "purged_at",
-      ])}), UPDATE (${columnList([
-        "storage_ref",
-        "safe_redacted_summary",
-        "sha256_digest",
-        "purged_at",
-      ])}) ON "app"."moderation_evidence_items" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "user_id",
-        "signal_type",
-        "retention_expires_at",
-        "legal_hold",
-      ])}), UPDATE (${columnList(["resolved_at"])}), DELETE ON "app"."account_abuse_signals" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT INSERT (${columnList([
-        "category",
-        "outcome",
-        "target_user_id",
-        "request_id",
-        "source_context",
-        "meta",
-      ])}) ON "app"."audit_logs" TO ${workerIdent}`,
-    );
-    // Phase 2 Universal Moderation & Media Quarantine Worker Grants (strict least-privilege):
-    // - ZERO access to credentials, MFA secrets, user_emails, sessions.token_hash, investigation_access_grants.
-    // - Append-only INSERT+SELECT on moderation_decisions (zero UPDATE/DELETE).
-    // - Read-only on filter dictionaries, filter rules, link allowlist, platform_settings, and revisions.
-    await client.query(
-      `GRANT SELECT ON "app"."moderation_filter_dictionaries", "app"."moderation_filter_rules", "app"."moderation_link_allowlist", "app"."moderation_item_revisions", "app"."platform_settings" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."moderation_jobs", "app"."media_derivatives" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList([
-        "lifecycle_state",
-        "linked_case_id",
-        "priority",
-        "highest_severity",
-        "categories",
-        "requires_human_review",
-        "specialist_csam_escalation",
-        "last_infrastructure_failure",
-        "purged_at",
-        "updated_at",
-      ])}) ON "app"."moderation_items" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList([
-        "upload_state",
-        "detected_mime",
-        "actual_size_bytes",
-        "original_width",
-        "original_height",
-        "original_sha256",
-        "metadata_stripped",
-        "quarantine_deleted_at",
-        "approved_deleted_at",
-        "visibility_scope",
-        "updated_at",
-      ])}) ON "app"."media_objects" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT ON "app"."moderation_decisions", "app"."moderation_cases" TO ${workerIdent}`,
-    );
-    // Phase 3 Profile Revision & Media Promotion Worker Grants (strict least-privilege):
-    // Worker promotes approved profile revisions / pending avatars / pending banners ONLY.
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."profile_sections", "app"."profile_social_handles" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE ON "app"."profiles", "app"."profile_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "display_name", "account_status"])}), UPDATE (${columnList(["display_name", "updated_at"])}) ON "app"."users" TO ${workerIdent}`,
-    );
-    // Phase 4 Profile Studio Layout Promotion & Retention Worker Grants (strict least-privilege):
-    // Worker verifies live eligibility (policy version, active account/enforcements, active approved assets & media),
-    // promotes approved layout revisions, revokes superseded/quarantined bundles, and purges expired bundles/imports ONLY.
-    // ZERO access to private user profile_layout_drafts, credentials, sessions, DOB, or emails!
-    await client.query(`GRANT SELECT, INSERT, UPDATE ON "app"."profile_layouts" TO ${workerIdent}`);
-    await client.query(
-      `GRANT SELECT, UPDATE, DELETE ON "app"."profile_layout_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "slug", "availability_status", "moderation_status"])}) ON "app"."profile_layout_assets" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "user_id", "enforcement_type", "status", "capability_restrictions", "reversed_at", "expired_at", "ends_at"])}) ON "app"."account_enforcements" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "target_user_id", "revision_id", "community_layout_id", "community_layout_revision_id", "source_kind", "security_policy_version", "asset_refs_json", "expires_at", "revoked_at"])}), UPDATE (${columnList(["id", "revoked_at"])}), DELETE ON "app"."sandbox_render_bundles" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "legal_hold", "retention_expires_at"])}), UPDATE (${columnList(["id"])}), DELETE ON "app"."profile_layout_imports" TO ${workerIdent}`,
-    );
-    // Phase 5 Community Layouts moderation, revocation propagation & popularity metrics worker grants:
-    // Strict least-privilege: worker transitions community_layout_revisions to pending_human_review
-    // (NEVER auto-publishes), recalculates popularity_score from deduplicated applications/favorites,
-    // and processes security_revocations across derived profile layouts.
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "qualified_apply_count", "favorites_count", "popularity_score", "updated_at"])}) ON "app"."community_layouts" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "diagnostics_json", "updated_at"])}), DELETE ON "app"."community_layout_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT ON "app"."community_layout_favorites", "app"."community_layout_applications", "app"."asset_versions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["affected_profiles_count", "revoked_bundles_count", "processed_at"])}) ON "app"."security_revocations" TO ${workerIdent}`,
-    );
-    // Phase 6 Social Feed, Blogs, Quality Engine, Ranking, Fraud Detection, Bulletins & Notifications worker grants:
-    // Strict least-privilege: ZERO access to private user drafts (`post_drafts`, `blog_drafts`),
-    // credentials, sessions, MFA secrets, emails, or DOB!
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "mood_text", "visibility", "comments_enabled", "published_revision_id", "published_revision_number", "reactions_count", "comments_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."posts" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."post_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, DELETE ON "app"."post_media", "app"."blog_media", "app"."bulletin_media" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT ON "app"."blog_categories", "app"."blog_quality_configs", "app"."blog_ranking_configs", "app"."blog_subscriptions", "app"."blog_kudos", "app"."blog_kudos_toggle_events", "app"."saved_blogs", "app"."content_reactions", "app"."friendships", "app"."user_blocks", "app"."notification_preferences", "app"."user_roles", "app"."role_permissions", "app"."permissions", "app"."user_age_state" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["is_active", "updated_at"])}), DELETE ON "app"."blog_featured_entries" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "body_text", "published_revision_id", "published_revision_number", "replies_count", "reactions_count", "edited_at", "deleted_at", "updated_at"])}) ON "app"."content_comments" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."content_comment_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."hashtags", "app"."content_hashtags" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "title", "category_id", "visibility", "comment_policy", "sanitized_html", "plain_text", "excerpt", "cover_media_id", "mood_text", "estimated_read_minutes", "content_sha256", "simhash64", "published_revision_id", "published_revision_number", "quality_state", "quality_score", "kudos_count", "comments_count", "saves_count", "scheduled_publish_at", "schedule_status", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."blogs" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."blog_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."blog_quality_assessments", "app"."blog_reading_aggregates", "app"."blog_engagement_fraud_signals" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."notifications", "app"."blog_ranking_snapshots" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "subject", "body_text", "visibility", "replies_enabled", "published_revision_id", "published_revision_number", "replies_count", "expires_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."bulletins" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."bulletin_revisions" TO ${workerIdent}`,
-    );
-    // Phase 7 Classic Forums worker grants (strict least-privilege):
-    // - ZERO access to private user drafts (`forum_drafts`), credentials, sessions, MFA secrets, emails, or DOB!
-    // - Worker promotes approved forum topics, replies, signatures, polls; reconciles eligible forum activity counts;
-    //   and fans out eligible subscription notifications with live visibility & cross-age minor checks.
-    await client.query(
-      `GRANT SELECT ON "app"."forum_category_groups", "app"."forum_emoticons", "app"."forum_poll_options", "app"."forum_poll_votes", "app"."forum_quote_references", "app"."forum_topic_subscriptions", "app"."forum_board_subscriptions", "app"."forum_topic_favorites" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["topics_count", "replies_count", "last_topic_id", "last_reply_id", "last_activity_at", "last_activity_user_id", "updated_at"])}) ON "app"."forums" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "title", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "replies_count", "reactions_count", "last_reply_id", "last_activity_user_id", "last_activity_at", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_topics" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_topic_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, DELETE ON "app"."forum_topic_media", "app"."forum_reply_media", "app"."forum_signature_media" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_polls" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "content_format", "content_sha256", "published_revision_id", "published_revision_number", "edit_count", "reactions_count", "published_at", "edited_at", "deleted_at", "updated_at"])}) ON "app"."forum_replies" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_reply_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "sanitized_html", "plain_text", "media_id", "published_revision_id", "published_revision_number", "published_at", "updated_at"])}) ON "app"."forum_signatures" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."forum_signature_revisions" TO ${workerIdent}`,
-    );
-    // Phase 8 Messaging, Group Chats & Communities worker grants (strict least-privilege):
-    // - ZERO access to private user drafts (`message_drafts`), encrypted `message_bodies`,
-    //   `message_participant_visibility`, credentials, sessions, MFA secrets, emails, or DOB!
-    // - Worker promotes approved/rejected/quarantined messages, conversations, community revisions,
-    //   announcements, join requests; maintains approved-only blind-index `message_search_tokens`;
-    //   dispatches `realtime_outbox_events` (metadata-only); and purges expired non-held records.
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "conversation_type", "community_id", "created_by_user_id", "subject_moderation_item_id", "subject_status", "title_moderation_item_id", "status", "request_state", "last_seq", "last_approved_message_at", "legal_hold", "created_at", "updated_at"])}), UPDATE (${columnList(["subject_status", "status", "last_approved_message_at", "updated_at"])}) ON "app"."conversations" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["conversation_id", "user_id", "role", "membership_status", "folder", "is_muted", "muted_until", "last_read_seq", "updated_at"])}) ON "app"."conversation_participants" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "conversation_id", "seq", "sender_user_id", "message_kind", "status", "moderation_item_id", "has_attachments", "attachment_count", "legal_hold", "retention_expires_at", "approved_at", "removed_at", "created_at", "updated_at"])}), UPDATE (${columnList(["status", "approved_at", "removed_at", "updated_at"])}), DELETE ON "app"."messages" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "message_id", "conversation_id", "media_object_id"])}) ON "app"."message_attachments" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, DELETE ON "app"."message_search_tokens" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."realtime_outbox_events" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT ON "app"."community_categories", "app"."community_config", "app"."messaging_config", "app"."community_members", "app"."community_invitations", "app"."group_chat_invitations" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "name", "description", "rules_text", "welcome_text", "theme_config_json", "avatar_media_id", "banner_media_id", "emblem_asset_slug", "published_revision_number", "discussion_count", "updated_at"])}) ON "app"."communities" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."community_revisions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "published_at", "updated_at"])}) ON "app"."community_announcements" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status"])}) ON "app"."community_join_requests" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT ON "app"."community_activity_events" TO ${workerIdent}`,
-    );
-    // Phase 9 Trust, XP Ledger, Levels, Ranks, Achievements & Leaderboards worker grants:
-    // - Append-only SELECT, INSERT on `xp_ledger` (ZERO UPDATE/DELETE).
-    // - ZERO access to private message_bodies, message_drafts, credentials, sessions.token_hash, user_emails, MFA, or DOB!
-    await client.query(
-      `GRANT SELECT ON "app"."xp_rule_versions", "app"."xp_event_rules", "app"."progression_level_configs", "app"."progression_rank_configs", "app"."achievement_artwork_assets", "app"."feature_unlock_rules", "app"."leaderboard_definitions", "app"."user_featured_achievements", "app"."featured_friends", "app"."favorites", "app"."user_favorite_assets", "app"."saved_posts" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["user_id", "profile_visibility", "progression_visibility", "leaderboard_opt_in", "show_achievements_on_profile"])}) ON "app"."privacy_settings" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList(["id", "email_verified_at", "account_status", "created_at"])}) ON "app"."users" TO ${workerIdent}`,
-    );
-    await client.query(`GRANT SELECT, INSERT ON "app"."xp_ledger" TO ${workerIdent}`);
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["observed_unlock_count", "observed_active_population", "observed_completion_rate_bps", "updated_at"])}) ON "app"."achievement_definitions" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."progression_events", "app"."user_progression_state", "app"."user_achievements", "app"."user_achievement_progress", "app"."progression_fraud_signals" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."leaderboard_snapshots", "app"."leaderboard_snapshot_entries" TO ${workerIdent}`,
-    );
-    // Phase 9.5 Extension — Modular Profiles, Guestbook, Portfolios & Media Derivatives worker grants:
-    // Strictly scoped to moderation status promotion & media derivative creation (ZERO credential/message/secret access).
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON "app"."media_derivatives" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "updated_at"])}) ON "app"."profile_page_translations", "app"."profile_guestbook_entries", "app"."portfolio_collections" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, UPDATE (${columnList(["status", "view_count", "favorite_count", "published_at", "updated_at"])}) ON "app"."portfolio_items" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT ON "app"."portfolio_item_media", "app"."portfolio_item_engagements" TO ${workerIdent}`,
-    );
-    // Phase 10 Financial, Entitlement, Blockchain Monitoring, Supporter Leaderboard & Discord Sync worker grants:
-    // Strict least-privilege: append-only ledger & audit tables get INSERT+SELECT ONLY (zero UPDATE/DELETE);
-    // zero access to account credentials, sessions, MFA secrets, private messages, or drafts.
-    await client.query(
-      `GRANT SELECT ON "app"."payment_products", "app"."payment_pricing_versions", "app"."financial_ledger_accounts", "app"."supporter_milestone_configs", "app"."crypto_receiving_destinations", "app"."crypto_address_allocations", "app"."exchange_rate_snapshots", "app"."crypto_destination_activations" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT ON "app"."payment_verification_records", "app"."payment_provider_observations", "app"."financial_ledger_transactions", "app"."financial_ledger_postings", "app"."financial_audit_events" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."payment_provider_configs", "app"."payment_invoices", "app"."payment_attempts", "app"."payment_provider_events", "app"."crypto_blockchain_observations", "app"."crypto_transaction_allocations", "app"."payment_exceptions", "app"."payment_security_signals", "app"."payment_refunds", "app"."payment_disputes", "app"."membership_entitlement_grants", "app"."supporter_recognition_profiles", "app"."supporter_leaderboard_snapshots", "app"."supporter_leaderboard_entries", "app"."discord_account_links", "app"."discord_sync_jobs", "app"."payment_reconciliation_runs" TO ${workerIdent}`,
-    );
-    await client.query(`GRANT DELETE ON "app"."supporter_leaderboard_entries" TO ${workerIdent}`);
-    // Phase 11 admin expansion — analytics/filter daily stats writers + SEO/notification read for workers.
-    await client.query(
-      `GRANT SELECT ON "app"."seo_site_settings", "app"."seo_page_overrides", "app"."notification_templates", "app"."notification_channel_configs" TO ${workerIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT, INSERT, UPDATE ON "app"."filter_detection_daily_stats", "app"."analytics_daily_snapshots" TO ${workerIdent}`,
-    );
-    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA app TO ${workerIdent}`);
-
-    // 9. Restricted operational read-only role — non-PII platform/RBAC definitions and
-    //    operational job status columns ONLY on schema app; ZERO access to audit_logs,
-    //    security_events, users, credentials, sessions, DOB, or outbox payloads.
-    const opsIdent = quoteIdent(DATABASE_ROLES.opsReadonly);
-    await client.query(`GRANT USAGE ON SCHEMA app TO ${opsIdent}`);
-    await client.query(`GRANT SELECT ON ${tableList(OPS_READONLY_METADATA_TABLES)} TO ${opsIdent}`);
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "event_id",
-        "event_type",
-        "status",
-        "attempt_count",
-        "next_attempt_at",
-        "created_at",
-        "dispatched_at",
-      ])}) ON "app"."realtime_outbox_events" TO ${opsIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "conversation_type",
-        "status",
-        "request_state",
-        "last_seq",
-        "legal_hold",
-        "created_at",
-        "updated_at",
-      ])}) ON "app"."conversations" TO ${opsIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "status",
-        "membership_model",
-        "content_visibility",
-        "member_count",
-        "discussion_count",
-        "legal_hold",
-        "created_at",
-      ])}) ON "app"."communities" TO ${opsIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "event_id",
-        "event_type",
-        "payload_version",
-        "status",
-        "attempt_count",
-        "next_attempt_at",
-        "created_at",
-        "published_at",
-      ])}) ON "app"."outbox_events" TO ${opsIdent}`,
-    );
-    await client.query(
-      `GRANT SELECT (${columnList([
-        "id",
-        "status",
-        "legal_hold",
-        "requested_at",
-        "completed_at",
-      ])}) ON "app"."data_deletion_requests" TO ${opsIdent}`,
-    );
+    await applyCanonicalAppRuntimeGrants(client);
 
     // 10. Disposable test runner role (test DB only).
     if (rolesToManage.includes(DATABASE_ROLES.testRunner)) {

@@ -84,7 +84,7 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 - [ ] **No public domain.**
 - [ ] Auto-deploy OFF until authorized; manual first deploy.
 - [ ] Variables from `deploy/railway/space-worker.env.sample`.
-- [ ] Restart policy: restart on failure; observe structured `worker_ready` / heartbeat logs (no HTTP health).
+- [ ] Restart policy: restart on failure; observe structured readiness logs (no HTTP health): `worker_process_started`, `worker_redis_ok`, `worker_database_ok`, `worker_processors_enabled` / `worker_ready` (processors may run), `worker_phase9_baseline_ok` (requires prior `pnpm db:init:phase9-baseline`), and heartbeat without `worker_heartbeat_unavailable`. See `docs/PHASE9_BASELINE_INITIALIZATION.md` and `docs/STAGE_C2_WORKER_BASELINE_HEARTBEAT_APPROVAL.md`.
 - [ ] Replicas: **1** initially.
 
 ### 2.4 `space-sandbox`

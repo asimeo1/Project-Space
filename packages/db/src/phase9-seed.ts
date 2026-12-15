@@ -1,4 +1,3 @@
-import { sql } from "drizzle-orm";
 import type { Database, Tx } from "./client.js";
 import {
   renderPixelArtworkPng,
@@ -2214,13 +2213,6 @@ export async function seedPhase9Progression(
         isEnabled: true,
         sortOrder: lb.sortOrder,
       })
-      .onConflictDoUpdate({
-        target: leaderboardDefinitions.boardKey,
-        set: {
-          name: lb.name,
-          description: lb.description,
-          updatedAt: sql`now()`,
-        },
-      });
+      .onConflictDoNothing();
   }
 }

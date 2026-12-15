@@ -14,7 +14,7 @@ import {
   progressionFraudSignals,
   progressionLevelConfigs,
   progressionRankConfigs,
-  seedPhase9Progression,
+  assessPhase9Baseline,
   userAchievementProgress,
   userAchievements,
   userAgeState,
@@ -338,18 +338,36 @@ async function recomputeUserProjectionInTx(
  * evaluates rules/cooldowns/caps/holds idempotently, appends to `app.xp_ledger`,
  * and updates `app.user_progression_state`.
  */
+export type ProgressionEventBatchResult = {
+  claimed: number;
+  processed: number;
+  skipped: number;
+  failed: number;
+  /** When set, no events were claimed; pending rows remain untouched. */
+  deferred?: "phase9_baseline_missing" | "phase9_baseline_incomplete";
+  baselineMissing?: string[];
+};
+
 export class ProgressionEventWorker {
+  private baselineReadyCachedUntil = 0;
+  private baselineRetryNotBefore = 0;
+  private baselineBackoffMs = 5_000;
+  private static readonly BASELINE_CACHE_OK_MS = 60_000;
+  private static readonly BASELINE_BACKOFF_MAX_MS = 300_000;
+
   constructor(private readonly dbHandle: DbHandle) {}
 
-  async runBatch(
-    now: Date = new Date(),
-    limit = 50,
-  ): Promise<{ claimed: number; processed: number; skipped: number; failed: number }> {
-    const hasSeed = await this.dbHandle.pool.query<{ ok: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM app.xp_rule_versions LIMIT 1) AS ok`,
-    );
-    if (!hasSeed.rows[0]?.ok) {
-      await seedPhase9Progression(this.dbHandle.db);
+  async runBatch(now: Date = new Date(), limit = 50): Promise<ProgressionEventBatchResult> {
+    const ready = await this.ensurePhase9BaselineReady(now);
+    if (!ready.ok) {
+      return {
+        claimed: 0,
+        processed: 0,
+        skipped: 0,
+        failed: 0,
+        deferred: ready.deferred,
+        baselineMissing: ready.missing,
+      };
     }
 
     const leaseUntil = new Date(now.getTime() + 60_000);
@@ -404,6 +422,60 @@ export class ProgressionEventWorker {
     }
 
     return { claimed: claimed.length, processed, skipped, failed };
+  }
+
+  /**
+   * Worker may only SELECT configuration catalogues. Missing baseline must skip claiming
+   * (pending events remain queued) with bounded retry — never seed from the worker role.
+   */
+  private async ensurePhase9BaselineReady(now: Date): Promise<
+    | { ok: true }
+    | {
+        ok: false;
+        deferred: "phase9_baseline_missing" | "phase9_baseline_incomplete";
+        missing: string[];
+      }
+  > {
+    const ts = now.getTime();
+    if (ts < this.baselineReadyCachedUntil) return { ok: true };
+    if (ts < this.baselineRetryNotBefore) {
+      return {
+        ok: false,
+        deferred: "phase9_baseline_incomplete",
+        missing: ["retry_backoff"],
+      };
+    }
+
+    try {
+      const assessment = await assessPhase9Baseline(this.dbHandle.pool);
+      if (assessment.complete) {
+        this.baselineReadyCachedUntil = ts + ProgressionEventWorker.BASELINE_CACHE_OK_MS;
+        this.baselineRetryNotBefore = 0;
+        this.baselineBackoffMs = 5_000;
+        return { ok: true };
+      }
+      this.baselineRetryNotBefore = ts + this.baselineBackoffMs;
+      this.baselineBackoffMs = Math.min(
+        this.baselineBackoffMs * 2,
+        ProgressionEventWorker.BASELINE_BACKOFF_MAX_MS,
+      );
+      const deferred =
+        assessment.counts.activeRuleVersions < 1
+          ? "phase9_baseline_missing"
+          : "phase9_baseline_incomplete";
+      return { ok: false, deferred, missing: assessment.missing };
+    } catch {
+      this.baselineRetryNotBefore = ts + this.baselineBackoffMs;
+      this.baselineBackoffMs = Math.min(
+        this.baselineBackoffMs * 2,
+        ProgressionEventWorker.BASELINE_BACKOFF_MAX_MS,
+      );
+      return {
+        ok: false,
+        deferred: "phase9_baseline_incomplete",
+        missing: ["assessment_failed"],
+      };
+    }
   }
 
   private async processSingleEvent(eventId: string, now: Date): Promise<"processed" | "skipped"> {

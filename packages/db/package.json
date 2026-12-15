@@ -24,6 +24,7 @@
     "db:migrate": "tsx src/migrate-cli.ts",
     "db:status": "tsx src/migrate-status.ts",
     "db:seed:dev": "RUN_DB_SEED=1 tsx src/seed/dev.ts",
+    "db:init:phase9-baseline": "tsx src/init-phase9-baseline-cli.ts",
     "db:provision:roles": "tsx src/provision-roles.ts",
     "db:reset:test:destructive": "tsx src/reset-test-db.ts"
   },
