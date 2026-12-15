@@ -1,0 +1,31 @@
+# Isolated PostgreSQL 17.12 for hosted logical backup → local restore → migration rehearsal.
+# Does NOT replace docker-compose.yml (:5433) or docker-compose.production-like.yml (:55433).
+# LOCAL ONLY — never point these credentials at hosted Supabase.
+#
+# Usage:
+#   docker compose -f docker-compose.hosted-restore-rehearsal.yml up -d
+#   docker compose -f docker-compose.hosted-restore-rehearsal.yml down   # keeps named volume
+#   docker compose -f docker-compose.hosted-restore-rehearsal.yml down -v  # wipe rehearsal data
+
+services:
+  postgres_hosted_restore_rehearsal:
+    image: postgres:17.12-alpine
+    container_name: project-space-pg17-hosted-restore-rehearsal
+    ports:
+      - "127.0.0.1:55417:5432"
+    environment:
+      POSTGRES_USER: rehearsal_restore_admin
+      POSTGRES_PASSWORD: local_hosted_restore_rehearsal_only_change_me
+      POSTGRES_DB: postgres
+    volumes:
+      - hosted_restore_rehearsal_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rehearsal_restore_admin -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  hosted_restore_rehearsal_pgdata:
+    name: project_space_hosted_restore_rehearsal_pgdata

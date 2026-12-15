@@ -24,3 +24,10 @@ packages/*/dist
 pgdata/
 .local-assets/
 scripts/theme-pipeline/artifacts/
+# Hosted backup / restore rehearsal artifacts (never commit dumps or credential copies)
+.local-rehearsal/
+*.dump
+*.dump.tmp
+hosted-backup-rehearsal.env
+hosted-backup-rehearsal.env.*
+**/hosted-backup-rehearsal/

@@ -632,6 +632,16 @@ export async function provisionDatabaseRoles(
       await client.query(`ALTER ROLE ${roleIdent} SET search_path = app, pg_catalog`);
     }
 
+    // Hosted Stage B contract: ops is SELECT-only AND session-default read-only.
+    // Privilege grants below already omit INSERT/UPDATE/DELETE; the GUC is defense-in-depth
+    // (writes fail with SQLSTATE 25006 before privilege checks unless the session clears it).
+    await client.query(
+      `ALTER ROLE ${quoteIdent(DATABASE_ROLES.opsReadonly)} SET default_transaction_read_only = on`,
+    );
+    await client.query(
+      `ALTER ROLE ${quoteIdent(DATABASE_ROLES.opsReadonly)} SET statement_timeout = '10s'`,
+    );
+
     // 6. Migrator role — permitted schema/DDL operations on app & drizzle schemas.
     const migratorIdent = quoteIdent(DATABASE_ROLES.migrator);
     await client.query(`GRANT USAGE, CREATE ON SCHEMA app TO ${migratorIdent}`);

@@ -29,7 +29,7 @@
 | `0004`–`0025` | Phases 1C–11 (auth sessions, RBAC/MFA, safety, moderation, profiles, studio, assets, social, forums, messaging, progression, themes, portfolios, payments, verification engine, admin expansion) | **Not applied** |
 | `0026_phase12_ops_hardening` | Phase 12: `ops_structured_events`, `ops_alert_rules`, `platform_maintenance_state`; RBAC `ops.*` permissions; least-privilege grants | **Not applied** (branch, uncommitted) |
 
-Expected end state with all migrations on `launch/railway-staging-preparation`: **30 journal rows (`0000`–`0029`)**, app table count unchanged by `0029` (additive CHECK + partial index only; Phase 13 tip was 229 `app` tables after `0028`), **0 `public` tables.** Hosted remains **`0000`–`0003` only** until owner-approved migrate.
+Expected end state on assurance tip: **31 journal rows (`0000`–`0030`)**, **229** `app` tables (`0029` additive CHECK/index only; `0030` disables accidental foundation RLS — no new tables), **0 `public` tables.** Hosted remains **`0000`–`0003` only** until owner-approved migrate (see `STAGE_C_HOSTED_MIGRATION_PLAN.md`).
 
 Baseline journal hashes (must match byte-for-byte; verified identical to the working tree on this branch):
 
