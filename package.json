@@ -22,6 +22,7 @@
     "db:migrate": "pnpm --filter @retro-social/db db:migrate",
     "db:status": "pnpm --filter @retro-social/db db:status",
     "db:seed:dev": "pnpm --filter @retro-social/db db:seed:dev",
+    "db:init:phase9-baseline": "pnpm --filter @retro-social/db db:init:phase9-baseline",
     "db:provision:roles": "pnpm --filter @retro-social/db db:provision:roles",
     "db:reset:test:destructive": "pnpm --filter @retro-social/db db:reset:test:destructive",
     "security:audit": "node scripts/check-dependency-audit.mjs",

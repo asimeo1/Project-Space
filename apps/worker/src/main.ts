@@ -5,6 +5,13 @@ import { S3MediaStorageClient } from "@retro-social/moderation";
 import Redis from "ioredis";
 import { startWorkerHeartbeat } from "./heartbeat.js";
 import { ModerationJobProcessor } from "./moderation-processor.js";
+import {
+  buildReadinessSnapshot,
+  probeDatabase,
+  probePhase9Baseline,
+  type DependencyState,
+} from "./readiness.js";
+import { sanitizeDbErrorMeta } from "./sql-error.js";
 import { createOutboxEmailTransport, OutboxEmailDispatcher } from "./outbox-dispatcher.js";
 import { PopularityMetricsWorker, SecurityRevocationWorker } from "./phase5-workers.js";
 import {
@@ -77,7 +84,12 @@ async function main() {
   const engagementFraudWorker = new EngagementFraudWorker(dbHandle);
   const bulletinExpiryWorker = new BulletinExpiryWorker(dbHandle);
 
-  let ready = false;
+  let processorsEnabled = false;
+  let redisState: DependencyState = "unknown";
+  let databaseState: DependencyState = "unknown";
+  let phase9BaselineState: "ready" | "missing" | "incomplete" | "unknown" = "unknown";
+  let heartbeatState: DependencyState = "unknown";
+  let lastPhase9Deferred: string | null = null;
   let polling = false;
   let moderating = false;
   let purging = false;
@@ -86,9 +98,22 @@ async function main() {
 
   let stopHeartbeat: () => void = () => undefined;
 
+  const publishReadiness = (event: string) => {
+    const snap = buildReadinessSnapshot({
+      redis: redisState,
+      database: databaseState,
+      phase9Baseline: phase9BaselineState,
+      heartbeat: heartbeatState,
+    });
+    logger.info(event, {
+      ...snap,
+      emailProvider: emailTransport.providerName,
+    });
+  };
+
   const shutdown = async (signal: string) => {
     logger.info("worker_shutdown", { signal });
-    ready = false;
+    processorsEnabled = false;
     stopHeartbeat();
     mediaStorage.close();
     try {
@@ -103,19 +128,44 @@ async function main() {
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
 
+  logger.info("worker_process_started", { emailProvider: emailTransport.providerName });
+
   await redis.connect();
   const pong = await redis.ping();
   if (pong !== "PONG") {
     throw new Error("redis_ping_failed");
   }
-  ready = true;
-  logger.info("worker_ready", {
-    redis: "ok",
-    emailProvider: emailTransport.providerName,
-  });
+  redisState = "ok";
+  logger.info("worker_redis_ok", {});
+
+  const dbProbe = await probeDatabase(dbHandle);
+  if (!dbProbe.ok) {
+    databaseState = "down";
+    publishReadiness("worker_database_unavailable");
+    throw new Error(`database_probe_failed:${dbProbe.sqlstate ?? "unknown"}`);
+  }
+  databaseState = "ok";
+  logger.info("worker_database_ok", {});
+
+  const baselineProbe = await probePhase9Baseline(dbHandle);
+  phase9BaselineState = baselineProbe.state;
+  if (baselineProbe.state !== "ready") {
+    logger.warn("worker_phase9_baseline_degraded", {
+      state: baselineProbe.state,
+      missing: baselineProbe.missing,
+      sqlstate: baselineProbe.sqlstate,
+    });
+  } else {
+    logger.info("worker_phase9_baseline_ok", {});
+  }
+
+  processorsEnabled = true;
+  publishReadiness("worker_processors_enabled");
+  // Backward-compatible signal: processors may run; not equivalent to fullyReady.
+  publishReadiness("worker_ready");
 
   setInterval(() => {
-    if (!ready || polling) return;
+    if (!processorsEnabled || polling) return;
     polling = true;
     void outboxDispatcher
       .processBatch()
@@ -125,8 +175,10 @@ async function main() {
         }
       })
       .catch((err: unknown) => {
+        const s = sanitizeDbErrorMeta(err);
         logger.error("worker_outbox_error", {
-          error: err instanceof Error ? err.message : "unknown",
+          error: s.errorMessage,
+          sqlstate: s.sqlstate,
         });
       })
       .finally(() => {
@@ -135,7 +187,7 @@ async function main() {
   }, 2_000);
 
   setInterval(() => {
-    if (!ready || moderating) return;
+    if (!processorsEnabled || moderating) return;
     moderating = true;
     void moderationProcessor
       .processBatch()
@@ -145,8 +197,10 @@ async function main() {
         }
       })
       .catch((err: unknown) => {
+        const s = sanitizeDbErrorMeta(err);
         logger.error("worker_moderation_error", {
-          error: err instanceof Error ? err.message : "unknown",
+          error: s.errorMessage,
+          sqlstate: s.sqlstate,
         });
       })
       .finally(() => {
@@ -156,7 +210,7 @@ async function main() {
 
   if (config.retention.purgeEnabled) {
     setInterval(() => {
-      if (!ready || purging) return;
+      if (!processorsEnabled || purging) return;
       purging = true;
       void retentionPurgeWorker
         .processBatch(new Date(), mediaStorage)
@@ -182,7 +236,7 @@ async function main() {
   }
 
   setInterval(() => {
-    if (!ready || phase5Running) return;
+    if (!processorsEnabled || phase5Running) return;
     phase5Running = true;
     void (async () => {
       const revRes = await securityRevocationWorker.processBatch();
@@ -205,7 +259,7 @@ async function main() {
   }, 60_000);
 
   setInterval(() => {
-    if (!ready || phase6Running) return;
+    if (!processorsEnabled || phase6Running) return;
     phase6Running = true;
     void (async () => {
       const schedRes = await scheduledPublicationWorker.processBatch();
@@ -244,7 +298,7 @@ async function main() {
   const forumNotificationWorker = new ForumNotificationWorker(dbHandle);
   let phase7Running = false;
   setInterval(() => {
-    if (!ready || phase7Running) return;
+    if (!processorsEnabled || phase7Running) return;
     phase7Running = true;
     void (async () => {
       const notifRes = await forumNotificationWorker.runBatch();
@@ -267,7 +321,7 @@ async function main() {
   const messagingNotificationWorker = new MessagingNotificationWorker(dbHandle);
   let outboxRunning = false;
   setInterval(() => {
-    if (!ready || outboxRunning) return;
+    if (!processorsEnabled || outboxRunning) return;
     outboxRunning = true;
     void realtimeOutboxWorker
       .runBatch()
@@ -288,7 +342,7 @@ async function main() {
 
   let phase8Running = false;
   setInterval(() => {
-    if (!ready || phase8Running) return;
+    if (!processorsEnabled || phase8Running) return;
     phase8Running = true;
     void (async () => {
       const notifRes = await messagingNotificationWorker.runBatch();
@@ -320,16 +374,35 @@ async function main() {
 
   let p9EventsRunning = false;
   setInterval(() => {
-    if (!ready || p9EventsRunning) return;
+    if (!processorsEnabled || p9EventsRunning) return;
     p9EventsRunning = true;
     void progressionEventWorker
       .runBatch()
       .then((res) => {
+        if (res.deferred) {
+          phase9BaselineState =
+            res.deferred === "phase9_baseline_missing" ? "missing" : "incomplete";
+          if (lastPhase9Deferred !== res.deferred) {
+            logger.warn("worker_phase9_baseline_deferred", {
+              deferred: res.deferred,
+              missing: res.baselineMissing ?? [],
+            });
+            lastPhase9Deferred = res.deferred;
+          }
+          return;
+        }
+        if (lastPhase9Deferred !== null) {
+          phase9BaselineState = "ready";
+          logger.info("worker_phase9_baseline_recovered", {});
+          lastPhase9Deferred = null;
+        }
         if (res.claimed > 0) logger.info("worker_phase9_events", { ...res });
       })
       .catch((err: unknown) => {
+        const s = sanitizeDbErrorMeta(err);
         logger.error("worker_phase9_events_error", {
-          error: err instanceof Error ? err.message : "unknown",
+          error: s.errorMessage,
+          sqlstate: s.sqlstate,
         });
       })
       .finally(() => {
@@ -339,7 +412,7 @@ async function main() {
 
   let p9AchRunning = false;
   setInterval(() => {
-    if (!ready || p9AchRunning) return;
+    if (!processorsEnabled || p9AchRunning) return;
     p9AchRunning = true;
     void achievementEvaluationWorker
       .runBatch()
@@ -358,7 +431,7 @@ async function main() {
 
   let p9HoldsFraudRunning = false;
   setInterval(() => {
-    if (!ready || p9HoldsFraudRunning) return;
+    if (!processorsEnabled || p9HoldsFraudRunning) return;
     p9HoldsFraudRunning = true;
     void (async () => {
       const holdRes = await pendingHoldReleaseWorker.runBatch();
@@ -379,7 +452,7 @@ async function main() {
 
   let p9LeaderboardsRunning = false;
   setInterval(() => {
-    if (!ready || p9LeaderboardsRunning) return;
+    if (!processorsEnabled || p9LeaderboardsRunning) return;
     p9LeaderboardsRunning = true;
     void leaderboardSnapshotWorker
       .runBatch()
@@ -398,7 +471,7 @@ async function main() {
 
   let p9ReconcileRunning = false;
   setInterval(() => {
-    if (!ready || p9ReconcileRunning) return;
+    if (!processorsEnabled || p9ReconcileRunning) return;
     p9ReconcileRunning = true;
     void progressionReconciliationWorker
       .runBatch()
@@ -424,7 +497,7 @@ async function main() {
 
   let p10RewardsRunning = false;
   setInterval(() => {
-    if (!ready || p10RewardsRunning) return;
+    if (!processorsEnabled || p10RewardsRunning) return;
     p10RewardsRunning = true;
     void (async () => {
       const rewardRes = await paymentRewardOutboxWorker.runBatch();
@@ -445,7 +518,7 @@ async function main() {
 
   let p10MaintenanceRunning = false;
   setInterval(() => {
-    if (!ready || p10MaintenanceRunning) return;
+    if (!processorsEnabled || p10MaintenanceRunning) return;
     p10MaintenanceRunning = true;
     void (async () => {
       const expRes = await invoiceExpiryWorker.runBatch();
@@ -465,22 +538,40 @@ async function main() {
       });
   }, 60_000);
 
-  // Phase 12: append a `worker.heartbeat` ops event every 60s. Fail-soft: a missing table / grant or a
-  // DB outage is logged once per distinct reason and never crashes the worker.
+  // Phase 12: SECURITY DEFINER heartbeat publisher (EXECUTE only). Fail-soft.
   stopHeartbeat = startWorkerHeartbeat({
     dbHandle,
     appEnv: config.public.appEnv,
-    isReady: () => ready,
+    isReady: () => processorsEnabled,
     logger,
+    onStatus: (ok) => {
+      const prev = heartbeatState;
+      heartbeatState = ok ? "ok" : "degraded";
+      if (prev !== heartbeatState && (ok || prev === "unknown")) {
+        publishReadiness(ok ? "worker_heartbeat_ok" : "worker_heartbeat_degraded");
+      }
+    },
   });
 
   setInterval(() => {
-    if (!ready) return;
-    void redis.ping().catch((err: unknown) => {
-      logger.error("redis_ping_error", {
-        error: err instanceof Error ? err.message : "unknown",
+    if (!processorsEnabled) return;
+    void redis
+      .ping()
+      .then((p) => {
+        if (p === "PONG" && redisState !== "ok") {
+          redisState = "ok";
+          logger.info("worker_redis_recovered", {});
+        }
+      })
+      .catch((err: unknown) => {
+        if (redisState !== "down") {
+          redisState = "down";
+          logger.error("redis_ping_error", {
+            error: err instanceof Error ? err.message : "unknown",
+          });
+          publishReadiness("worker_redis_degraded");
+        }
       });
-    });
   }, 30_000);
 }
 

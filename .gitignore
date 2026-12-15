@@ -26,6 +26,7 @@ pgdata/
 scripts/theme-pipeline/artifacts/
 # Hosted backup / restore rehearsal artifacts (never commit dumps or credential copies)
 .local-rehearsal/
+.local-uncommitted-hold/
 *.dump
 *.dump.tmp
 hosted-backup-rehearsal.env

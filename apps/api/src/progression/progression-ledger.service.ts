@@ -10,7 +10,8 @@ import {
   progressionFraudSignals,
   progressionLevelConfigs,
   progressionRankConfigs,
-  seedPhase9Progression,
+  assessPhase9Baseline,
+  initializePhase9Baseline,
   userAgeState,
   userProgressionState,
   users,
@@ -132,13 +133,26 @@ export class ProgressionLedgerService {
   constructor(private readonly dbHandle: DbHandle) {}
 
   async ensureSeeded(): Promise<void> {
-    if (this.seededOnce) {
-      const quick = await this.dbHandle.pool.query<{ ok: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM app.xp_rule_versions LIMIT 1) AS ok`,
-      );
-      if (quick.rows[0]?.ok) return;
+    // One-shot per process: do not re-assess on later calls. Integration/admin paths may
+    // intentionally mutate catalogues after the initial baseline; re-running init would
+    // either no-op (ON CONFLICT DO NOTHING) or false-fail completeness checks.
+    if (this.seededOnce) return;
+
+    const existing = await assessPhase9Baseline(this.dbHandle.pool);
+    if (existing.complete) {
+      this.seededOnce = true;
+      return;
     }
-    await seedPhase9Progression(this.dbHandle.db);
+
+    const appEnv = process.env.APP_ENV?.trim();
+    const result = await initializePhase9Baseline(this.dbHandle.db, this.dbHandle.pool, {
+      localDevMode: appEnv === "local" || appEnv === "test",
+    });
+    if (!result.assessmentAfter.complete) {
+      throw new Error(
+        `phase9_baseline_incomplete:${result.assessmentAfter.missing.join(",") || "unknown"}`,
+      );
+    }
     this.seededOnce = true;
   }
 
