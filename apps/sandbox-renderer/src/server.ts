@@ -14,7 +14,25 @@ import { SANDBOX_POLICY_VERSION, createSandboxHandler } from "./render.js";
 const port = Number(process.env.PORT ?? process.env.SANDBOX_PORT ?? "3005");
 const host = process.env.SANDBOX_HOST ?? "127.0.0.1";
 const appEnv = process.env.APP_ENV ?? "local";
-const apiInternalOrigin = process.env.SANDBOX_API_INTERNAL_ORIGIN ?? "http://127.0.0.1:4000";
+const configuredApiInternalOrigin = process.env.SANDBOX_API_INTERNAL_ORIGIN?.trim() ?? "";
+const apiInternalOrigin = configuredApiInternalOrigin || "http://127.0.0.1:4000";
+if (appEnv === "staging" || appEnv === "production") {
+  if (!configuredApiInternalOrigin) {
+    throw new Error("SANDBOX_API_INTERNAL_ORIGIN is required outside local/test");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(configuredApiInternalOrigin);
+  } catch {
+    throw new Error("SANDBOX_API_INTERNAL_ORIGIN is not a valid URL");
+  }
+  const originHost = parsed.hostname.toLowerCase();
+  if (originHost === "api.weblune.space") {
+    throw new Error(
+      "SANDBOX_API_INTERNAL_ORIGIN must use Railway private networking, not the public API hostname",
+    );
+  }
+}
 const signingSecret =
   process.env.SANDBOX_RENDER_SIGNING_SECRET ??
   (appEnv === "local" || appEnv === "test"

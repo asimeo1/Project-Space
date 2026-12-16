@@ -21,7 +21,7 @@ Identity and hosting decisions do **not** authorize deploy, DNS, or public netwo
 
 ```text
 Users → Vercel (weblune.space)
-         └─ same-origin rewrite /api → api.weblune.space (space-api)
+         └─ same-origin /api proxy → api.weblune.space (space-api)
 Users → weblune.me (space-sandbox, distinct eTLD+1)
 space-api / space-worker → Supabase Postgres + space-redis (private)
 space-api ── signed render only ──► space-sandbox

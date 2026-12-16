@@ -37,8 +37,8 @@ Workers (Railway space-worker) ──► Supabase, Redis, R2, Resend (inactive u
 | pnpm workspace, `packageManager: pnpm@9.15.0`, Node `>=22.14.0 <23` | root `package.json` | Pin Node 22.x and pnpm 9.15 on Vercel |
 | Web is Next `^15.1.2`, React 19 | `apps/web/package.json` | Supported Next 15 build |
 | `next.config.ts` has `transpilePackages` for `@retro-social/{branding,design-tokens,config,shared,themes}` and `outputFileTracingRoot` at repo root | `apps/web/next.config.ts` | Build needs the whole monorepo checkout (workspace packages), not just `apps/web` |
-| Browser calls `/api/*`; Next **rewrites** to `${API_INTERNAL_ORIGIN}/v1/*` | `apps/web/next.config.ts` | Same-origin API from the browser; cookies remain host-only |
-| `API_INTERNAL_ORIGIN`, `SANDBOX_ORIGIN`, `NEXT_PUBLIC_SANDBOX_ORIGIN` are read when `next.config.ts` is evaluated (**build time** for rewrites/headers in the Docker image) | `apps/web/next.config.ts`, `apps/web/Dockerfile` comments | These origins are **baked per build**. A Vercel environment/branch needs its own build with its own values; a runtime env change alone may not take effect — **verify on Vercel** |
+| Browser calls `/api/*`; the server-only App Router proxy forwards to `${API_INTERNAL_ORIGIN}/v1/*` | `apps/web/src/app/api/[...path]/route.ts` | Same-origin API from the browser; cookies remain host-only. Staging verifies the tester Access JWT, then adds a Cloudflare Access service token |
+| `API_INTERNAL_ORIGIN` is read at **runtime** by the `/api` proxy. `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` remain header/CSP inputs | `apps/web/src/lib/api-proxy.ts`, `apps/web/next.config.ts` | Rebuild is still required for CSP/sandbox origin changes. Staging proxy secrets stay server-only |
 | Security headers are set only for an allowlist of routes | `apps/web/next.config.ts` | See `FINAL_SECURITY_AUDIT.md` **SA-001**; add a global baseline before any hosted exposure |
 | `vercel.json` exists at **repository root** | `vercel.json` | Install/build run from repo root; `outputDirectory` is `apps/web/.next`. **Root Directory must be empty / repo root**, not `apps/web`. |
 
@@ -68,7 +68,9 @@ Principle: **the web app needs almost no environment.** At baseline the web sour
 | Variable | Scope | Value guidance | Secret? |
 |---|---|---|---|
 | `APP_ENV` | per project | `staging` on staging project; `production` only on the production project | No |
-| `API_INTERNAL_ORIGIN` | **build + runtime** | `https://api.weblune.space` | No |
+| `API_INTERNAL_ORIGIN` | **runtime** (proxy) | `https://api.weblune.space` | No |
+| `STAGING_ACCESS_TEAM_DOMAIN` / `STAGING_ACCESS_AUD` / `STAGING_ACCESS_ALLOWED_EMAILS` | staging runtime | Access team domain, App A AUD, tester allowlist | No |
+| `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | staging runtime | Vercel proxy service token; never `NEXT_PUBLIC_` | **Yes** |
 | `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` | build | `https://weblune.me` | No |
 | `PUBLIC_ORIGIN` | per project | `https://weblune.space` | No |
 | `API_PUBLIC_PATH` | per project | `/api` (default) | No |

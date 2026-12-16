@@ -53,7 +53,7 @@ function buildSecurityHeaders(opts: SandboxHandlerOptions): Record<string, strin
     `frame-ancestors ${opts.frameAncestors}`,
   ].join("; ");
 
-  return {
+  const headers: Record<string, string> = {
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": csp,
     "x-content-type-options": "nosniff",
@@ -62,6 +62,10 @@ function buildSecurityHeaders(opts: SandboxHandlerOptions): Record<string, strin
     "cache-control": "no-store, max-age=0",
     "cross-origin-resource-policy": "cross-origin",
   };
+  if ((process.env.APP_ENV ?? "local") === "staging") {
+    headers["x-robots-tag"] = "noindex, nofollow, noarchive";
+  }
+  return headers;
 }
 
 function renderFallbackHtml(title: string, message: string): string {
@@ -203,20 +207,26 @@ export function createSandboxHandler(opts: SandboxHandlerOptions) {
     }
 
     if (pathOnly === "/health") {
-      res.writeHead(200, {
+      const healthHeaders: Record<string, string> = {
         "content-type": "application/json; charset=utf-8",
         "cache-control": "no-store",
         "x-content-type-options": "nosniff",
-      });
-      res.end(
-        JSON.stringify({
-          status: "ok",
-          service: "sandbox-renderer",
-          securityImplemented: true,
-          phase: "4",
-          policyVersion: SANDBOX_POLICY_VERSION,
-        }),
-      );
+      };
+      if ((process.env.APP_ENV ?? "local") === "staging") {
+        healthHeaders["x-robots-tag"] = "noindex, nofollow, noarchive";
+      }
+      res.writeHead(200, healthHeaders);
+      const healthBody =
+        (process.env.APP_ENV ?? "local") === "local"
+          ? {
+              status: "ok",
+              service: "sandbox-renderer",
+              securityImplemented: true,
+              phase: "4",
+              policyVersion: SANDBOX_POLICY_VERSION,
+            }
+          : { status: "ok" };
+      res.end(JSON.stringify(healthBody));
       return;
     }
 

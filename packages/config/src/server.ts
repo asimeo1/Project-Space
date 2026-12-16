@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { loadPublicConfig, type PublicConfig } from "./public.js";
+import {
+  assertStagingAccessConfig,
+  loadStagingAccessConfig,
+  type StagingAccessConfig,
+} from "./staging-access.js";
 
 const DEV_DB_MARKERS = [
   "local_dev_only_change_me",
@@ -224,6 +229,7 @@ export const serverConfigSchema = z
         "staff_only",
       ]),
     }),
+    stagingAccess: z.custom<StagingAccessConfig>(),
   })
   .refine((c) => c.rateLimitKeySecret !== c.sessionSecret, {
     message: "RATE_LIMIT_KEY_SECRET must be distinct from SESSION_SECRET",
@@ -616,9 +622,17 @@ function assertSafeNonLocalConfig(cfg: ServerConfig, env_: NodeJS.ProcessEnv = {
     } catch {
       failures.push("DATABASE_URL is not a valid URL");
     }
+    failures.push(...assertStagingAccessConfig(cfg.stagingAccess, env));
     if (failures.length > 0) {
       // Never include secret values in the error message
       throw new ConfigValidationError(`Unsafe ${env} configuration:\n- ${failures.join("\n- ")}`);
+    }
+  } else {
+    const localFailures = assertStagingAccessConfig(cfg.stagingAccess, cfg.public.appEnv);
+    if (localFailures.length > 0) {
+      throw new ConfigValidationError(
+        `Unsafe local configuration:\n- ${localFailures.join("\n- ")}`,
+      );
     }
   }
 }
@@ -866,6 +880,7 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
         (isLocal ? "local_trust_only" : "phase9_progression_required")) as
         "local_trust_only" | "phase9_progression_required" | "staff_only",
     },
+    stagingAccess: loadStagingAccessConfig(env, publicConfig.appEnv),
   });
 
   assertSafeNonLocalConfig(cfg, env);

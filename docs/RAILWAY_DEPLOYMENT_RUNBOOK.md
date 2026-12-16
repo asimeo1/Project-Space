@@ -30,7 +30,7 @@
 
 ```text
 Users → Vercel (web)
-         └─ same-origin rewrite /api → space-api (Railway, public HTTPS)
+         └─ same-origin /api proxy → space-api (Railway, public HTTPS)
 Users → space-sandbox (Railway, separate eTLD+1 only)
 space-api / space-worker → Supabase Postgres + space-redis (private)
 space-api ── signed render only ──► space-sandbox

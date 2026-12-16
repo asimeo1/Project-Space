@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Weblune identity / branding / infrastructure reconciliation** on branch `reconcile/weblune-brand-infra` (from `main` `61151ee`). Repository-only work: Decision Register identity and hosting decisions recorded; public copy uses Weblune via `@retro-social/branding`; theme-aware asset registry with text fallback; `API_PUBLIC_ORIGIN` fail-closed in staging/production. Reconciliation review, isolated local browser verification, and browser E2E 39/39 completed. Staging protection remains a plan only (`docs/WEBLUNE_STAGING_PROTECTION_REPORT.md`). **Not merged. Not deployed. No DNS, Railway, Vercel, or hosted Supabase writes.** Canonical record: `docs/WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`.
+**Staging Access protection** on branch `staging/access-protection` (from `reconcile/weblune-brand-infra` `be5bd74`). Repository implementation: Cloudflare Access JWT verification, reduced public liveness, Vercel server-only `/api` proxy, staging SEO override, sandbox private-origin placeholder. Hosted Access/DNS/Railway/Vercel remain pending. **Not merged. Not deployed. No DNS, Railway, Vercel, or hosted Supabase writes.** Canonical record: `docs/WEBLUNE_STAGING_PROTECTION_REPORT.md`.
 
 **Hosted staging facts (do not treat as activation):** Stage C/C.1/C.2 database complete on `tiwkuxgetostpherkpsp` (32 migrations, 229 tables, tip `0031`). Owner reported Railway staging deploys; SHAs and public HTTPS unverified. Domains purchased, hosting records not connected. Vercel frontend not deployed. Activation gates G01–G18 remain **Not activated**.
 

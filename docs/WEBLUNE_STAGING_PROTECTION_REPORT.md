@@ -1,10 +1,10 @@
 # Weblune private staging protection report
 
-**Status:** Audit plus actionable implementation plan. **Do not expose infrastructure from this document.**  
+**Status:** Repository implementation of Access-first staging protection is on `staging/access-protection`. Hosted Cloudflare, DNS, Railway, and Vercel acceptance remain pending. **Do not expose infrastructure from this document.**  
 **Date:** 2026-12-16  
 **Related:** [`WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`](WEBLUNE_BRAND_INFRA_DEPLOYMENT.md)
 
-This reconciliation does **not** implement staging access gates. The plan below is for a later owner-authorized change set. Until that change set exists, **do not** connect DNS, enable Railway public networking, or deploy Vercel to `weblune.space`.
+This document records the Access-first design and the exact manual Cloudflare steps. Repository code can verify synthetic Access JWTs. Until the owner applies hosted Access, **do not** connect DNS, enable Railway public networking, or deploy Vercel to `weblune.space`.
 
 ---
 
@@ -137,9 +137,9 @@ The existing HMAC-signed render token remains the sandbox authorization. Access 
 
 After public Access exists on `https://api.weblune.space`, that fetch **must not** use the public hostname unless the sandbox also holds an Access service token. Prefer Railway private networking:
 
-`SANDBOX_API_INTERNAL_ORIGIN=http://space-api.railway.internal:<listen-port>`
+`SANDBOX_API_INTERNAL_ORIGIN=http://<owner-confirmed-private-hostname>:<PORT>`
 
-Use `http` on the private network. Confirm the live listen port (`PORT` injected by Railway). Keep this value off the browser. The sandbox still must not receive `DATABASE_URL`, session secrets, or S3 keys.
+Use `http` on the private network. Confirm the live private hostname and listen port (`PORT` injected by Railway). Do not assume `space-api.railway.internal` or any previously observed generated private name. Keep this value off the browser. The sandbox still must not receive `DATABASE_URL`, session secrets, or S3 keys. Private location alone is not authorization; HMAC remains required.
 
 ### 4.6 Defense in depth (same later change set)
 
@@ -315,17 +315,26 @@ Rollback: disable public DNS / Railway public domains first; Access can remain.
 
 ---
 
-## 10. Owner decisions still required
+## 10. Manual Cloudflare setup (owner; agents do not apply)
 
-1. Approve this Access-first architecture, or name an alternative.  
-2. Tester email list (must stay ≤50 for Access Free).  
-3. Access login method: one-time PIN vs existing IdP.  
-4. Whether Vercel Authentication is enabled as an extra frontend layer.  
-5. Whether `/render/*` bypass is accepted, given `sandbox=""`.  
-6. Whether to add API JWT verification in the same change set (recommended).  
-7. Confirm Railway private DNS `space-api.railway.internal` and listen port.  
-8. Confirm generated Railway domains will be deleted after custom domains work.  
-9. Confirm staging SEO override may ship in the protection change set without hosted SEO writes.  
-10. Separate approval before any DNS, Railway public networking, or Vercel deploy.
+Zero Trust Free, one-time PIN, tester email allowlist. Do not buy Password Protection.
 
-**STOP.** Do not implement this plan, merge, or expose infrastructure until the owner approves.
+1. Confirm the three public hostnames will be orange-clouded. Access does not apply to DNS-only records.  
+2. Create App A as a **hostname / self-hosted** Access application covering `weblune.space` and `api.weblune.space`. Do **not** use Worker destinations; Worker-level Access returns 403 on WebSocket upgrades.  
+3. Enable Eager redirect. Set Access cookie SameSite to `None`.  
+4. Add an Allow policy for tester emails (OTP) and a Service Auth policy for the Vercel proxy token.  
+5. Create App B for `weblune.me` with the same tester emails. Add a public path override only for `/render/*`. Do not share Weblune session cookies onto this host.  
+6. Add a public path override on App A for `api.weblune.space/v1/health` only after the liveness body is `{ "status": "ok" }`. Keep `/v1/health/ready` protected.  
+7. Copy the team domain (`<team>.cloudflareaccess.com`), App A AUD tag, tester emails, and service-token client ID into Railway/Vercel placeholders. Store the service-token secret only in Vercel.  
+8. Enable Vercel Authentication on `*.vercel.app` if desired. Generated Railway/Vercel hostnames must not remain as Access bypasses.  
+9. Application JWT verification remains mandatory even after Access is enabled at the edge.
+
+## 11. Owner decisions still required
+
+1. Tester email list (must stay ≤50 for Access Free).  
+2. Whether Vercel Authentication is enabled as an extra frontend layer.  
+3. Confirm the Railway private API hostname and listen port.  
+4. Confirm generated Railway domains will be deleted after custom domains work.  
+5. Separate approval before any DNS, Railway public networking, Vercel deploy, or Cloudflare dashboard change.
+
+**STOP.** Hosted Access, DNS, Railway, and Vercel acceptance remain pending. Do not merge or expose infrastructure from this branch.

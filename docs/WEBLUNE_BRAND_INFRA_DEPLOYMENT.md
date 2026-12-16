@@ -207,7 +207,8 @@ Exact staging project setup (owner; do not execute from this branch):
 | Node / pnpm | 22.x / 9.15 |
 | `APP_ENV` | `staging` |
 | `PUBLIC_ORIGIN` | `https://weblune.space` |
-| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` (build + runtime; rebuild after change) |
+| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` (runtime `/api` proxy) |
+| `STAGING_ACCESS_*` / `CF_ACCESS_CLIENT_*` | See staging protection report; service-token secret is Vercel-only |
 | `SANDBOX_ORIGIN` | `https://weblune.me` |
 | `NEXT_PUBLIC_SANDBOX_ORIGIN` | `https://weblune.me` |
 | `API_PUBLIC_PATH` | `/api` |
@@ -226,7 +227,9 @@ Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging p
 |---|---|---|---|---|
 | `APP_ENV` | staging | staging | staging | staging |
 | `PUBLIC_ORIGIN` | `https://weblune.space` | yes | yes | yes |
-| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` | unused by Nest (Vercel rewrite var) | no | no |
+| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` | unused by Nest (Vercel `/api` proxy var) | no | no |
+| `STAGING_ACCESS_TEAM_DOMAIN` / `STAGING_ACCESS_AUD` / `STAGING_ACCESS_ALLOWED_EMAILS` / `STAGING_ACCESS_SERVICE_TOKEN_IDS` | yes | yes | yes (shared config) | no |
+| `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | **Vercel server-only** | no | no | no |
 | `API_PUBLIC_ORIGIN` | no | **required** after this branch | **required** after this branch (shared config) | no |
 | `SANDBOX_ORIGIN` | yes | yes | yes | yes |
 | `NEXT_PUBLIC_SANDBOX_ORIGIN` | yes | no | no | no |
@@ -243,11 +246,11 @@ Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging p
 
 | Staging state | Recommended value |
 |---|---|
-| Current private-only API | Railway private DNS, e.g. `http://space-api.railway.internal:<PORT>` |
+| Current private-only API | `http://<owner-confirmed-private-hostname>:<PORT>` |
 | Public API without Cloudflare Access | `https://api.weblune.space` works; private DNS is still preferred |
-| Public API with Cloudflare Access | **Must** use Railway private DNS. The public hostname would challenge the sandbox unless a service token is added |
+| Public API with Cloudflare Access | **Must** use the owner-confirmed private hostname. The public hostname would challenge the sandbox unless a service token is added |
 
-`deploy/railway/space-sandbox.env.sample` documents both the private-DNS form and the public hostname. Prefer private DNS. Confirm the live service name and Railway-injected `PORT`; do not guess. Use `http` on `*.railway.internal`.
+`deploy/railway/space-sandbox.env.sample` uses the placeholder `http://<owner-confirmed-private-hostname>:<PORT>`. Confirm the live hostname and Railway-injected `PORT`; do not guess. Use `http` on the private network. HMAC remains required.
 
 ### Variable classification for the currently reported staging services
 
