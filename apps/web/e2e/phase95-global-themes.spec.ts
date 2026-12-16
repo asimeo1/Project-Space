@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 const FIVE_THEMES = [
-  { key: "classic", env: "portal-daylight", label: "Project Space Classic" },
+  { key: "classic", env: "portal-daylight", label: "Weblune Classic" },
   { key: "cyberwave", env: "expansions-slate", label: "Cyberwave 2000" },
   { key: "aero-paradise", env: "aurora-observatory", label: "Aero Paradise" },
   { key: "metro-pulse", env: "nocturne-flourish-damask", label: "Metro Pulse" },

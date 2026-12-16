@@ -1015,7 +1015,7 @@ export class MembershipEntitlementAndSupporterService {
       throw new AuthApiError({
         statusCode: HttpStatus.CONFLICT,
         code: "DISCORD_ACCOUNT_ALREADY_LINKED",
-        message: "This Discord account is already linked to another Project Space member.",
+        message: "This Discord account is already linked to another Weblune member.",
       });
     }
 
@@ -1170,7 +1170,7 @@ export class MembershipEntitlementAndSupporterService {
             targetId: job.id,
             groupKey: `discord_action:${userId}`,
             safeSummary:
-              "Join the official Project Space Discord server and retry role sync to activate your supporter roles.",
+              "Join the official Weblune Discord server and retry role sync to activate your supporter roles.",
           });
         }
         continue;
@@ -1217,7 +1217,7 @@ export class MembershipEntitlementAndSupporterService {
         targetType: "discord_link",
         targetId: job.id,
         groupKey: `discord_sync:${userId}:${job.id}`,
-        safeSummary: `Your Project Space supporter Discord roles have been synchronized (${allowlisted.length} managed role(s)).`,
+        safeSummary: `Your Weblune supporter Discord roles have been synchronized (${allowlisted.length} managed role(s)).`,
       });
       synced += 1;
     }

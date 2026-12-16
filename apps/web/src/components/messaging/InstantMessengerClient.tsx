@@ -247,6 +247,10 @@ export function InstantMessengerClient({ initialConversationId }: InstantMesseng
         setWsState("disconnected");
         return;
       }
+      if (!ticketRes.data.wsOrigin.trim()) {
+        setWsState("disconnected");
+        return;
+      }
 
       const sock = io(ticketRes.data.wsOrigin, {
         path: ticketRes.data.wsPath,

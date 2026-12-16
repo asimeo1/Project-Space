@@ -1078,7 +1078,7 @@ export const PROFILE_MODULE_REGISTRY: readonly ProfileModuleDefinition[] = [
     type: "custom_footer",
     label: "Custom Personal Footer",
     description:
-      "Owner sign-off strip inside the personal profile area (strictly above Project Space footer).",
+      "Owner sign-off strip inside the personal profile area (strictly above Weblune footer).",
     category: "website_chrome",
     maxInstancesPerProfile: 2,
     maxInstancesPerPage: 1,

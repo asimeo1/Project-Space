@@ -40,20 +40,20 @@ export default function SupportersPage() {
       <section className="retro-panel" style={{ marginBottom: "14px" }}>
         <div className="retro-panel-header retro-panel-header-flex">
           <h1 style={{ margin: 0, fontSize: "14px" }}>
-            <RetroIcon name="crown" size={16} /> Project Space Supporter Ecosystem
+            <RetroIcon name="crown" size={16} /> Weblune Supporter Ecosystem
           </h1>
           <div style={{ display: "flex", gap: "10px", fontSize: "11.5px", fontWeight: 700 }}>
             <Link href="/pro">Lifetime Pro ($5)</Link>
-            <Link href="/support">Support Project Space</Link>
+            <Link href="/support">Support Weblune</Link>
             <Link href="/leaderboards/supporters">Full Leaderboard</Link>
           </div>
         </div>
         <div className="retro-panel-body">
           <p style={{ marginTop: 0, fontSize: "12.5px", lineHeight: 1.55 }}>
-            Project Space is supported by members who believe in expressive, ad-free classic web
+            Weblune is supported by members who believe in expressive, ad-free classic web
             communities. Supporters can unlock one-time{" "}
             <Link href="/pro" style={{ fontWeight: 700 }}>
-              Lifetime Project Space Pro
+              Lifetime Weblune Pro
             </Link>{" "}
             or make{" "}
             <Link href="/support" style={{ fontWeight: 700 }}>

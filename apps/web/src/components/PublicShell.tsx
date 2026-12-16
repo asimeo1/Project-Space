@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { brandingConfig, getDisplayTitle } from "@retro-social/branding";
+import { getBrandSlogan, getDisplayTitle } from "@retro-social/branding";
+import { BrandMark } from "./BrandMark";
 import type { DepartmentKey } from "@retro-social/themes";
 import { authApiRequest, type AuthSessionResponse } from "../lib/auth-api";
 import { phase8Api } from "../lib/phase8-api";
@@ -128,7 +129,7 @@ export function PublicShell({
 }: PublicShellProps) {
   const router = useRouter();
   const title = getDisplayTitle();
-  const slogan = brandingConfig.slogan || "Your corner of the classic web";
+  const slogan = getBrandSlogan();
   const department = mapNavToDepartment(activeNav);
   const { effectivePreferences } = useTheme();
   const [internalSession, setInternalSession] = useState<AuthSessionResponse | null>(
@@ -251,7 +252,13 @@ export function PublicShell({
         <div className="retro-header-inner">
           <div>
             <h1 className="retro-brand-title">
-              <Link href="/">{title}</Link>
+              <Link href="/">
+                <BrandMark
+                  themeKey={effectivePreferences.themeKey}
+                  role="headerDesktop"
+                  viewport="desktop"
+                />
+              </Link>
             </h1>
             <p className="retro-brand-slogan">{slogan}</p>
           </div>
@@ -354,13 +361,21 @@ export function PublicShell({
               flexWrap: "wrap",
             }}
           >
-            <img
-              src="/theme-assets/classic/classic-badge-projectspace-88x31.webp"
-              alt="Project Space 88x31 badge"
-              width={88}
-              height={31}
-              style={{ imageRendering: "pixelated" }}
-            />
+            <span
+              className="ps-classic-brand-badge"
+              style={{
+                display: "inline-flex",
+                width: 88,
+                height: 31,
+                alignItems: "center",
+                justifyContent: "center",
+                border: "1px solid #8aa0b8",
+                fontSize: 10,
+                fontWeight: 700,
+              }}
+            >
+              <BrandMark themeKey="classic" role="badge88x31" />
+            </span>
             <img
               src="/theme-assets/classic/classic-badge-csscustom-88x31.webp"
               alt="CSS Custom 88x31 badge"

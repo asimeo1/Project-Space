@@ -19,6 +19,8 @@ describe("outbox-email sealed envelopes", () => {
       rawToken,
       expiresHours: 24,
     });
+    expect(content.subject).toMatch(/Weblune/);
+    expect(content.subject).not.toMatch(/Project Space/);
 
     const sealed = sealAuthOutboxEmailPayload({
       eventType: "auth.email.verification_requested",

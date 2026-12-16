@@ -226,14 +226,14 @@ const PHASE10_LEDGER_ACCOUNTS = [
     name: "Lifetime Pro Membership Gross Revenue (USD)",
     accountType: "revenue",
     assetCode: "USD",
-    description: "Gross verified one-time Project Space Pro membership purchases",
+    description: "Gross verified one-time Weblune Pro membership purchases",
   },
   {
     accountCode: "revenue:voluntary_support:USD",
     name: "Voluntary Support Contributions Gross (USD)",
     accountType: "revenue",
     assetCode: "USD",
-    description: "Gross verified voluntary Project Space support contributions",
+    description: "Gross verified voluntary Weblune support contributions",
   },
   {
     accountCode: "revenue:crypto_receipts:BTC",
@@ -482,9 +482,9 @@ export async function seedPhase10Catalogue(
       {
         productKey: "project_space_pro",
         version: 1,
-        displayName: "Project Space Pro (One-Time Membership)",
+        displayName: "Weblune Pro (One-Time Membership)",
         description:
-          "One-time membership unlock granting the Project Space Pro badge, Founding Supporter milestone eligibility, expanded creative portfolio & profile customization allowances within platform safety limits, Pro creative asset collections, and optional Discord role synchronization. Never sells XP, trust levels, or moderation immunity.",
+          "One-time membership unlock granting the Weblune Pro badge, Founding Supporter milestone eligibility, expanded creative portfolio & profile customization allowances within platform safety limits, Pro creative asset collections, and optional Discord role synchronization. Never sells XP, trust levels, or moderation immunity.",
         productKind: "one_time_membership",
         isAvailable: true,
         termsVersion: "provisional-pro-v1",
@@ -502,9 +502,9 @@ export async function seedPhase10Catalogue(
       {
         productKey: "voluntary_support",
         version: 1,
-        displayName: "Support Project Space",
+        displayName: "Support Weblune",
         description:
-          "Voluntary support contribution helping fund continued development, hosting and infrastructure, community safety, creative tools, preservation of the classic internet experience, and future Project Space projects. Contributions do not promise physical goods, financial returns, equity, or tax deductibility.",
+          "Voluntary support contribution helping fund continued development, hosting and infrastructure, community safety, creative tools, preservation of the classic internet experience, and future Weblune projects. Contributions do not promise physical goods, financial returns, equity, or tax deductibility.",
         productKind: "voluntary_support",
         isAvailable: true,
         termsVersion: "provisional-support-v1",
@@ -588,8 +588,8 @@ export async function seedPhase10Catalogue(
     .values({
       slug: "pro-membership-badge",
       kind: "achievement",
-      name: "Project Space Pro Badge (Provisional)",
-      altText: "Project Space Pro verified one-time member emblem (provisional placeholder)",
+      name: "Weblune Pro Badge (Provisional)",
+      altText: "Weblune Pro verified one-time member emblem (provisional placeholder)",
       storageKey: "provisional/supporter/pro-membership-badge.png",
       sha256Hash: deterministicHash("pro-membership-badge"),
       mimeType: "image/png",
@@ -605,8 +605,8 @@ export async function seedPhase10Catalogue(
     .insert(achievementDefinitions)
     .values({
       slug: "supporter-project-space-pro",
-      name: "Project Space Pro",
-      description: "Activated lifetime Project Space Pro membership (provisional, 0 XP).",
+      name: "Weblune Pro",
+      description: "Activated lifetime Weblune Pro membership (provisional, 0 XP).",
       category: "supporter",
       achievementType: "one_time",
       rarityTier: "rare",

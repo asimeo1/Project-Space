@@ -1,7 +1,7 @@
 # Controlled Launch Plan (Stages 0–7)
 
-**Project:** Project Space · **Branch:** `launch/railway-staging-preparation` · **Updated:** 2026-12-13  
-**Status:** **Proposed plan — not approved, not started beyond Stage 0.** Every stage transition requires an **explicit, recorded owner authorisation**. Numeric caps and durations are **placeholders** for the owner to set. Railway staging prep is **documentation/artifacts only** (G02 Not activated).  
+**Project:** Weblune (public) / Project Space (internal) · **Updated:** 2026-12-16  
+**Status:** **Proposed plan — not approved.** Stage 1 private staging is **not** authorized. Staging database work and reported Railway deploys do not start Stage 1. Every stage transition requires an **explicit, recorded owner authorisation**. G01/G02 remain Not activated.  
 **Related:** [`PRODUCTION_ACTIVATION_MATRIX.md`](PRODUCTION_ACTIVATION_MATRIX.md) · [`PRODUCTION_READINESS_REGISTER.md`](PRODUCTION_READINESS_REGISTER.md) · [`RAILWAY_DEPLOYMENT_RUNBOOK.md`](RAILWAY_DEPLOYMENT_RUNBOOK.md) · `docs/runbooks/` · `docs/CHILD_SAFETY.md`
 
 > ## Rules of the plan
@@ -20,7 +20,7 @@
 
 | Stage | Name | Population | Registration | Finance | Hosting |
 |---|---|---|---|---|---|
-| **0** | Local / CI baseline *(current)* | Developers | Local only | Synthetic only | Docker/local; hosted Supabase at `0000`–`0003`; Railway/Vercel samples only |
+| **0** | Local / CI baseline | Developers | Local only | Synthetic only | Docker/local. Staging DB C/C.1/C.2 complete; Railway staging reported; Vercel frontend not deployed; domains not connected. Stage 1 not authorized. |
 | **1** | Private staging | Owner + named staff | Staff invites only | Disabled | Separate staging: Vercel web + Railway backends + managed Redis (see G01/G02/G04) |
 | **2** | Closed alpha | Trusted invitees (placeholder cap ≈ 25) | Invite-only | Disabled | Staging-grade production env, `APP_ENV=production` |
 | **3** | Invite beta | Placeholder cap ≈ 150 | Invite-only | Disabled | Production |
@@ -38,8 +38,8 @@ Stages 6 and 7 are **independent decisions**; Stage 7 may follow or precede Stag
 | Item | Detail |
 |---|---|
 | **Entry** | Repository state at `v0.15.0-final-platform-assurance` + `launch/railway-staging-preparation` artifacts |
-| **What exists** | Local Docker infra; CI on PG 16/17, Redis 7.4, Mailpit; synthetic providers; `PUBLIC_REGISTRATION_ENABLED=false`; Railway/Vercel runbooks + samples |
-| **What does not** | Any Railway/Vercel deploy from agents; hosted migrations beyond `0000`–`0003` |
+| **What exists** | Local Docker infra; CI on PG 16/17, Redis 7.4, Mailpit; synthetic providers; `PUBLIC_REGISTRATION_ENABLED=false`; staging DB Stage C/C.1/C.2 complete; owner-reported Railway staging deploys; Railway/Vercel runbooks + samples |
+| **What does not** | Stage 1 authorization; Vercel frontend deploy; connected hosting DNS; public networking; verified Railway SHAs |
 | **Exit criteria** | Owner reviews Phase 13 acceptance + Railway prep report; answers or defers `OWNER_DECISION_PACKAGE_PHASE_13.md`; authorises building **Stage 1** |
 | **Owner authorisation required** | Yes — to start any paid/hosted provisioning |
 | **Rollback** | N/A (nothing hosted) |
@@ -49,7 +49,7 @@ Stages 6 and 7 are **independent decisions**; Stage 7 may follow or precede Stag
 | Item | Detail |
 |---|---|
 | **Purpose** | Prove the hosted topology and runbooks; no external users |
-| **Entry criteria** | Decisions recorded for `HOST-PROVIDER` (Vercel+Railway Proposed), `REDIS-PROVIDER`, `BRAND-DOMAIN` (or an internal hostname plan), `SANDBOX-DOMAIN`, `INFRA-BUDGET` cap; prefer dedicated Railway workspace before production secrets; separate staging accounts/projects/credentials (PRR #2); hosted staging Postgres migrated per `SUPABASE_MIGRATION_RUNBOOK.md` (PRR #1) after backup + restore proof (PRR #3/#4); managed Redis with Lua+pubsub (PRR #6 / G04); R2 staging buckets (PRR #7); staff MFA KMS (PRR #12/#13); email provider on staging (PRR #8) |
+| **Entry criteria** | `HOST-PROVIDER` Accepted (Vercel+Railway); `BRAND-DOMAIN` / `SANDBOX-DOMAIN` Accepted; remaining: `REDIS-PROVIDER`, `INFRA-BUDGET` cap; prefer dedicated Railway workspace before production secrets; separate staging accounts/projects/credentials (PRR #2); hosted staging Postgres migrated per `SUPABASE_MIGRATION_RUNBOOK.md` (PRR #1) after backup + restore proof (PRR #3/#4) — staging C/C.1/C.2 schema is present, G03 still Not activated; managed Redis with Lua+pubsub (PRR #6 / G04); R2 staging buckets (PRR #7); staff MFA KMS (PRR #12/#13); email provider on staging (PRR #8); staging protection covering web, API, WebSockets, and sandbox. Stage 1 remains unauthorized. |
 | **Enabled** | Staff accounts only; admin console; synthetic data; monitoring on staging (PRR #24 basics) |
 | **Disabled** | Public registration; payments; real moderation vendors optional; adult features |
 | **Verification** | Deployment rehearsal (`runbooks/DEPLOYMENT_REHEARSAL.md`); cookie/CSRF/IP-trust checks across Vercel↔API (`FINAL_SECURITY_AUDIT.md` R-01); production-like load smoke; alert test (stage down → alert received) |

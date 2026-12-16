@@ -1,7 +1,7 @@
 # Railway Deployment Runbook (API / worker / sandbox / Redis)
 
-**Project:** Project Space · **Branch:** `main` · **Updated:** 2026-12-14  
-**Status:** **Draft, owner-executable dashboard checklist. NOT provisioned. NOT deployed by agents.**  
+**Project:** Weblune (public) / Project Space (internal Railway project name) · **Updated:** 2026-12-16  
+**Status:** **Owner-executable dashboard checklist.** Owner **reported** staging deploys; agents do **not** deploy. Commit SHAs and public HTTPS remain unverified. Canonical record: `WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`.  
 **Related:** `deploy/railway/*`, `docs/DEPLOY_TOPOLOGY.md`, `docs/PRODUCTION_ACTIVATION_MATRIX.md` (G02), `docs/VERCEL_DEPLOYMENT_RUNBOOK.md`, `docs/SANDBOX_THREAT_MODEL.md`
 
 > ## Hard boundaries
@@ -103,12 +103,12 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 
 | Control | Required? | Railway private net alone? |
 |---|---|---|
-| Separate eTLD+1 public hostname | **Yes** (`SANDBOX-DOMAIN` Unset until owner decision) | **No** — private DNS ≠ browser origin isolation |
+| Separate eTLD+1 public hostname | **Yes** (`SANDBOX-DOMAIN` Accepted: `https://weblune.me`; hosting records not connected) | **No** — private DNS ≠ browser origin isolation |
 | Credential-free process | **Yes** | **No** — mis-set vars defeat isolation |
 | API → sandbox only via signed render bundles | **Yes** | N/A — application control |
 | Fail-closed CSP / `sandbox=""` iframe | **Yes** | N/A — web + renderer |
 
-**`SANDBOX-DOMAIN` remains Unset.** Do not point staging sandbox at the same registrable domain as the web app.
+**`SANDBOX-DOMAIN` is Accepted as `https://weblune.me`.** Do not point staging sandbox at the same registrable domain as the web app. Hosting records and public networking remain unauthorized from this runbook.
 
 ---
 
@@ -133,7 +133,10 @@ Full templates: `deploy/railway/*.env.sample` and repo `.env.example` / `package
 | Session / rate-limit / MFA / msg / outbox secrets | yes (as needed) | as needed | **forbidden** | n/a |
 | `SANDBOX_RENDER_SIGNING_*` | API may hold verifier/signer as designed | usually no | **yes (only privileged secret)** | n/a |
 | `PUBLIC_REGISTRATION_ENABLED` | `false` | `false` | n/a | n/a |
-| S3 / Resend / payments | only when Accepted | only when Accepted | **forbidden** | n/a |
+| `PUBLIC_ORIGIN` / `SANDBOX_ORIGIN` / `CORS_ORIGINS` | `https://weblune.space` / `https://weblune.me` / `https://weblune.space` | same origins required by shared config | `https://weblune.space` / `https://weblune.me` | n/a |
+| `API_PUBLIC_ORIGIN` | **required:** `https://api.weblune.space` | **required** (shared fail-closed config) | n/a | n/a |
+| `BRAND_DISPLAY_NAME` | `Weblune` | `Weblune` | n/a | n/a |
+| S3 / Resend / payments | only when separately activated | only when separately activated | **forbidden** | n/a |
 
 ---
 

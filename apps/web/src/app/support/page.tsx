@@ -14,7 +14,7 @@ import {
   type PaymentProviderCatalogItem,
 } from "../../lib/payments-api";
 
-export default function SupportProjectSpacePage() {
+export default function SupportWeblunePage() {
   const router = useRouter();
   const [session, setSession] = useState<AuthSessionResponse | null>(null);
   const [catalog, setCatalog] = useState<PaymentCatalogResponse | null>(null);
@@ -91,7 +91,7 @@ export default function SupportProjectSpacePage() {
       <section className="retro-panel" style={{ marginBottom: "14px" }}>
         <div className="retro-panel-header retro-panel-header-flex">
           <h1 style={{ margin: 0, fontSize: "14px" }}>
-            <RetroIcon name="crown" size={16} /> Support Project Space
+            <RetroIcon name="crown" size={16} /> Support Weblune
           </h1>
           <Link href="/supporters" style={{ fontSize: "11.5px", fontWeight: 700 }}>
             Supporter Recognition &raquo;
@@ -244,7 +244,7 @@ export default function SupportProjectSpacePage() {
                 ? "Creating Server Invoice..."
                 : session?.authenticated
                   ? `Contribute ${formatUsdMinor(resolveSelectedMinor() ?? amountMinor)} USD`
-                  : "Sign In to Support Project Space"}
+                  : "Sign In to Support Weblune"}
             </button>
             <Link href="/pro" style={{ fontSize: "12px" }}>
               Looking for $5 Lifetime Pro? &raquo;

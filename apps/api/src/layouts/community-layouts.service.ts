@@ -130,9 +130,7 @@ export class CommunityLayoutsService {
   }
 
   private resolveAbsoluteMediaUrls(urls: Record<string, string>): Record<string, string> {
-    const apiPort = process.env.API_PORT ?? "4000";
-    const apiOrigin =
-      process.env.API_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") || `http://127.0.0.1:${apiPort}`;
+    const apiOrigin = this.config.apiPublicOrigin.replace(/\/+$/, "");
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(urls)) {
       out[k] = v.startsWith("/") ? `${apiOrigin}${v}` : v;
@@ -280,7 +278,7 @@ export class CommunityLayoutsService {
         publishedAt: r.published_at ? new Date(r.published_at).toISOString() : null,
         author: r.author_username
           ? { username: r.author_username, displayName: r.author_display_name ?? r.author_username }
-          : { username: "official", displayName: "Project Space Official" },
+          : { username: "official", displayName: "Weblune Official" },
         publishedRevisionNumber: r.published_revision_number ?? 1,
         previewTheme: r.theme_json ?? null,
         isFavorited: Boolean(r.is_favorited),
@@ -430,7 +428,7 @@ export class CommunityLayoutsService {
             username: layout.author_username,
             displayName: layout.author_display_name ?? layout.author_username,
           }
-        : { username: "official", displayName: "Project Space Official" },
+        : { username: "official", displayName: "Weblune Official" },
       publishedRevision: {
         id: revision.id,
         revisionNumber: revision.revisionNumber,

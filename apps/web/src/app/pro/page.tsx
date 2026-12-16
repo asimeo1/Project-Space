@@ -72,7 +72,7 @@ export default function ProMembershipPage() {
       <section className="retro-panel" style={{ marginBottom: "14px" }}>
         <div className="retro-panel-header retro-panel-header-flex">
           <h1 style={{ margin: 0, fontSize: "14px" }}>
-            <RetroIcon name="crown" size={16} /> Project Space Pro — One-Time Lifetime Membership
+            <RetroIcon name="crown" size={16} /> Weblune Pro — One-Time Lifetime Membership
           </h1>
           <span style={{ fontSize: "11.5px", fontWeight: 700 }}>
             Provisional Price: {formatUsdMinor(priceMinor)} USD (One-Time)
@@ -96,10 +96,10 @@ export default function ProMembershipPage() {
           )}
 
           <p style={{ marginTop: 0, fontSize: "12.5px", lineHeight: 1.55 }}>
-            Project Space is funded cleanly by its community — no intrusive ads, no recurring
-            subscription traps, and zero pay-to-win XP boosts. A single one-time{" "}
+            Weblune is funded cleanly by its community — no intrusive ads, no recurring subscription
+            traps, and zero pay-to-win XP boosts. A single one-time{" "}
             <strong>{formatUsdMinor(priceMinor)} USD</strong> contribution unlocks{" "}
-            <strong>Lifetime Project Space Pro</strong> (subject to platform Terms &amp; Community
+            <strong>Lifetime Weblune Pro</strong> (subject to platform Terms &amp; Community
             Guidelines) and counts toward your cumulative Supporter milestones.
           </p>
 

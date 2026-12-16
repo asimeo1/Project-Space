@@ -1,10 +1,10 @@
 # Stage C — Hosted Migration Execution Plan (owner-approved only)
 
-**Status:** Prepared for owner approval. **NOT executed.** Hosted migration approval remains **pending**.  
-**Decision gate:** `HOSTED-MIGRATION-APPROVAL` (Decision Register) must be Accepted and a change record filed before any hosted DDL.  
+**Status:** Historical Stage C execution plan. **Stage C / C.1 / C.2 hosted database work is complete** on staging `tiwkuxgetostpherkpsp` (journal tip `0031_worker_heartbeat_emit_fn`, **32** migrations, **229** `app` tables). This file is retained as the original execution record; do not treat the pre-execution checklist below as current hosted state. Current evidence: `docs/WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`.  
+**Decision gate:** further hosted DDL still requires explicit owner approval.  
 **Merged tip (pre-reconcile merge):** `e8d5ca354b401cdaeafc6004872e32eee2edb590` (`--no-ff` of `hotfix/stage-b-final-hosted-migration-prep` @ `b3aaaf97639d348076de0cb50dd257ef87a9d427`).  
-**Schema tip:** migrations `0000`–`0030` (**31** journal rows), **229** `app` tables, **0** `public` tables.  
-**Hosted today:** `tiwkuxgetostpherkpsp`, PG 17.12, journal **`0000`–`0003` only** (26 tables).
+**Schema tip at Stage C authoring:** migrations `0000`–`0030` (**31** journal rows), **229** `app` tables, **0** `public` tables. C.2 later added `0031`.  
+**Hosted at Stage C authoring:** `tiwkuxgetostpherkpsp`, PG 17.12, journal **`0000`–`0003` only** (26 tables). **Hosted after C.2:** tip `0031`, 32 journal rows, 229 tables.
 
 > Agents and engineers must **not** run Stage C without explicit owner approval in the Cursor/chat change record naming this document and the commit SHA.
 

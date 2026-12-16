@@ -492,6 +492,9 @@ describe("Phase 8 Messaging, Instant Messenger, Realtime & Communities Adversari
     expect(tRes.status).toBe(200);
     const ticket = tRes.body.ticket as string;
     expect(ticket.length).toBeGreaterThan(20);
+    expect(tRes.body.wsOrigin).toBe(config.apiPublicOrigin.replace(/\/+$/, ""));
+    expect(String(tRes.body.wsOrigin)).not.toMatch(/^$/);
+    expect(tRes.body.wsPath).toBe("/socket.io");
 
     // Wrong Origin must be rejected
     await new Promise<void>((resolve, reject) => {

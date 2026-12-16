@@ -324,8 +324,7 @@ export class MessagingService {
     return {
       ...ticketRes,
       expiresAt: new Date(now.getTime() + ticketRes.expiresInSeconds * 1000).toISOString(),
-      wsOrigin:
-        process.env.API_PUBLIC_ORIGIN ?? `http://127.0.0.1:${process.env.API_PORT ?? "3001"}`,
+      wsOrigin: this.config.apiPublicOrigin.replace(/\/+$/, ""),
       wsPath: "/socket.io",
     };
   }

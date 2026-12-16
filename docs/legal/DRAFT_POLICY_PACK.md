@@ -6,11 +6,11 @@
 >
 > - No lawyer has reviewed it. Jurisdiction, entity, governing law and regulatory posture are **Unknown / Unset**.
 > - Nothing here records an owner decision. `LEGAL-TOS`, `LEGAL-PRIVACY`, `LEGAL-STANDARDS`, `LEGAL-REPORT`, `AGE-ASSURANCE-PROVIDER`, `RETENTION` and finance decisions remain **Unset** in `DECISION_REGISTER.md`.
-> - Bracketed items such as `[ENTITY]`, `[JURISDICTION]`, `[CONTACT]`, `[PRODUCT NAME]` are **deliberate placeholders**. Public product name and domain are Unset (`BRAND-NAME`, `BRAND-DOMAIN`); do not invent them.
+> - Bracketed items such as `[ENTITY]`, `[JURISDICTION]`, `[CONTACT]` are **deliberate placeholders**. The public product name **Weblune** and domains `weblune.space` / `weblune.me` are accepted identity decisions only. Substituting the product name here does **not** constitute legal approval, counsel review, or publication authorization.
 > - Statements about what the platform does are **repository facts as of the Phase 13 branch** and describe local/CI behaviour. Hosted behaviour is **unobserved**. Payments are **disabled and externally unverified**.
 > - Publishing counsel-approved versions is a prerequisite for PRR #20 (Privacy), #21 (Terms), #22 (Community Standards) and for Controlled Launch Stage 2 (`CONTROLLED_LAUNCH_PLAN.md`).
 
-**Project:** Project Space (internal codename) · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
+**Project:** Weblune (public name) · internal codename Project Space · **Prepared:** 2026-12 · **Status:** unpublished draft
 **Companions:** [`../DATA_PROCESSING_INVENTORY.md`](../DATA_PROCESSING_INVENTORY.md) · [`../MODERATION_POLICY.md`](../MODERATION_POLICY.md) · [`../PUNISHMENT_MATRIX.md`](../PUNISHMENT_MATRIX.md) · [`../CHILD_SAFETY.md`](../CHILD_SAFETY.md) · [`../AGE_ASSURANCE_ARCHITECTURE.md`](../AGE_ASSURANCE_ARCHITECTURE.md) · [`../PRODUCTION_READINESS_REGISTER.md`](../PRODUCTION_READINESS_REGISTER.md)
 
 ---

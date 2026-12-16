@@ -139,9 +139,7 @@ export class StudioService {
   }
 
   private resolveAbsoluteMediaUrls(relativeMap: Record<string, string>): Record<string, string> {
-    const apiPort = process.env.API_PORT ?? "4000";
-    const apiOrigin =
-      process.env.API_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") || `http://127.0.0.1:${apiPort}`;
+    const apiOrigin = this.config.apiPublicOrigin.replace(/\/+$/, "");
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(relativeMap)) {
       out[k] = v.startsWith("/") ? `${apiOrigin}${v}` : v;

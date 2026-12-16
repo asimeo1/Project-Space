@@ -96,7 +96,7 @@ export default function HomePage() {
         <ThemePanelOrnaments />
         <div className="retro-panel-header retro-panel-header-flex">
           <h2 id="heading-top-supporters" style={{ margin: 0, fontSize: "12.5px" }}>
-            <RetroIcon name="crown" size={15} /> Top Project Space Supporters
+            <RetroIcon name="crown" size={15} /> Top Weblune Supporters
           </h2>
           <Link href="/leaderboards/supporters" style={{ fontSize: "11.5px", fontWeight: 700 }}>
             View More &raquo;
@@ -158,7 +158,7 @@ export default function HomePage() {
             {showcases?.topProSupporters.statusLabel ??
               "Only verified adult supporters who opt in appear here. Zero fake supporters are displayed."}{" "}
             <Link href="/pro">Lifetime Pro</Link> &middot;{" "}
-            <Link href="/support">Support Project Space</Link>
+            <Link href="/support">Support Weblune</Link>
           </p>
         </div>
       </section>

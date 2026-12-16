@@ -34,7 +34,7 @@ function env(
  * Refined directly from the 420 verified historical references in `docs/themes/research/`.
  */
 export const OFFICIAL_ENVIRONMENTS: readonly EnvironmentDefinition[] = [
-  // 1. Project Space Classic (4)
+  // 1. Weblune Classic (4)
   env(
     "classic",
     "portal-daylight",

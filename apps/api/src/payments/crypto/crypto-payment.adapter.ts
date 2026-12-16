@@ -175,7 +175,7 @@ export function buildCryptoPaymentUri(params: {
   const refPart = params.referenceKey
     ? `&reference=${encodeURIComponent(params.referenceKey)}`
     : "";
-  return `solana:${params.address}?amount=${decimalAmount}${refPart}&label=${encodeURIComponent("Project Space")}&message=${encodeURIComponent(params.invoicePublicRef)}`;
+  return `solana:${params.address}?amount=${decimalAmount}${refPart}&label=${encodeURIComponent("Weblune")}&message=${encodeURIComponent(params.invoicePublicRef)}`;
 }
 
 /**

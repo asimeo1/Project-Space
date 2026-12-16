@@ -534,7 +534,7 @@ export const PROVISIONAL_SUPPORTER_MILESTONES: readonly ProvisionalSupporterMile
     grantsDiscordRoleKey: "supporter_eternal_legacy",
     allowsPublicArchiveRecognition: true,
     rewardSummary:
-      "Eternal Legacy achievement, highest proposed supporter recognition, exclusive legacy artwork, and optional recognition in the dedicated Project Space supporter archive.",
+      "Eternal Legacy achievement, highest proposed supporter recognition, exclusive legacy artwork, and optional recognition in the dedicated Weblune supporter archive.",
     entitlementAssetCollectionSlug: "supporter-eternal-legacy-collection",
     artworkSlug: "supporter-badge-eternal-legacy",
   },

@@ -400,7 +400,7 @@ function parseBoundedDeclaration(
       if (!fontId) {
         return {
           applied: false,
-          reason: `Font "${value}" is not in the curated Project Space Studio font library.`,
+          reason: `Font "${value}" is not in the curated Weblune Studio font library.`,
         };
       }
       target.fontFamily = fontId;
@@ -629,7 +629,7 @@ export function compileCanonicalModuleCss(
         diagnostics.push({
           severity: "error",
           code: "HOST_CHROME_SELECTOR_BLOCKED",
-          message: `Selector "${sel}" targets protected Project Space navigation or safety controls and was blocked.`,
+          message: `Selector "${sel}" targets protected Weblune navigation or safety controls and was blocked.`,
           source: "css",
           line: locLine,
           column: locCol,

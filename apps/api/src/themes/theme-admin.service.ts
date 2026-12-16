@@ -161,7 +161,7 @@ export class ThemeAdminService {
         statusCode: HttpStatus.BAD_REQUEST,
         code: "CLASSIC_BASELINE_PROTECTED",
         message:
-          "Project Space Classic is the mandatory fallback baseline and cannot be disabled or revoked.",
+          "Weblune Classic is the mandatory fallback baseline and cannot be disabled or revoked.",
       });
     }
 

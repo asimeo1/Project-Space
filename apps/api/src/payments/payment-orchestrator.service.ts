@@ -330,7 +330,7 @@ export class PaymentOrchestratorService {
         throw new AuthApiError({
           statusCode: HttpStatus.CONFLICT,
           code: "PRO_ALREADY_OWNED",
-          message: "Your account already holds an active Project Space Pro lifetime membership.",
+          message: "Your account already holds an active Weblune Pro lifetime membership.",
         });
       }
       if (!pricing.unitAmountMinor || pricing.unitAmountMinor <= 0) {
@@ -1488,7 +1488,7 @@ export class PaymentOrchestratorService {
           targetId: inv.id,
           groupKey: `pro_active:${inv.id}`,
           safeSummary:
-            "Your Project Space Pro one-time membership is now active across Profile Studio and portfolios.",
+            "Your Weblune Pro one-time membership is now active across Profile Studio and portfolios.",
         });
       }
 
