@@ -77,3 +77,5 @@ Translucent gadget plastic. Wordmark: bold rounded sans on opaque jelly plate. A
 3. Registry entries without approval resolve to text.  
 4. Favicon remains the existing generic icon until a compact mark is approved.  
 5. Profile customization and sandbox rendering stay independent of platform wordmarks.
+
+See `docs/WEBLUNE_THEME_ASSET_AUDIT.md` for the current asset audit and missing-art brief. Production approval is still unset.
