@@ -192,14 +192,14 @@ test.describe("Phase 10 Payments, Lifetime Pro, Watch-Only Crypto QR, Supporter 
     await page.getByTestId("complete-discord-oauth-btn").click();
     await expect(page.getByText(/Unlink Discord Account/i)).toBeVisible({ timeout: 15_000 });
 
-    // 5. Public Supporter Leaderboard & Homepage Top Project Space Supporters live showcase
+    // 5. Public Supporter Leaderboard & Homepage Top Weblune Supporters live showcase
     await page.goto("/leaderboards/supporters");
     await expect(page.getByText(new RegExp(SUPPORTER_USER, "i")).first()).toBeVisible({
       timeout: 15_000,
     });
 
     await page.goto("/");
-    await expect(page.getByText(/Top Project Space Supporters/i).first()).toBeVisible();
+    await expect(page.getByText(/Top Weblune Supporters/i).first()).toBeVisible();
     await expect(page.getByText(new RegExp(SUPPORTER_USER, "i")).first()).toBeVisible({
       timeout: 15_000,
     });

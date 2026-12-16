@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Project rules
 
-Internal codename: **Project Space**. Public product name/domain/branding remain unset — use `@retro-social/branding` / env only.
+Internal codename: **Project Space**. Public product name: **Weblune**. Public website `https://weblune.space`; public API `https://api.weblune.space`; isolated sandbox `https://weblune.me`. Use `@retro-social/branding` / env only. Preserve internal package names (`@retro-social/*`), database roles (`retro_*`), service identifiers, migration history, and repository name `asimeo1/Project-Space`. These identity decisions do **not** authorize infrastructure exposure or provider activation.
 
 ## Requirements preservation
 

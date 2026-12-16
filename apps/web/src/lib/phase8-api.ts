@@ -336,7 +336,7 @@ export const phase8Api = {
       data: {
         ticket: String(res.data.ticket ?? ""),
         expiresAt: String(res.data.expiresAt ?? new Date(Date.now() + 30_000).toISOString()),
-        wsOrigin: String(res.data.wsOrigin ?? "http://127.0.0.1:3001"),
+        wsOrigin: String(res.data.wsOrigin ?? ""),
         wsPath: String(res.data.wsPath ?? "/socket.io"),
       },
     };

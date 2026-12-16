@@ -132,6 +132,11 @@ export type AuthConfig = z.infer<typeof authConfigSchema>;
 export const serverConfigSchema = z
   .object({
     public: z.custom<PublicConfig>(),
+    /**
+     * Browser-reachable API origin used for Socket.IO tickets and absolute media URLs.
+     * Distinct from `API_INTERNAL_ORIGIN` (Next.js server-side rewrite target).
+     */
+    apiPublicOrigin: z.string(),
     databaseUrl: z.string().min(1),
     databaseSslCa: z.string().optional(),
     databaseSslCaPath: z.string().optional(),
@@ -467,6 +472,26 @@ function assertSafeNonLocalConfig(cfg: ServerConfig, env_: NodeJS.ProcessEnv = {
     if (hostIsLocalOnly(hostOf(cfg.public.sandboxOrigin))) {
       failures.push("SANDBOX_ORIGIN must not be a loopback or .local host in staging/production");
     }
+    if (!cfg.apiPublicOrigin.trim()) {
+      failures.push("API_PUBLIC_ORIGIN is required in staging/production");
+    } else {
+      try {
+        const apiPublic = new URL(cfg.apiPublicOrigin);
+        if (apiPublic.protocol !== "https:") {
+          failures.push("API_PUBLIC_ORIGIN must be https in staging/production");
+        }
+        if (hostIsLocalOnly(apiPublic.hostname.toLowerCase().replace(/^\[|\]$/g, ""))) {
+          failures.push(
+            "API_PUBLIC_ORIGIN must not be a loopback or .local host in staging/production",
+          );
+        }
+        if (cfg.public.sandboxOrigin && cfg.apiPublicOrigin === cfg.public.sandboxOrigin) {
+          failures.push("API_PUBLIC_ORIGIN must not equal SANDBOX_ORIGIN");
+        }
+      } catch {
+        failures.push("API_PUBLIC_ORIGIN is not a valid URL");
+      }
+    }
     if (isTruthyFlag(env_.ALLOW_INSECURE_DB_URL)) {
       failures.push("ALLOW_INSECURE_DB_URL is forbidden in staging/production");
     }
@@ -648,8 +673,14 @@ export function loadServerConfig(env: NodeJS.ProcessEnv = process.env): ServerCo
     sandboxKeyRing[sandboxActiveKeyId] = sandboxPrimarySecret;
   }
 
+  const apiPort = (env.API_PORT ?? env.PORT ?? "3001").trim() || "3001";
+  const configuredApiPublicOrigin = env.API_PUBLIC_ORIGIN?.trim().replace(/\/+$/, "") ?? "";
+  const apiPublicOrigin =
+    configuredApiPublicOrigin || (isLocal ? `http://127.0.0.1:${apiPort}` : "");
+
   const cfg = serverConfigSchema.parse({
     public: publicConfig,
+    apiPublicOrigin,
     databaseUrl: env.DATABASE_URL ?? "",
     databaseSslCa: env.DATABASE_SSL_CA?.trim() || undefined,
     databaseSslCaPath: env.DATABASE_SSL_CA_PATH?.trim() || undefined,

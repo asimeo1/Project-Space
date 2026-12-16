@@ -23,6 +23,24 @@ describe("@retro-social/themes registry & contracts", () => {
   it("registers all 12 free provisional themes, 5 feasibility slice themes, and 49 environments", () => {
     expect(OFFICIAL_THEMES).toHaveLength(12);
     expect(THEME_KEYS).toHaveLength(12);
+    expect(OFFICIAL_THEMES.find((theme) => theme.key === "classic")?.workingName).toBe(
+      "Weblune Classic",
+    );
+    expect(
+      OFFICIAL_THEMES.filter((theme) => theme.key !== "classic").map((theme) => theme.workingName),
+    ).toEqual([
+      "Cyberwave 2000",
+      "Aero Paradise",
+      "Metro Pulse",
+      "Soft Club 99",
+      "Sugar.exe",
+      "Midnight Scene",
+      "Liquid Chrome",
+      "Virtual Sunset",
+      "Terminal 86",
+      "Tokyo Pocket",
+      "Jelly Hardware",
+    ]);
     expect(FEASIBILITY_SLICE_THEME_KEYS).toEqual([
       "classic",
       "cyberwave",

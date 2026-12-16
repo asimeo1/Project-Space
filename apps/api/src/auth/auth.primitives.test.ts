@@ -983,6 +983,7 @@ describe("Contracts, 18 allowlisted security events, providers, DB pool check, a
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",
+      API_PUBLIC_ORIGIN: "https://api.example.com",
       S3_ENDPOINT: "https://s3.example.com",
       S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
       S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",

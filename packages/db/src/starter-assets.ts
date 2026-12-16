@@ -27,9 +27,8 @@ export interface StarterStudioAssetSeed {
 const ORIGIN_META = {
   sourceType: "platform_original" as const,
   licenseSpdx: "CC0-1.0",
-  creatorAttribution: "Project Space Original Starter Pack",
-  attributionText:
-    "Original retro digital asset created for Project Space Profile Studio (CC0-1.0).",
+  creatorAttribution: "Weblune Original Starter Pack",
+  attributionText: "Original retro digital asset created for Weblune Profile Studio (CC0-1.0).",
   entitlementTier: "free" as const,
 };
 

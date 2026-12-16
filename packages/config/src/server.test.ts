@@ -25,6 +25,7 @@ describe("loadServerConfig", () => {
     expect(cfg.public.appEnv).toBe("local");
     expect(cfg.rateLimits.loginPerIpHour).toBeGreaterThan(0);
     expect(cfg.publicRegistrationEnabled).toBe(false);
+    expect(cfg.apiPublicOrigin).toBe("http://127.0.0.1:3001");
   });
 
   it("rejects production with development database credentials", () => {
@@ -36,6 +37,7 @@ describe("loadServerConfig", () => {
         COOKIE_SECURE: "true",
         PUBLIC_ORIGIN: "https://www.example.com",
         SANDBOX_ORIGIN: "https://sandbox.example.net",
+        API_PUBLIC_ORIGIN: "https://api.example.com",
         CORS_ORIGINS: "https://www.example.com",
         DATABASE_URL: "postgres://retrosocial_dev:local_dev_only_change_me@db/prod",
         REDIS_URL: "redis://:prod-strong-secret@redis:6379",
@@ -55,6 +57,7 @@ describe("loadServerConfig", () => {
         COOKIE_SECURE: "true",
         PUBLIC_ORIGIN: "https://www.example.com",
         SANDBOX_ORIGIN: "https://sandbox.example.net",
+        API_PUBLIC_ORIGIN: "https://api.example.com",
         CORS_ORIGINS: "https://www.example.com",
         DATABASE_URL: "postgres://app:strong_prod_password@db:5432/app?sslmode=require",
         REDIS_URL: "rediss://:strong_prod_redis@redis:6379",
@@ -79,6 +82,7 @@ describe("loadServerConfig", () => {
         COOKIE_SECURE: "true",
         PUBLIC_ORIGIN: "https://www.example.com",
         SANDBOX_ORIGIN: "https://sandbox.example.net",
+        API_PUBLIC_ORIGIN: "https://api.example.com",
         CORS_ORIGINS: "*",
         DATABASE_URL: "postgres://app:strong_prod_password@db:5432/app?sslmode=require",
         REDIS_URL: "rediss://:strong_prod_redis@redis:6379",
@@ -105,6 +109,7 @@ describe("loadServerConfig", () => {
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",
+      API_PUBLIC_ORIGIN: "https://api.example.com",
       CORS_ORIGINS: "https://www.example.com",
       DATABASE_URL:
         "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
@@ -115,6 +120,7 @@ describe("loadServerConfig", () => {
     };
 
     expect(loadServerConfig(validProdEnv).public.appEnv).toBe("production");
+    expect(loadServerConfig(validProdEnv).apiPublicOrigin).toBe("https://api.example.com");
 
     const insecureDbUrls = [
       "postgresql://app:strong_prod_pw@db.example.com:5432/postgres",
@@ -170,6 +176,7 @@ describe("loadServerConfig", () => {
       COOKIE_SECURE: "true",
       PUBLIC_ORIGIN: "https://www.example.com",
       SANDBOX_ORIGIN: "https://sandbox.example.net",
+      API_PUBLIC_ORIGIN: "https://api.example.com",
       CORS_ORIGINS: "https://www.example.com",
       DATABASE_URL:
         "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
@@ -338,6 +345,7 @@ describe("loadServerConfig", () => {
         SANDBOX_RENDER_SIGNING_SECRET: "c".repeat(48),
         PUBLIC_ORIGIN: "https://app.example-social.org",
         SANDBOX_ORIGIN: "https://sandbox.example-social.org",
+        API_PUBLIC_ORIGIN: "https://api.example-social.org",
         CORS_ALLOWED_ORIGINS: "https://app.example-social.org",
         ANTIBOT_PROVIDER: "turnstile",
         EMAIL_PROVIDER: "postmark",
@@ -399,6 +407,7 @@ describe("Phase 12 Workstream B: staging/production fail-closed hardening", () =
     COOKIE_SECURE: "true",
     PUBLIC_ORIGIN: "https://www.example.com",
     SANDBOX_ORIGIN: "https://sandbox.example.net",
+    API_PUBLIC_ORIGIN: "https://api.example.com",
     CORS_ORIGINS: "https://www.example.com",
     DATABASE_URL:
       "postgresql://retro_api_runtime.tiwkuxgetostpherkpsp:strong_prod_pw@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?sslmode=verify-full",
@@ -431,6 +440,12 @@ describe("Phase 12 Workstream B: staging/production fail-closed hardening", () =
       ],
       [{ SANDBOX_ORIGIN: "https://127.0.0.1:3005" }, /SANDBOX_ORIGIN must not be a loopback/i],
       [{ SANDBOX_ORIGIN: "https://sandbox.example.com" }, /separate untrusted registrable domain/i],
+      [{ API_PUBLIC_ORIGIN: "" }, /API_PUBLIC_ORIGIN is required/i],
+      [{ API_PUBLIC_ORIGIN: "http://api.example.com" }, /API_PUBLIC_ORIGIN must be https/i],
+      [
+        { API_PUBLIC_ORIGIN: "https://127.0.0.1:3001" },
+        /API_PUBLIC_ORIGIN must not be a loopback/i,
+      ],
     ];
     for (const base of [hostedStaging, hostedProd]) {
       for (const [override, pattern] of cases) {

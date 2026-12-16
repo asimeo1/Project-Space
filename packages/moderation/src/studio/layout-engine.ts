@@ -1276,6 +1276,6 @@ export function buildPortableExport(
     html: redactInternalRefs(sanitizedHtml),
     css: redactInternalRefs(sanitizedCss),
     attributionNotice:
-      "Starter retro patterns, palettes, dividers, and stamps are CC0-1.0 Project Space Original Starter Pack assets. Private uploaded media references are redacted from portable exports.",
+      "Starter retro patterns, palettes, dividers, and stamps are CC0-1.0 Weblune Original Starter Pack assets. Private uploaded media references are redacted from portable exports.",
   };
 }

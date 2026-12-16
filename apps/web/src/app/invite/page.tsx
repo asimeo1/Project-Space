@@ -21,10 +21,10 @@ function InviteContent() {
           <div className="retro-panel-header">Launch Invitation</div>
           <div className="retro-panel-body">
             <p style={{ marginTop: 0 }}>
-              Project Space uses invite-only registration during controlled launch. Public
-              registration remains disabled until the owner explicitly authorizes it. The platform
-              is 16+ only: registration collects a self-declared date of birth (not a verified age
-              check). Adult-only features remain locked without verified age assurance.
+              Weblune uses invite-only registration during controlled launch. Public registration
+              remains disabled until the owner explicitly authorizes it. The platform is 16+ only:
+              registration collects a self-declared date of birth (not a verified age check).
+              Adult-only features remain locked without verified age assurance.
             </p>
             {token ? (
               <div className="retro-alert retro-alert-success" role="status">

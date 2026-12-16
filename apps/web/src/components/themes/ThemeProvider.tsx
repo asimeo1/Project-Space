@@ -214,7 +214,7 @@ export function ThemeProvider({
           setPreviewState(null);
           writeClientAppearanceCookie(fallback.effective);
           setFallbackNotice(
-            `Theme "${effectivePreferences.themeKey}" is currently ${res.data.availabilityStatus}. Reverted safely to Project Space Classic while preserving accessibility preferences.`,
+            `Theme "${effectivePreferences.themeKey}" is currently ${res.data.availabilityStatus}. Reverted safely to Weblune Classic while preserving accessibility preferences.`,
           );
           return;
         }

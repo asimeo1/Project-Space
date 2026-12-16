@@ -212,7 +212,7 @@ export default function AccountBillingPage() {
           </h1>
           <div style={{ display: "flex", gap: "8px", fontSize: "11.5px", fontWeight: 700 }}>
             <Link href="/pro">Lifetime Pro</Link>
-            <Link href="/support">Support Project Space</Link>
+            <Link href="/support">Support Weblune</Link>
           </div>
         </div>
         <div className="retro-panel-body">
@@ -310,7 +310,7 @@ export default function AccountBillingPage() {
                     }}
                   >
                     <h2 style={{ margin: "0 0 6px", fontSize: "13px" }}>
-                      Project Space Pro Status:{" "}
+                      Weblune Pro Status:{" "}
                       <strong>
                         {summary.membership.hasPro ? "ACTIVE (Lifetime Pro)" : "Standard"}
                       </strong>
@@ -476,7 +476,7 @@ export default function AccountBillingPage() {
                         onChange={(e) => setPublicOptIn(e.target.checked)}
                         data-testid="toggle-public-optin"
                       />{" "}
-                      Opt in to public Top Project Space Supporters leaderboard &amp; spotlight
+                      Opt in to public Top Weblune Supporters leaderboard &amp; spotlight
                     </label>
                     <label>
                       <input
@@ -518,7 +518,7 @@ export default function AccountBillingPage() {
                 <div data-testid="billing-panel-discord" style={{ fontSize: "12px" }}>
                   <p style={{ marginTop: 0 }}>
                     Optionally link Discord to sync strictly allowlisted Pro &amp; Supporter roles.
-                    Project Space never touches administrative or moderation Discord roles.
+                    Weblune never touches administrative or moderation Discord roles.
                   </p>
                   {summary.discordLink ? (
                     <div

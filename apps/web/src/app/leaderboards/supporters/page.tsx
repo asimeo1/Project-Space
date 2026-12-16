@@ -36,10 +36,10 @@ export default function SupporterLeaderboardPage() {
       <section className="retro-panel">
         <div className="retro-panel-header retro-panel-header-flex">
           <h1 style={{ margin: 0, fontSize: "14px" }}>
-            <RetroIcon name="crown" size={16} /> Top Project Space Supporters Leaderboard
+            <RetroIcon name="crown" size={16} /> Top Weblune Supporters Leaderboard
           </h1>
           <div style={{ display: "flex", gap: "10px", fontSize: "11.5px", fontWeight: 700 }}>
-            <Link href="/support">Support Project Space</Link>
+            <Link href="/support">Support Weblune</Link>
             <Link href="/account/billing">Recognition Privacy</Link>
           </div>
         </div>
@@ -70,7 +70,7 @@ export default function SupporterLeaderboardPage() {
                 from their billing portal.
               </p>
               <Link href="/support" className="retro-button retro-button-primary">
-                Support Project Space
+                Support Weblune
               </Link>
             </div>
           ) : (

@@ -1,7 +1,7 @@
 # Vercel Deployment Runbook (Next.js web only)
 
-**Project:** Project Space · **Branch:** `phase-13-final-platform-assurance` · **Prepared:** 2026-12
-**Status:** **Draft, owner-executable, NOT rehearsed on Vercel.** `HOST-PROVIDER` is **Unset** (Vercel for web is **Proposed**). No Vercel account, project, domain or deployment exists as a result of this document. Agents do not run these steps.
+**Project:** Weblune (public) / Project Space (internal) · **Updated:** 2026-12-16  
+**Status:** **Owner-executable. Frontend not deployed as part of the current staging rollout.** `HOST-PROVIDER` is **Accepted** (Vercel web). This runbook does **not** authorize deploy. Agents do not run these steps. Canonical record: `WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`.
 
 > ## Hard boundaries
 >
@@ -28,7 +28,7 @@ Workers (Railway space-worker) ──► Supabase, Redis, R2, Resend (inactive u
 | `apps/web` | Vercel | Next.js SSR/static; owner preference |
 | `apps/api` (+ Socket.IO) | Railway `space-api` | Persistent connections; not suited to serverless functions |
 | `apps/worker` | Railway `space-worker` | Long-running processes, FFmpeg, chain monitors |
-| `apps/sandbox-renderer` | Railway `space-sandbox`, **separate registrable domain** | Origin isolation for untrusted user HTML/CSS (`SANDBOX-DOMAIN` Unset) |
+| `apps/sandbox-renderer` | Railway `space-sandbox`, **separate registrable domain** | Origin isolation for untrusted user HTML/CSS (`SANDBOX-DOMAIN` Accepted: `https://weblune.me`; hosting records not connected) |
 
 ## 2. Repository facts that drive the configuration
 
@@ -40,20 +40,20 @@ Workers (Railway space-worker) ──► Supabase, Redis, R2, Resend (inactive u
 | Browser calls `/api/*`; Next **rewrites** to `${API_INTERNAL_ORIGIN}/v1/*` | `apps/web/next.config.ts` | Same-origin API from the browser; cookies remain host-only |
 | `API_INTERNAL_ORIGIN`, `SANDBOX_ORIGIN`, `NEXT_PUBLIC_SANDBOX_ORIGIN` are read when `next.config.ts` is evaluated (**build time** for rewrites/headers in the Docker image) | `apps/web/next.config.ts`, `apps/web/Dockerfile` comments | These origins are **baked per build**. A Vercel environment/branch needs its own build with its own values; a runtime env change alone may not take effect — **verify on Vercel** |
 | Security headers are set only for an allowlist of routes | `apps/web/next.config.ts` | See `FINAL_SECURITY_AUDIT.md` **SA-001**; add a global baseline before any hosted exposure |
-| No `vercel.json` exists at baseline | repository | Phase 13 may add a **sample**; absence means defaults |
+| `vercel.json` exists at **repository root** | `vercel.json` | Install/build run from repo root; `outputDirectory` is `apps/web/.next`. **Root Directory must be empty / repo root**, not `apps/web`. |
 
 ## 3. Preconditions (owner)
 
-- [ ] `BRAND-DOMAIN` decided (**Unset**). Without a domain, use only the platform's default preview hostname for internal rehearsal.
-- [ ] `SANDBOX-DOMAIN` decided — a **different registrable domain** from the app (**Unset**).
-- [ ] Staging API origin exists (Railway `space-api`) and is reachable over HTTPS. **Do not** point any Vercel project at a production API until the Production Activation Matrix gates are satisfied. See `RAILWAY_DEPLOYMENT_RUNBOOK.md`.
+- [ ] Canonical domains accepted: `https://weblune.space`, `https://api.weblune.space`, `https://weblune.me`. Hosting DNS records are **not** connected.
+- [ ] Staging protection covers frontend **and** direct API, WebSockets, and sandbox (`WEBLUNE_STAGING_PROTECTION_REPORT.md`). Do not expose hostnames first.
+- [ ] Staging API origin is reachable over HTTPS. **Do not** point any Vercel project at a production API. See `RAILWAY_DEPLOYMENT_RUNBOOK.md`.
 - [ ] Staging Postgres/Redis/R2/Resend are **separate** from production; no shared credentials.
 - [ ] Owner has read `FINAL_SECURITY_AUDIT.md` SA-001 and R-01/R-02.
 
 ## 4. Project setup (owner, in the Vercel dashboard or CLI) — *verify each against current Vercel docs*
 
 1. Create **two Vercel projects** from the same Git repository: `…-staging` and `…-production`. (Separate projects keep env scopes, domains and protection independent.) Do **not** create the production project until Stage gates require it.
-2. **Root Directory:** `apps/web`. Enable "include source files outside of the Root Directory" (needed for workspace packages). *Unverified: exact setting name.*
+2. **Root Directory:** leave empty (repository root). Committed `vercel.json` runs `pnpm install --frozen-lockfile` and `pnpm --filter @retro-social/web build` from the monorepo root. Do **not** set Root Directory to `apps/web`.
 3. **Framework preset:** Next.js.
 4. **Install command:** `pnpm install --frozen-lockfile` (run from repo root context).
 5. **Build command:** `pnpm --filter @retro-social/web build` (confirm the workspace package name in `apps/web/package.json`) or `next build` from `apps/web`.
@@ -68,11 +68,12 @@ Principle: **the web app needs almost no environment.** At baseline the web sour
 | Variable | Scope | Value guidance | Secret? |
 |---|---|---|---|
 | `APP_ENV` | per project | `staging` on staging project; `production` only on the production project | No |
-| `API_INTERNAL_ORIGIN` | **build + runtime** | HTTPS origin of the matching Railway `space-api` (staging→staging) | No (origin only) |
-| `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` | build | HTTPS origin of the sandbox renderer on the **separate** domain | No |
-| `PUBLIC_ORIGIN` | per project | The web origin | No |
+| `API_INTERNAL_ORIGIN` | **build + runtime** | `https://api.weblune.space` | No |
+| `SANDBOX_ORIGIN` / `NEXT_PUBLIC_SANDBOX_ORIGIN` | build | `https://weblune.me` | No |
+| `PUBLIC_ORIGIN` | per project | `https://weblune.space` | No |
 | `API_PUBLIC_PATH` | per project | `/api` (default) | No |
-| `BRAND_DISPLAY_NAME`, `BRAND_SLOGAN` | per project | Leave unset until branding decided | No |
+| `BRAND_DISPLAY_NAME` / `NEXT_PUBLIC_BRAND_DISPLAY_NAME` | per project | `Weblune` | No |
+| `BRAND_SLOGAN` | per project | Optional override | No |
 | `NEXT_TELEMETRY_DISABLED` | all | `1` | No |
 
 **Never set on Vercel:** `DATABASE_URL*`, `SESSION_SECRET`, `RATE_LIMIT_KEY_SECRET`, `MSG_ENCRYPTION_KEYS`, `MSG_SEARCH_HMAC_SECRET`, `MFA_ENCRYPTION_KEYS`, `OUTBOX_ENCRYPTION_KEYS`, `SANDBOX_RENDER_SIGNING_KEYS`, storage keys, Resend/Stripe/PayPal/Discord/moderation/age-vendor secrets. Those belong to API/worker only. **Rule: no secret may carry a `NEXT_PUBLIC_` prefix** — everything with that prefix is inlined into browser bundles.

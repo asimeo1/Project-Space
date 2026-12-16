@@ -250,13 +250,13 @@ export function validateAndResolveAppearance(
 
   if (!parsedThemeKey.success) {
     fellBackToDefault = true;
-    fallbackReason = `Unknown theme "${requestedThemeKey}"; fell back to Project Space Classic.`;
+    fallbackReason = `Unknown theme "${requestedThemeKey}"; fell back to Weblune Classic.`;
     adjustedFields.push("themeKey");
   } else {
     const status = options.themeAvailability?.[parsedThemeKey.data] ?? "active";
     if (status !== "active") {
       fellBackToDefault = true;
-      fallbackReason = `Theme "${parsedThemeKey.data}" is currently ${status}; fell back to Project Space Classic.`;
+      fallbackReason = `Theme "${parsedThemeKey.data}" is currently ${status}; fell back to Weblune Classic.`;
       adjustedFields.push("themeKey");
     } else {
       effectiveThemeKey = parsedThemeKey.data;

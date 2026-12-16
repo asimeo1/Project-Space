@@ -1,7 +1,28 @@
 /**
  * Central branding configuration (public fields only).
  * Never place secrets here — this package may be imported by the browser bundle.
+ *
+ * Canonical public name: Weblune. Internal codename remains Project Space.
+ * Env overrides (`BRAND_DISPLAY_NAME` / `NEXT_PUBLIC_BRAND_DISPLAY_NAME`) win when set.
  */
+
+export {
+  BRAND_ASSET_ROLES,
+  BRAND_CONTRASTS,
+  BRAND_VIEWPORTS,
+  resolveBrandAsset,
+  type BrandAssetResolution,
+  type BrandAssetRole,
+  type BrandContrast,
+  type BrandViewport,
+  type ResolveBrandAssetInput,
+} from "./assets.js";
+
+export const CANONICAL_PUBLIC_BRAND_NAME = "Weblune";
+export const CANONICAL_INTERNAL_PROJECT_NAME = "Project Space";
+export const CANONICAL_DEFAULT_SLOGAN = "Your corner of the classic web";
+export const CANONICAL_METADATA_DESCRIPTION =
+  "Nostalgic, customizable early-2000s social networking.";
 
 export type BrandingConfig = {
   displayName: string;
@@ -30,5 +51,18 @@ export const brandingConfig: BrandingConfig = {
 };
 
 export function getDisplayTitle(): string {
-  return brandingConfig.displayName || "Project Space";
+  return brandingConfig.displayName.trim() || CANONICAL_PUBLIC_BRAND_NAME;
+}
+
+export function getBrandSlogan(): string {
+  return brandingConfig.slogan.trim() || CANONICAL_DEFAULT_SLOGAN;
+}
+
+export function getMetadataDescription(): string {
+  return brandingConfig.slogan.trim() || CANONICAL_METADATA_DESCRIPTION;
+}
+
+/** Interpolate `{brand}` in a public-facing template. */
+export function formatBrandCopy(template: string, brand = getDisplayTitle()): string {
+  return template.replaceAll("{brand}", brand);
 }

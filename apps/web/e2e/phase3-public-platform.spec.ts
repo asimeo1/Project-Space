@@ -144,7 +144,7 @@ test.describe("Project Space — Phase 3 Public Platform & Standard Profiles E2E
     // Platform chrome must not show obsolete developer phase labels; member display names may.
     await viewMore.click();
     await expect(page).toHaveURL(/\/leaderboards\/supporters/);
-    await expect(page.getByText(/Top Project Space Supporters Leaderboard/i).first()).toBeVisible();
+    await expect(page.getByText(/Top Weblune Supporters Leaderboard/i).first()).toBeVisible();
     await expectNoObsoleteDevPhaseLabelsInPlatformChrome(page);
     // If the local E2E fixture is ranked, its "Phase 10" display name is legitimate UGC — not a failure.
     const fixtureInTable = page
@@ -279,7 +279,7 @@ test.describe("Phase 3 — UGC-safe obsolete phase-label chrome guard", () => {
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/leaderboards/supporters");
-    await expect(page.getByText(/Top Project Space Supporters Leaderboard/i).first()).toBeVisible({
+    await expect(page.getByText(/Top Weblune Supporters Leaderboard/i).first()).toBeVisible({
       timeout: 20_000,
     });
 

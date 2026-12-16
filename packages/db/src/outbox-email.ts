@@ -235,6 +235,16 @@ export function maskEmailAddress(email: string): string {
   return `${local[0]}***${local[local.length - 1]}@${domain}`;
 }
 
+function publicBrandName(): string {
+  if (typeof process === "undefined") return "Weblune";
+  const raw = (
+    process.env.BRAND_DISPLAY_NAME ||
+    process.env.NEXT_PUBLIC_BRAND_DISPLAY_NAME ||
+    ""
+  ).trim();
+  return raw || "Weblune";
+}
+
 export function buildVerificationEmailContent(input: {
   recipientEmail: string;
   publicOrigin: string;
@@ -246,9 +256,9 @@ export function buildVerificationEmailContent(input: {
   return {
     template: "email_verification",
     recipientEmail: input.recipientEmail,
-    subject: "Confirm your email address",
+    subject: `Confirm your email address — ${publicBrandName()}`,
     textBody: [
-      "Welcome! Please confirm your email address to activate your account.",
+      `Welcome to ${publicBrandName()}! Please confirm your email address to activate your account.`,
       "",
       `Open this link and confirm on the page (expires in ${input.expiresHours} hours):`,
       verifyUrl,
@@ -269,9 +279,9 @@ export function buildPasswordRecoveryEmailContent(input: {
   return {
     template: "password_recovery",
     recipientEmail: input.recipientEmail,
-    subject: "Password recovery request",
+    subject: `Password recovery request — ${publicBrandName()}`,
     textBody: [
-      "We received a request to reset the password for your account.",
+      `We received a request to reset the password for your ${publicBrandName()} account.`,
       "",
       `Open this link to choose a new password (expires in ${input.expiresMinutes} minutes, single-use):`,
       resetUrl,
@@ -293,7 +303,7 @@ export function buildEmailChangeConfirmContent(input: {
   return {
     template: "email_change_verification",
     recipientEmail: input.recipientEmail,
-    subject: "Confirm your new email address",
+    subject: `Confirm your new email address — ${publicBrandName()}`,
     textBody: [
       "A request was made to change your account email address to this address.",
       "",
@@ -313,7 +323,7 @@ export function buildSecurityNoticeEmailContent(input: {
   return {
     template: "security_notice",
     recipientEmail: input.recipientEmail,
-    subject: `Security notice: ${input.eventTitle}`,
+    subject: `${publicBrandName()} security notice: ${input.eventTitle}`,
     textBody: [
       input.summary,
       "",
@@ -372,7 +382,7 @@ export function buildEnforcementNoticeEmailContent(input: {
   return {
     template: "enforcement_notice",
     recipientEmail: input.recipientEmail,
-    subject: `${heading} [${input.decisionRef}]`,
+    subject: `${publicBrandName()}: ${heading} [${input.decisionRef}]`,
     textBody: lines.join("\n"),
   };
 }
@@ -410,7 +420,7 @@ export function buildAppealDecisionEmailContent(input: {
   return {
     template: "appeal_decision",
     recipientEmail: input.recipientEmail,
-    subject: `Appeal ${outcomeLabel.toLowerCase()} [${input.decisionRef}]`,
+    subject: `${publicBrandName()} appeal ${outcomeLabel.toLowerCase()} [${input.decisionRef}]`,
     textBody: lines.join("\n"),
   };
 }

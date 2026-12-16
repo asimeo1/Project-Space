@@ -172,6 +172,7 @@ describe("Phase 8 Final Review — Multi-Instance Realtime Contracts (P8-REV-01/
   let redis: Redis;
   let portA: number;
   let portB: number;
+  let configA: ServerConfig;
 
   const openSockets: Socket[] = [];
 
@@ -220,7 +221,8 @@ describe("Phase 8 Final Review — Multi-Instance Realtime Contracts (P8-REV-01/
       });
 
     // Spin up TWO real NestJS + Socket.IO gateway instances backed by the same Redis & PostgreSQL
-    appA = await createConfiguredApiApp(makeConfig());
+    configA = makeConfig();
+    appA = await createConfiguredApiApp(configA);
     await appA.listen(0, "127.0.0.1");
     portA = (appA.getHttpServer().address() as { port: number }).port;
 
@@ -329,6 +331,8 @@ describe("Phase 8 Final Review — Multi-Instance Realtime Contracts (P8-REV-01/
       .set("Cookie", user.cookie)
       .set("X-CSRF-Token", user.csrf);
     expect(ticketRes.status).toBe(200);
+    expect(ticketRes.body.wsOrigin).toBe(configA.apiPublicOrigin.replace(/\/+$/, ""));
+    expect(ticketRes.body.wsPath).toBe("/socket.io");
 
     const socket = io(`http://127.0.0.1:${targetPort}`, {
       path: "/socket.io",

@@ -176,7 +176,7 @@ export default function AppearanceSettingsPage() {
     if (res.ok) {
       setDirty(false);
       setPreviewActive(false);
-      setStatusMessage("Appearance reset to Project Space Classic defaults.");
+      setStatusMessage("Appearance reset to Weblune Classic defaults.");
     } else {
       setStatusMessage(res.message ?? "Reset failed.");
     }
@@ -622,7 +622,7 @@ export default function AppearanceSettingsPage() {
                     },
                     {
                       id: "switch-classic",
-                      label: "Preview Project Space Classic",
+                      label: "Preview Weblune Classic",
                       onSelect: () => {
                         updateDraft({ themeKey: "classic" as ThemeKey });
                         setPreviewPreferences({ ...draft, themeKey: "classic" });

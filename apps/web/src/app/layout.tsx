@@ -32,7 +32,7 @@ import "@fontsource/work-sans/700.css";
 import "@retro-social/design-tokens/tokens.css";
 import "@retro-social/themes/themes.css";
 import "./globals.css";
-import { getDisplayTitle, brandingConfig } from "@retro-social/branding";
+import { getDisplayTitle, getMetadataDescription } from "@retro-social/branding";
 import {
   APPEARANCE_COOKIE_NAME,
   parseAppearanceCookie,
@@ -46,9 +46,7 @@ import {
 
 export const metadata: Metadata = {
   title: getDisplayTitle(),
-  description:
-    brandingConfig.slogan ||
-    "Project Space — internal development shell (public branding undecided).",
+  description: getMetadataDescription(),
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

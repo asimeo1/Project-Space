@@ -9,7 +9,7 @@ import type { ThemeDefinition, ThemeKey } from "../types.js";
 export const OFFICIAL_THEMES: readonly ThemeDefinition[] = [
   {
     key: "classic",
-    workingName: "Project Space Classic",
+    workingName: "Weblune Classic",
     provisionalName: true,
     era: "1995–2007",
     tagline: "Authentic early-2000s social networking clarity",

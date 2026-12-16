@@ -326,7 +326,7 @@ export class DiscoveryService {
       topProSupporters: {
         slots: 5,
         phase10Pending: false,
-        title: "Top Project Space Supporters",
+        title: "Top Weblune Supporters",
         statusLabel:
           supporterItems.length > 0
             ? `${supporterItems.length} of 5 verified supporter slots filled`

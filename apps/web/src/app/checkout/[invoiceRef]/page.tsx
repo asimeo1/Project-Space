@@ -220,8 +220,8 @@ export default function CheckoutInvoicePage() {
                     <dt style={{ fontWeight: 700 }}>Product:</dt>
                     <dd style={{ margin: 0 }}>
                       {detail.productKey === "project_space_pro"
-                        ? "Lifetime Project Space Pro"
-                        : "Voluntary Project Space Support"}
+                        ? "Lifetime Weblune Pro"
+                        : "Voluntary Weblune Support"}
                     </dd>
                     <dt style={{ fontWeight: 700 }}>Method:</dt>
                     <dd style={{ margin: 0 }}>{detail.providerKey}</dd>
@@ -333,7 +333,7 @@ export default function CheckoutInvoicePage() {
                       Hosted Fiat Checkout ({detail.providerKey.toUpperCase()})
                     </h2>
                     <p style={{ marginTop: 0, fontSize: "12px", lineHeight: 1.5 }}>
-                      Card details are never handled by Project Space. Payment confirmation happens
+                      Card details are never handled by Weblune. Payment confirmation happens
                       strictly via signed server webhooks or server-authorized capture.
                     </p>
                     {detail.providerSessionId &&

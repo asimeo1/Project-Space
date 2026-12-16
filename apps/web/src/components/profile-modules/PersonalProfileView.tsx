@@ -528,7 +528,7 @@ export function PersonalProfileView({
                         supporterBadges.highestMilestoneName)) && (
                       <section
                         className="retro-panel"
-                        aria-label="Official Project Space Supporter Status"
+                        aria-label="Official Weblune Supporter Status"
                         data-testid="host-profile-supporter-badges"
                       >
                         <div className="retro-panel-header">
@@ -554,7 +554,7 @@ export function PersonalProfileView({
                                 color: "#142238",
                               }}
                             >
-                              ★ Project Space Pro
+                              ★ Weblune Pro
                             </span>
                           )}
                           {!supporterBadges.hideMilestoneBadges &&

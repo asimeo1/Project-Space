@@ -1,8 +1,8 @@
 # Stage C.2 — Worker baseline + heartbeat remediation (APPROVAL GATE)
 
-**Status:** Remediation **direction approved**. Hosted SQL / Railway deploy remain **prohibited** until a separate execution authorization.  
-**Branch:** `hotfix/worker-staging-baseline-heartbeat`  
-**Target (when authorized):** Supabase staging `tiwkuxgetostpherkpsp`
+**Status:** Hosted Stage C.2 database execution **COMPLETE** on staging `tiwkuxgetostpherkpsp` (2026-12-15T23:46:12Z; commit `61151ee`). Evidence: `~/.config/project-space/stage-c2-execution/`. Owner later reported manual Railway deploys of API, worker, and sandbox (deployment IDs recorded in `docs/WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`); those deploys are **reported**, not independently SHA-verified. Full infrastructure acceptance remains pending. Cursor agents do **not** deploy.  
+**Merged from:** `hotfix/worker-staging-baseline-heartbeat`  
+**Target:** Supabase staging `tiwkuxgetostpherkpsp`
 
 ## Problem summary
 

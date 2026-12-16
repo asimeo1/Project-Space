@@ -36,18 +36,18 @@ export default function PaymentsHelpPage() {
 
           <h2 style={{ fontSize: "13px" }}>2. Watch-Only Cryptocurrency Architecture</h2>
           <p>
-            Project Space uses strictly receive-only, watch-only crypto infrastructure. Private
-            keys, seed phrases, and automated crypto sending are never stored or permitted on web or
-            API servers. Always send only the exact native asset on the specified network to the
-            invoice address displayed on your checkout screen.
+            Weblune uses strictly receive-only, watch-only crypto infrastructure. Private keys, seed
+            phrases, and automated crypto sending are never stored or permitted on web or API
+            servers. Always send only the exact native asset on the specified network to the invoice
+            address displayed on your checkout screen.
           </p>
 
           <h2 style={{ fontSize: "13px" }}>3. Underpayments, Overpayments &amp; Late Transfers</h2>
           <p>
             If a crypto transfer arrives below the quoted amount, above the quoted amount, or after
-            the invoice quote window expires, Project Space records the full transaction observation
-            and opens an auditable exception state so nothing is silently discarded. You can attach
-            your transaction hash to a Payment Support Case from{" "}
+            the invoice quote window expires, Weblune records the full transaction observation and
+            opens an auditable exception state so nothing is silently discarded. You can attach your
+            transaction hash to a Payment Support Case from{" "}
             <Link href="/account/billing">your Billing Portal</Link>.
           </p>
 
@@ -74,7 +74,7 @@ export default function PaymentsHelpPage() {
               Lifetime Pro
             </Link>
             <Link href="/support" className="retro-button">
-              Support Project Space
+              Support Weblune
             </Link>
             <Link href="/account/billing" className="retro-button">
               Billing &amp; Support Cases

@@ -348,7 +348,7 @@ export class MfaService {
       now,
     });
 
-    const issuer = this.config.public.brandDisplayName.trim() || "Project Space";
+    const issuer = this.config.public.brandDisplayName.trim() || "Weblune";
     const secret = new OTPAuth.Secret({ size: 20 });
     const totp = new OTPAuth.TOTP({
       issuer,
