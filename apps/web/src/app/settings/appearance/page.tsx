@@ -105,6 +105,10 @@ export default function AppearanceSettingsPage() {
     () => OFFICIAL_THEMES.find((t) => t.key === draft.themeKey) ?? OFFICIAL_THEMES[0]!,
     [draft.themeKey],
   );
+  const previewThemeDef = useMemo(() => {
+    const key = previewPreferences?.themeKey ?? effectivePreferences.themeKey;
+    return OFFICIAL_THEMES.find((t) => t.key === key) ?? activeThemeDef;
+  }, [previewPreferences?.themeKey, effectivePreferences.themeKey, activeThemeDef]);
 
   const compatibleEnvs = OFFICIAL_ENVIRONMENTS_BY_THEME[draft.themeKey] ?? [];
   const allCustomOpts = CUSTOMIZATION_OPTIONS_BY_THEME[draft.themeKey] ?? [];
@@ -144,6 +148,9 @@ export default function AppearanceSettingsPage() {
     setDraft(next);
     if (previewActive) {
       setPreviewPreferences(next);
+      const nextTheme =
+        OFFICIAL_THEMES.find((theme) => theme.key === next.themeKey) ?? activeThemeDef;
+      setStatusMessage(`Live preview active for ${nextTheme.workingName}. Click Save to persist.`);
     }
   }
 
@@ -247,8 +254,8 @@ export default function AppearanceSettingsPage() {
           )}
           {previewPreferences && (
             <div role="status" className="ps-notice-banner ps-notice-info">
-              Previewing <strong>{activeThemeDef.workingName}</strong> ({draft.environmentKey}) —
-              not saved yet.
+              Previewing <strong>{previewThemeDef.workingName}</strong> (
+              {previewPreferences?.environmentKey ?? draft.environmentKey}) — not saved yet.
             </div>
           )}
         </ThemedWindow>
