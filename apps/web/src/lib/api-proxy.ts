@@ -75,6 +75,14 @@ function stripCfAuthorization(cookieHeader: string | null): string | undefined {
   return kept.length > 0 ? kept.join("; ") : undefined;
 }
 
+function hasSessionCookie(cookieHeader: string | null): boolean {
+  if (!cookieHeader) return false;
+  return cookieHeader.split(";").some((part) => {
+    const name = part.trim().split("=")[0]?.toLowerCase() ?? "";
+    return name === "__host-ps_session" || name === "ps_session_dev";
+  });
+}
+
 export function buildUpstreamHeaders(incoming: Headers, env: ApiProxyEnv): Headers {
   const headers = new Headers();
   incoming.forEach((value, key) => {
@@ -91,7 +99,12 @@ export function buildUpstreamHeaders(incoming: Headers, env: ApiProxyEnv): Heade
   return headers;
 }
 
-function applyProxyResponseHeaders(target: Headers, source: Headers, appEnv: string): void {
+function applyProxyResponseHeaders(
+  target: Headers,
+  source: Headers,
+  appEnv: string,
+  request: Request,
+): void {
   source.forEach((value, key) => {
     const lower = key.toLowerCase();
     if (HOP_BY_HOP.has(lower) || lower === "set-cookie") return;
@@ -102,7 +115,15 @@ function applyProxyResponseHeaders(target: Headers, source: Headers, appEnv: str
   for (const cookie of cookies) {
     target.append("set-cookie", cookie);
   }
-  target.set("cache-control", "no-store");
+  const upstreamCache = source.get("cache-control") ?? "";
+  const privateResponse =
+    cookies.length > 0 ||
+    hasSessionCookie(request.headers.get("cookie")) ||
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    !upstreamCache;
+  if (privateResponse) {
+    target.set("cache-control", "no-store");
+  }
   if (isStagingSeoOverride(appEnv)) {
     target.set("x-robots-tag", STAGING_ROBOTS_HEADER);
   }
@@ -113,9 +134,10 @@ export async function proxyApiRequest(
   pathSegments: string[],
   env: ApiProxyEnv = loadApiProxyEnv(),
   fetchImpl: typeof fetch = fetch,
+  processEnv: NodeJS.ProcessEnv = process.env,
 ): Promise<Response> {
   const staging = isAccessProxyRequired(env.appEnv);
-  const accessCfg = loadStagingAccessConfig(process.env, env.appEnv);
+  const accessCfg = loadStagingAccessConfig(processEnv, env.appEnv);
 
   if (staging) {
     if (!accessCfg.teamDomain || !accessCfg.audience || accessCfg.allowedEmails.length === 0) {
@@ -179,8 +201,13 @@ export async function proxyApiRequest(
   });
 
   const responseHeaders = new Headers();
-  applyProxyResponseHeaders(responseHeaders, upstream.headers, env.appEnv);
-  const responseBody = request.method === "HEAD" ? null : await upstream.arrayBuffer();
+  applyProxyResponseHeaders(responseHeaders, upstream.headers, env.appEnv, request);
+  const nullBodyStatus =
+    request.method === "HEAD" ||
+    upstream.status === 204 ||
+    upstream.status === 205 ||
+    upstream.status === 304;
+  const responseBody = nullBodyStatus ? null : await upstream.arrayBuffer();
   return new Response(responseBody, { status: upstream.status, headers: responseHeaders });
 }
 

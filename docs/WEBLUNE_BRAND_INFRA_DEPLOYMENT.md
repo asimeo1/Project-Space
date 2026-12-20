@@ -66,7 +66,7 @@ Unpublished legal documents remain drafts. Product-name substitution is not lega
 | `API_PUBLIC_PATH` | `/api` | `/api` |
 | `BRAND_DISPLAY_NAME` | `Weblune` | `Weblune` |
 
-Browser API calls stay same-origin: Next rewrite `/api/:path*` → `${API_INTERNAL_ORIGIN}/v1/:path*`.  
+Browser API calls stay same-origin: the App Router `/api/[...path]` proxy forwards to `${API_INTERNAL_ORIGIN}/v1/:path*`. Staging verifies the tester Access JWT, then attaches a server-only service token. Local development uses the same handler without Access.  
 Socket.IO tickets return `wsOrigin` from `ServerConfig.apiPublicOrigin`. Staging/production **fail closed** if `API_PUBLIC_ORIGIN` is missing, non-HTTPS, or loopback. Loopback fallback is local-only.
 
 Registrar: **Vercel**. Authoritative DNS: **Cloudflare**.  
@@ -89,7 +89,7 @@ Registrar: **Vercel**. Authoritative DNS: **Cloudflare**.
 | Object storage | Cloudflare R2 EU | no public buckets |
 
 ```text
-Users → Vercel (web)  /api rewrite → space-api
+Users → Vercel (web)  /api proxy → space-api
 Users → space-sandbox (weblune.me only)
 space-api / space-worker → Supabase + space-redis
 space-api ── signed render ──► space-sandbox
