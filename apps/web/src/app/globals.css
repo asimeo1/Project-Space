@@ -2719,9 +2719,9 @@ html[data-ambient-motion="off"] .ps-stage-overlay {
 
 .ps-theme-card-top {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .ps-theme-card-era {
@@ -3567,6 +3567,9 @@ html[data-theme="terminal-86"] .retro-nav-classic {
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link {
   color: #82d996;
+  padding: 6px 2px;
+  font-size: 11px;
+  letter-spacing: -0.01em;
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link::before {
   content: "[";
@@ -7839,12 +7842,10 @@ html[data-motion="reduced"] .ps-profile-canvas-isolated *,
 }
 .ps-theme-card-top strong {
   min-width: 0;
-  overflow-wrap: anywhere;
   line-height: 1.25;
 }
 .ps-theme-card-era {
-  flex-shrink: 0;
-  white-space: nowrap;
+  white-space: normal;
 }
 .retro-topbar-links a,
 .retro-topbar a {
@@ -7930,11 +7931,34 @@ html[data-theme="jelly-hardware"] .retro-panel {
   box-shadow: inset 0 1px 0 #ffffff;
 }
 html[data-theme="virtual-sunset"] .retro-header {
-  background: linear-gradient(90deg, #f4a261 0%, #e76f51 38%, #7b2cbf 100%);
+  background: linear-gradient(90deg, #9a3412 0%, #be123c 42%, #5b21b6 100%);
+  color: #fff7ed;
 }
-html[data-theme="virtual-sunset"] .retro-panel-header {
-  background: linear-gradient(180deg, #ffe8d6 0%, #f4c7d7 100%);
-  color: #3d1d3a;
+html[data-theme="virtual-sunset"] .retro-header a,
+html[data-theme="virtual-sunset"] .retro-brand-title,
+html[data-theme="virtual-sunset"] .retro-brand-title a,
+html[data-theme="virtual-sunset"] .retro-brand-slogan {
+  color: #fff7ed !important;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm {
+  background: linear-gradient(180deg, #9a3412 0%, #9d174d 100%);
+  color: #fff7ed;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header h1,
+html[data-theme="virtual-sunset"] .retro-panel-header h2,
+html[data-theme="virtual-sunset"] .retro-panel-header h3,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm h2,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm h3,
+html[data-theme="virtual-sunset"] .retro-panel-header a:not(.retro-btn) {
+  color: #fff7ed;
+}
+html[data-theme="virtual-sunset"] .retro-panel-body h1,
+html[data-theme="virtual-sunset"] .retro-panel-body h2,
+html[data-theme="virtual-sunset"] .retro-panel-body h3,
+html[data-theme="virtual-sunset"] main h2,
+html[data-theme="virtual-sunset"] main h3 {
+  color: #1f1636;
 }
 html[data-theme="tokyo-pocket"] .retro-header {
   border-bottom: 4px solid #d93829;
