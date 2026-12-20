@@ -20,7 +20,7 @@ This document records the Access-first design and the exact manual Cloudflare st
 | Vercel | Frontend **not deployed** | No live deployment protection to audit on a Weblune host |
 | Railway API / sandbox | **Reported** private networking only | Private net currently limits exposure; it also blocks Vercel rewrites and browser sockets |
 | Worker / Redis | No public networking (reported) | Keep private |
-| Staging noindex | Not enforced as a global web `robots` policy. Hosted SEO row is draft but `index_public_profiles=true` and `sitemap_enabled=true` | Incomplete. Do not write hosted SEO rows from this pass |
+| Staging noindex | Environment override is implemented in the repository (`APP_ENV=staging`). Hosted SEO rows were not written. Hosted crawl acceptance remains pending. | Do not treat local override as hosted verification |
 
 Public registration remaining disabled is necessary and **not sufficient** for private staging.
 
@@ -48,6 +48,20 @@ Vercel Deployment Protection applies only to the **Vercel frontend**. It does **
 A password on `weblune.space` would still leave `api.weblune.space` and `weblune.me` reachable if those origins are public.
 
 ---
+
+## 2.1 Repository implementation status
+
+Repository code on `staging/access-protection` and `integrate/staging-security-theme-overhaul` implements the Access-first design with synthetic JWT tests. Simulated Access is **not** hosted Access acceptance.
+
+| ID | Repository status | Hosted status |
+|---|---|---|
+| SP-01 | API JWT gate, `/api` proxy, reduced `/v1/health` | Pending Access App A, DNS, Railway public HTTPS |
+| SP-02 | Socket.IO `allowRequest` Access JWT check plus existing tickets | Pending hostname Access and WS acceptance |
+| SP-03 | Sandbox HMAC preserved; public `api.weblune.space` origin rejected; private-origin placeholder | Pending App B, `/render/*` bypass, owner-confirmed private hostname |
+| SP-04 | Staging `X-Robots-Tag`, HTML robots, `robots.txt` Disallow, sitemap 404 | Pending hosted crawl check; hosted SEO rows untouched |
+| SP-05 | Documented; generated Railway domains must stay disabled | Pending owner dashboard confirmation |
+| SP-06 | Manual Cloudflare steps documented; no dashboard changes | Pending owner Access setup |
+| SP-07 | Preview isolation documented; CORS remains `https://weblune.space` | Pending Vercel project configuration |
 
 ## 3. Missing controls (before exposing infrastructure)
 

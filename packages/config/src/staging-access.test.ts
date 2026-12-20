@@ -109,6 +109,34 @@ describe("staging Access JWT verification", () => {
     await expect(verifyAccessJwt(outsider, cfg)).rejects.toMatchObject({
       code: "unauthorized_identity",
     });
+
+    const untrustedIssuer = await signToken(
+      privateKey,
+      { type: "app", email: "tester@example.com", sub: "user-1" },
+      { issuer: "https://evil.cloudflareaccess.com" },
+    );
+    await expect(verifyAccessJwt(untrustedIssuer, cfg)).rejects.toMatchObject({
+      code: "untrusted_issuer",
+    });
+
+    const { privateKey: otherKey } = await makeKeys();
+    const wrongKey = await signToken(otherKey, {
+      type: "app",
+      email: "tester@example.com",
+      sub: "user-1",
+    });
+    await expect(verifyAccessJwt(wrongKey, cfg)).rejects.toMatchObject({
+      code: "invalid_signature",
+    });
+
+    const unauthorizedService = await signToken(privateKey, {
+      type: "app",
+      common_name: "unknown-service.access",
+      sub: "",
+    });
+    await expect(verifyAccessJwt(unauthorizedService, cfg)).rejects.toMatchObject({
+      code: "unauthorized_service",
+    });
   });
 
   it("fails closed when staging Access config is incomplete and forbids production enablement", () => {

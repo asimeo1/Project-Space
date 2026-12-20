@@ -16,7 +16,7 @@
 
 ```
 Browser ──► Vercel (apps/web, Next.js 15)
-              │  /api/*  rewrite (server-side)  ─────►  Railway space-api  ──► Supabase Postgres
+              │  /api/*  server-only proxy     ─────►  Railway space-api  ──► Supabase Postgres
               │                                                      │     ──► space-redis (private)
               │                                                      │     ──► Cloudflare R2
 Browser ──► Sandbox renderer (separate eTLD+1, Railway space-sandbox)   ◄── iframe sandbox="" from web pages
@@ -94,7 +94,7 @@ Expected: only the origin/brand/env names above. Any new name must be reviewed f
 | Rule | Why |
 |---|---|
 | Preview builds use the **staging** API origin only (or no API) — never production | Previews are reachable by anyone with the URL unless protected |
-| Do **not** add preview hostnames to the API `CORS_ORIGINS`; rely on the same-origin `/api` rewrite | Credentialed CORS allowlist must stay explicit and wildcard-free (`FINAL_SECURITY_AUDIT.md` C1/R-02) |
+| Do **not** add preview hostnames to the API `CORS_ORIGINS`; rely on the same-origin `/api` proxy | Credentialed CORS allowlist must stay explicit and wildcard-free (`FINAL_SECURITY_AUDIT.md` C1/R-02) |
 | Enable deployment protection (password/SSO) on previews and staging *(verify plan availability)* | Prevent public discovery of unfinished builds |
 | No production env vars in the Preview scope | Prevents accidental production data access |
 | Preview builds must not run against the production database, finance, or real email | Phase 13 non-negotiable |
@@ -114,7 +114,7 @@ The API's rate limiter and abuse signals depend on `resolveTrustedClientIp` and 
 - [ ] Determine, in **staging**, exactly which forwarded headers reach the API and in what order.
 - [ ] Set `trustedProxyHops` to the verified hop count; never trust client-supplied `X-Forwarded-For` beyond that.
 - [ ] Verify that two different clients are rate-limited **separately** (not as one shared egress IP).
-- [ ] If the rewrite cannot preserve client identity safely, fall back to the Fly.io API behind Cloudflare with an explicit trusted-header allowlist.
+- [ ] If the `/api` proxy cannot preserve client identity safely, stop and do not expose staging.
 
 Until this is proven, **do not enable registration** on any hosted environment.
 
@@ -123,7 +123,7 @@ Until this is proven, **do not enable registration** on any hosted environment.
 1. Confirm the commit SHA to deploy and that CI is green on it. CI green is **not** a readiness claim.
 2. Confirm the Fly.io staging API and sandbox are up (`/v1/health`).
 3. Trigger a **staging** deployment (Git integration or CLI). Record deployment URL, SHA, time.
-4. Smoke checks (manual): home renders; `/api/health` via rewrite returns API health; login page loads; sandbox iframe loads from the separate origin; response headers (§7); no `NEXT_PUBLIC_` secret in the built client bundle (`rg` the `.next/static` output for known secret prefixes).
+4. Smoke checks (manual): home renders; `/api/health` via the server-only proxy returns reduced API health; login page loads; sandbox iframe loads from the separate origin; response headers (§7); no `NEXT_PUBLIC_` secret in the built client bundle (`rg` the `.next/static` output for known secret prefixes).
 5. Verify `PUBLIC_REGISTRATION_ENABLED` is `false` on the API and that `/register` does not accept public signups.
 6. Record results in the activation matrix; do **not** promote to production.
 
@@ -142,7 +142,7 @@ Until this is proven, **do not enable registration** on any hosted environment.
 |---|---|---|---|
 | Build succeeds on Vercel with Node 22.x / pnpm 9.15 | | | |
 | Rewrite reaches staging API | | | |
-| Cookie `__Host-` attributes preserved through rewrite | | | |
+| Cookie `__Host-` attributes preserved through the `/api` proxy | | | |
 | CSRF/Origin checks pass for login/logout | | | |
 | Client IP semantics verified (§8) | | | |
 | Security headers on every route class | | | |
