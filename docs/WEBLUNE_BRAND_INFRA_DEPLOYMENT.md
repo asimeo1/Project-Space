@@ -217,7 +217,7 @@ Exact staging project setup (owner; do not execute from this branch):
 | `NEXT_TELEMETRY_DISABLED` | `1` |
 | Never set | database, session, storage, payment, email, or other API secrets; no `NEXT_PUBLIC_` secrets |
 
-Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging protection covers frontend, direct API, WebSockets, and sandbox.
+Do not deploy Vercel until Cloudflare Access apps and policies cover `weblune.space`, `api.weblune.space`, and `weblune.me`, the sandbox already uses the owner-confirmed private API origin, and those protected API and sandbox origins are reachable. HTTPS reachability without Access is not sufficient. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
 
 ---
 
@@ -247,7 +247,7 @@ Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging p
 | Staging state | Recommended value |
 |---|---|
 | Current private-only API | `http://<owner-confirmed-private-hostname>:<PORT>` |
-| Public API without Cloudflare Access | `https://api.weblune.space` works; private DNS is still preferred |
+| Public API origin `https://api.weblune.space` | Rejected by the Access-aware sandbox image. Use the owner-confirmed private hostname even before Access is enabled. |
 | Public API with Cloudflare Access | **Must** use the owner-confirmed private hostname. The public hostname would challenge the sandbox unless a service token is added |
 
 `deploy/railway/space-sandbox.env.sample` uses the placeholder `http://<owner-confirmed-private-hostname>:<PORT>`. Confirm the live hostname and Railway-injected `PORT`; do not guess. Use `http` on the private network. HMAC remains required.
@@ -265,7 +265,7 @@ Do **not** apply these from this reconciliation.
 
 Railway samples still show `DATABASE_URL=${{Postgres.DATABASE_URL}}`. Staging Postgres is Supabase, not a Railway Postgres plugin. That reference is a pre-existing sample mismatch; live `DATABASE_URL` must stay the existing Supabase URL. `REDIS_URL=${{space-redis.REDIS_URL}}` is the intended private Redis reference.
 
-Set API and worker variables, confirm private health, then deploy this branch. Sandbox origin/brand vars do not use `loadServerConfig`.
+Set API and worker variables, confirm the owner-confirmed sandbox private API origin, confirm private health, then deploy this branch. Sandbox origin/brand vars do not use `loadServerConfig`, but `SANDBOX_API_INTERNAL_ORIGIN` must be set before the Access-aware sandbox image is deployed. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
 
 ---
 

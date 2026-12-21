@@ -52,6 +52,8 @@ Region: prefer **EU** near the existing Supabase region.
 
 Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sandbox`**.
 
+Access apps and policies must exist before public DNS or public Railway HTTPS. Confirm the owner-confirmed private API hostname and `PORT`, then set `SANDBOX_API_INTERNAL_ORIGIN` **before** deploying the new sandbox image and **before** protecting or exposing the public API origin. The HMAC bundle fetch skips Access; the sandbox must not use `https://api.weblune.space`. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
+
 ### 2.1 `space-redis` (plugin)
 
 - [ ] Add Railway Redis plugin named exactly `space-redis` in the **staging** environment.
@@ -91,7 +93,8 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 
 - [ ] Create service named exactly `space-sandbox`.
 - [ ] Dockerfile path = `apps/sandbox-renderer/Dockerfile`; Root Directory empty.
-- [ ] Public hostname **only** after `SANDBOX-DOMAIN` is decided — must be a **different registrable domain** than the app (`packages/config` eTLD+1 check).
+- [ ] Public hostname **only** after `SANDBOX-DOMAIN` is decided — must be a **different registrable domain** than the app (`packages/config` eTLD+1 check). Keep that hostname unpublished until Access App B exists.
+- [ ] Set `SANDBOX_API_INTERNAL_ORIGIN` to the owner-confirmed private API origin **before** deploying this image. Do not deploy the Access-aware sandbox while that value is unset or still points at `https://api.weblune.space`.
 - [ ] Variables from `deploy/railway/space-sandbox.env.sample` — **signing secret only**.
 - [ ] Confirm **absent**: database/redis URLs, session HMAC material, object-storage credentials, messaging/MFA/outbox key rings, Resend and payment credentials.
 - [ ] Health: `/health`.

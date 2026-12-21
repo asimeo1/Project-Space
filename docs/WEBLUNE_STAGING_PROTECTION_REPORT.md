@@ -1,7 +1,7 @@
 # Weblune private staging protection report
 
 **Status:** Repository implementation of Access-first staging protection is on `staging/access-protection`. Hosted Cloudflare, DNS, Railway, and Vercel acceptance remain pending. **Do not expose infrastructure from this document.**  
-**Date:** 2026-12-16  
+**Date:** 2026-12-21  
 **Related:** [`WEBLUNE_BRAND_INFRA_DEPLOYMENT.md`](WEBLUNE_BRAND_INFRA_DEPLOYMENT.md)
 
 This document records the Access-first design and the exact manual Cloudflare steps. Repository code can verify synthetic Access JWTs. Until the owner applies hosted Access, **do not** connect DNS, enable Railway public networking, or deploy Vercel to `weblune.space`.
@@ -311,17 +311,19 @@ Current `/v1/health` returns `env` and `publicRegistrationEnabled`. That is acce
 
 ## 9. Deployment sequence (after owner approval)
 
-Do not run this from the branding branch. Compatibility note: currently deployed `main` (`61151ee`) does **not** require `API_PUBLIC_ORIGIN`. The reconciliation image **will refuse to boot** API and worker without a valid staging/production `API_PUBLIC_ORIGIN`.
+Do not run this from the branding branch. Compatibility note: currently deployed `main` (`61151ee`) does **not** require `API_PUBLIC_ORIGIN`. The reconciliation image **will refuse to boot** API and worker without a valid staging/production `API_PUBLIC_ORIGIN`. The Access-aware sandbox image **will refuse to boot** without `SANDBOX_API_INTERNAL_ORIGIN`, and it rejects the public hostname `api.weblune.space`.
 
-1. Keep Railway public networking **off**.  
-2. Create Cloudflare Access apps, policies, service token, and `/render` + liveness bypasses.  
-3. Apply Railway variables (API/worker `API_PUBLIC_ORIGIN` **before** deploying the reconciliation image).  
-4. Deploy API, then worker, then sandbox from the approved commit. Confirm private health.  
-5. Attach custom domains on Railway; orange-cloud DNS. Confirm Access challenges.  
-6. Delete generated Railway public domains.  
-7. Set `SANDBOX_API_INTERNAL_ORIGIN` to private API DNS; redeploy sandbox if needed.  
-8. Configure Vercel staging env, Access service token, repo-root `vercel.json`, then deploy frontend with Vercel Authentication optional.  
-9. Enable staging SEO override **before** any crawlable host is public.  
+Prepare Access before any public DNS or public service exposure. Establish the sandbox private API origin **before** deploying the new sandbox image and **before** protecting or exposing the public API origin. The HMAC bundle path `/v1/internal/sandbox/bundles/:tokenHash` skips Access because the renderer cannot complete Access login; the private origin is therefore required once `https://api.weblune.space` is challenged.
+
+1. Keep Railway public networking **off**. Do not attach public DNS.  
+2. Create Cloudflare Access App A, App B, tester and service-token policies, and `/render/*` plus reduced liveness bypasses. Do not expose public hostnames yet.  
+3. Confirm the owner-confirmed Railway private API hostname and listen `PORT`. Set `SANDBOX_API_INTERNAL_ORIGIN=http://<owner-confirmed-private-hostname>:<PORT>` **before** deploying the new sandbox image.  
+4. Apply remaining Railway variables, including API/worker `API_PUBLIC_ORIGIN` and `STAGING_ACCESS_*`, **before** deploying images that fail closed without them.  
+5. Deploy API, then worker, then sandbox from the approved commit. Confirm private health. The sandbox must already fetch HMAC bundles from the private API origin.  
+6. Only after Access apps and policies exist, attach custom domains, orange-cloud DNS, and enable public HTTPS. Confirm Access challenges on `weblune.space`, `api.weblune.space`, and `weblune.me`.  
+7. Delete generated Railway public domains. Generated hostnames skip Cloudflare Access.  
+8. Confirm the staging SEO override is active **before** any crawlable host is public.  
+9. Configure Vercel staging env, Access service token, and repo-root `vercel.json`, then deploy the frontend. Do not deploy Vercel before Access covers the frontend and the protected API and sandbox origins are reachable.  
 10. Run the tester workflow in §6.  
 11. Only then consider DNS/public exposure complete.
 
