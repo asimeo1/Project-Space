@@ -292,14 +292,16 @@ export function ThemeProvider({
 
   const setPreviewPreferences = useCallback(
     (patch: Partial<AppearancePreferences>) => {
-      const base = previewPreferences ?? preferences;
-      const resolved = validateAndResolveAppearance(
-        { ...base, ...patch },
-        { themeAvailability: availabilityMap },
-      );
-      setPreviewState(resolved.effective);
+      setPreviewState((prev) => {
+        const base = prev ?? preferences;
+        const resolved = validateAndResolveAppearance(
+          { ...base, ...patch },
+          { themeAvailability: availabilityMap },
+        );
+        return resolved.effective;
+      });
     },
-    [previewPreferences, preferences, availabilityMap],
+    [preferences, availabilityMap],
   );
 
   const clearPreview = useCallback(() => {

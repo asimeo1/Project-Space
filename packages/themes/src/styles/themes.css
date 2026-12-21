@@ -552,6 +552,9 @@ html[data-theme="metro-pulse"][data-env="kinetic-concentric-blades"] {
    ========================================================================== */
 html[data-theme="soft-club-99"] {
   color-scheme: light;
+  --ps-badge-bg: #e7eee9;
+  --ps-badge-text: #24332e;
+  --ps-badge-border: #7d948c;
   --color-bg: #eef1ef;
   --color-bg-muted: #e3e8e5;
   --color-nav: #4c625a;
@@ -731,6 +734,9 @@ html[data-theme="sugar-exe"][data-env="deco-den-pearl"] {
    ========================================================================== */
 html[data-theme="midnight-scene"] {
   color-scheme: dark;
+  --ps-badge-bg: #2a1018;
+  --ps-badge-text: #ffe4ea;
+  --ps-badge-border: #d9385a;
   --color-bg: #0b090c;
   --color-bg-muted: #161117;
   --color-nav: #6e121a;
@@ -794,6 +800,9 @@ html[data-theme="midnight-scene"][data-env="nocturne-cult"] {
 
 html[data-theme="liquid-chrome"] {
   color-scheme: dark;
+  --ps-badge-bg: #1b222a;
+  --ps-badge-text: #e8eef4;
+  --ps-badge-border: #8b98a6;
   --color-bg: #0a0c0f;
   --color-bg-muted: #14191f;
   --color-link: #d4e3f2;
@@ -863,6 +872,9 @@ html[data-theme="liquid-chrome"][data-env="titanium-lab"] {
 
 html[data-theme="virtual-sunset"] {
   color-scheme: light;
+  --ps-badge-bg: #fff1e4;
+  --ps-badge-text: #5a2148;
+  --ps-badge-border: #c46b8a;
   --color-bg: #eaf6fc;
   --color-bg-muted: #f5effa;
   --color-link: #1f458c;
@@ -900,6 +912,9 @@ html[data-theme="virtual-sunset"] {
 
 html[data-theme="terminal-86"] {
   color-scheme: dark;
+  --ps-badge-bg: #041204;
+  --ps-badge-text: #7dff7d;
+  --ps-badge-border: #2f8f2f;
   --color-bg: #07100a;
   --color-bg-muted: #0b1810;
   --color-link: #56f08c;
@@ -985,6 +1000,9 @@ html[data-theme="terminal-86"][data-env="commander-86"] {
 
 html[data-theme="tokyo-pocket"] {
   color-scheme: light;
+  --ps-badge-bg: #f4efe3;
+  --ps-badge-text: #1b2029;
+  --ps-badge-border: #d93829;
   --color-bg: #f5f9f6;
   --color-bg-muted: #e6efe8;
   --color-link: #006644;
@@ -1051,6 +1069,9 @@ html[data-theme="tokyo-pocket"][data-env="stn-pocket-green"] {
 
 html[data-theme="jelly-hardware"] {
   color-scheme: light;
+  --ps-badge-bg: #e7f8fb;
+  --ps-badge-text: #064750;
+  --ps-badge-border: #3aa8b5;
   --color-bg: #e8f6f7;
   --color-bg-muted: #d6eef0;
   --color-link: #006573;

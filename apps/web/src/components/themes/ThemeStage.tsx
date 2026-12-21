@@ -109,44 +109,14 @@ export function ThemeBackdropStage({ department = "home" }: { department?: Depar
         }
       />
 
-      {/* L11: Non-Obstructing Viewport-Margin Ornaments (desktop safe margins only) */}
-      {showOrnaments && (
+      {/* L11: Viewport-gutter ornaments are retired. Decorations attach to headers/panels. */}
+      {showOrnaments && (ornamentLeft || ornamentRight || mascotAsset) ? (
         <div
-          className="ps-stage-layer ps-ornament-layer"
+          className="ps-stage-layer ps-ornament-layer ps-ornament-layer-retired"
           data-ornament-pack={effectivePreferences.ornamentPackKey}
-        >
-          {ornamentLeft && !failedAssets[ornamentLeft.assetKey] && (
-            <img
-              src={ornamentLeft.publicUrl}
-              alt=""
-              className="ps-ornament-margin ps-ornament-margin-left"
-              loading="lazy"
-              decoding="async"
-              onError={() => markFailed(ornamentLeft.assetKey)}
-            />
-          )}
-          {ornamentRight && !failedAssets[ornamentRight.assetKey] && (
-            <img
-              src={ornamentRight.publicUrl}
-              alt=""
-              className="ps-ornament-margin ps-ornament-margin-right"
-              loading="lazy"
-              decoding="async"
-              onError={() => markFailed(ornamentRight.assetKey)}
-            />
-          )}
-          {mascotAsset && !failedAssets[mascotAsset.assetKey] && (
-            <img
-              src={mascotAsset.publicUrl}
-              alt=""
-              className="ps-ornament-mascot"
-              loading="lazy"
-              decoding="async"
-              onError={() => markFailed(mascotAsset.assetKey)}
-            />
-          )}
-        </div>
-      )}
+          hidden
+        />
+      ) : null}
     </div>
   );
 }
