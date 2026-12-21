@@ -748,7 +748,7 @@ export const socialApi = {
       status: compRes.status,
       data: {
         mediaId: initRes.data.mediaId,
-        url: `/v1/media/${initRes.data.mediaId}/file`,
+        url: `/api/media/${initRes.data.mediaId}/file`,
         moderationState:
           compRes.data.lifecycleState ?? compRes.data.moderationState ?? "pending_moderation",
       },

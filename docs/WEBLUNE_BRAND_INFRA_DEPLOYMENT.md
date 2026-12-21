@@ -66,7 +66,7 @@ Unpublished legal documents remain drafts. Product-name substitution is not lega
 | `API_PUBLIC_PATH` | `/api` | `/api` |
 | `BRAND_DISPLAY_NAME` | `Weblune` | `Weblune` |
 
-Browser API calls stay same-origin: Next rewrite `/api/:path*` → `${API_INTERNAL_ORIGIN}/v1/:path*`.  
+Browser API calls stay same-origin: the App Router `/api/[...path]` proxy forwards to `${API_INTERNAL_ORIGIN}/v1/:path*`. Staging verifies the tester Access JWT, then attaches a server-only service token. Local development uses the same handler without Access.  
 Socket.IO tickets return `wsOrigin` from `ServerConfig.apiPublicOrigin`. Staging/production **fail closed** if `API_PUBLIC_ORIGIN` is missing, non-HTTPS, or loopback. Loopback fallback is local-only.
 
 Registrar: **Vercel**. Authoritative DNS: **Cloudflare**.  
@@ -89,7 +89,7 @@ Registrar: **Vercel**. Authoritative DNS: **Cloudflare**.
 | Object storage | Cloudflare R2 EU | no public buckets |
 
 ```text
-Users → Vercel (web)  /api rewrite → space-api
+Users → Vercel (web)  /api proxy → space-api
 Users → space-sandbox (weblune.me only)
 space-api / space-worker → Supabase + space-redis
 space-api ── signed render ──► space-sandbox
@@ -207,7 +207,8 @@ Exact staging project setup (owner; do not execute from this branch):
 | Node / pnpm | 22.x / 9.15 |
 | `APP_ENV` | `staging` |
 | `PUBLIC_ORIGIN` | `https://weblune.space` |
-| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` (build + runtime; rebuild after change) |
+| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` (runtime `/api` proxy) |
+| `STAGING_ACCESS_*` / `CF_ACCESS_CLIENT_*` | See staging protection report; service-token secret is Vercel-only |
 | `SANDBOX_ORIGIN` | `https://weblune.me` |
 | `NEXT_PUBLIC_SANDBOX_ORIGIN` | `https://weblune.me` |
 | `API_PUBLIC_PATH` | `/api` |
@@ -216,7 +217,7 @@ Exact staging project setup (owner; do not execute from this branch):
 | `NEXT_TELEMETRY_DISABLED` | `1` |
 | Never set | database, session, storage, payment, email, or other API secrets; no `NEXT_PUBLIC_` secrets |
 
-Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging protection covers frontend, direct API, WebSockets, and sandbox.
+Do not deploy Vercel until Cloudflare Access apps and policies cover `weblune.space`, `api.weblune.space`, and `weblune.me`, the sandbox already uses the owner-confirmed private API origin, and those protected API and sandbox origins are reachable. HTTPS reachability without Access is not sufficient. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
 
 ---
 
@@ -226,7 +227,9 @@ Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging p
 |---|---|---|---|---|
 | `APP_ENV` | staging | staging | staging | staging |
 | `PUBLIC_ORIGIN` | `https://weblune.space` | yes | yes | yes |
-| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` | unused by Nest (Vercel rewrite var) | no | no |
+| `API_INTERNAL_ORIGIN` | `https://api.weblune.space` | unused by Nest (Vercel `/api` proxy var) | no | no |
+| `STAGING_ACCESS_TEAM_DOMAIN` / `STAGING_ACCESS_AUD` / `STAGING_ACCESS_ALLOWED_EMAILS` / `STAGING_ACCESS_SERVICE_TOKEN_IDS` | yes | yes | yes (shared config) | no |
+| `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | **Vercel server-only** | no | no | no |
 | `API_PUBLIC_ORIGIN` | no | **required** after this branch | **required** after this branch (shared config) | no |
 | `SANDBOX_ORIGIN` | yes | yes | yes | yes |
 | `NEXT_PUBLIC_SANDBOX_ORIGIN` | yes | no | no | no |
@@ -243,11 +246,11 @@ Do not deploy Vercel until API and sandbox are HTTPS-reachable **and** staging p
 
 | Staging state | Recommended value |
 |---|---|
-| Current private-only API | Railway private DNS, e.g. `http://space-api.railway.internal:<PORT>` |
-| Public API without Cloudflare Access | `https://api.weblune.space` works; private DNS is still preferred |
-| Public API with Cloudflare Access | **Must** use Railway private DNS. The public hostname would challenge the sandbox unless a service token is added |
+| Current private-only API | `http://<owner-confirmed-private-hostname>:<PORT>` |
+| Public API origin `https://api.weblune.space` | Rejected by the Access-aware sandbox image. Use the owner-confirmed private hostname even before Access is enabled. |
+| Public API with Cloudflare Access | **Must** use the owner-confirmed private hostname. The public hostname would challenge the sandbox unless a service token is added |
 
-`deploy/railway/space-sandbox.env.sample` documents both the private-DNS form and the public hostname. Prefer private DNS. Confirm the live service name and Railway-injected `PORT`; do not guess. Use `http` on `*.railway.internal`.
+`deploy/railway/space-sandbox.env.sample` uses the placeholder `http://<owner-confirmed-private-hostname>:<PORT>`. Confirm the live hostname and Railway-injected `PORT`; do not guess. Use `http` on the private network. HMAC remains required.
 
 ### Variable classification for the currently reported staging services
 
@@ -262,7 +265,7 @@ Do **not** apply these from this reconciliation.
 
 Railway samples still show `DATABASE_URL=${{Postgres.DATABASE_URL}}`. Staging Postgres is Supabase, not a Railway Postgres plugin. That reference is a pre-existing sample mismatch; live `DATABASE_URL` must stay the existing Supabase URL. `REDIS_URL=${{space-redis.REDIS_URL}}` is the intended private Redis reference.
 
-Set API and worker variables, confirm private health, then deploy this branch. Sandbox origin/brand vars do not use `loadServerConfig`.
+Set API and worker variables, confirm the owner-confirmed sandbox private API origin, confirm private health, then deploy this branch. Sandbox origin/brand vars do not use `loadServerConfig`, but `SANDBOX_API_INTERNAL_ORIGIN` must be set before the Access-aware sandbox image is deployed. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
 
 ---
 

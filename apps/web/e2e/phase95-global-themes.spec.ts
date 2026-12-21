@@ -110,6 +110,10 @@ test.describe("Phase 9.5 Global Theme Engine, 5-Theme Feasibility, Accessibility
         const ornaments = Array.from(
           document.querySelectorAll(".ps-ornament-margin, .ps-ornament-mascot"),
         );
+        const panelOrnaments = Array.from(document.querySelectorAll(".ps-panel-ornament"));
+        const panelPointerSafe = panelOrnaments.every(
+          (el) => getComputedStyle(el).pointerEvents === "none",
+        );
         let overlapsMain = false;
         for (const el of ornaments) {
           const r = el.getBoundingClientRect();
@@ -131,12 +135,13 @@ test.describe("Phase 9.5 Global Theme Engine, 5-Theme Feasibility, Accessibility
           navClickable = Boolean(hit && (hit === navLink || navLink.contains(hit)));
         }
         const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null;
-        return { stagePointer, overlapsMain, navClickable, fcp };
+        return { stagePointer, overlapsMain, navClickable, panelPointerSafe, fcp };
       });
 
       expect(geometryCheck.stagePointer).toBe("none");
       expect(geometryCheck.overlapsMain).toBe(false);
       expect(geometryCheck.navClickable).toBe(true);
+      expect(geometryCheck.panelPointerSafe).toBe(true);
     }
 
     // Demonstrate environment switching + within-theme decoration customization in Aero Paradise

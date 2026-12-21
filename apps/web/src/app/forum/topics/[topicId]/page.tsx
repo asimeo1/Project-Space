@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useForumAuth as useAuth } from "@/components/forums/useForumAuth";
 import { ForumComposer } from "@/components/forums/ForumComposer";
 import { forumsApi, type ForumReplyItem, type ForumThreadResponse } from "@/lib/forums-api";
+import { rewriteBrowserMediaHtml } from "@/lib/browser-media-url";
 
 export default function ForumTopicPage() {
   const params = useParams<{ topicId: string }>();
@@ -230,12 +231,16 @@ export default function ForumTopicPage() {
                 </div>
                 <div
                   className="prose prose-sm max-w-none font-mono"
-                  dangerouslySetInnerHTML={{ __html: thread.topic.sanitizedHtml }}
+                  dangerouslySetInnerHTML={{
+                    __html: rewriteBrowserMediaHtml(thread.topic.sanitizedHtml),
+                  }}
                 />
                 {thread.topic.author?.signatureHtml && (
                   <div
                     className="mt-3 border-t border-dashed border-[#c5d3e3] pt-2 text-[11px] text-[#444]"
-                    dangerouslySetInnerHTML={{ __html: thread.topic.author.signatureHtml }}
+                    dangerouslySetInnerHTML={{
+                      __html: rewriteBrowserMediaHtml(thread.topic.author.signatureHtml),
+                    }}
                   />
                 )}
               </div>
@@ -292,13 +297,17 @@ export default function ForumTopicPage() {
                   ) : (
                     <div
                       className="prose prose-sm max-w-none font-mono"
-                      dangerouslySetInnerHTML={{ __html: reply.sanitizedHtml ?? "" }}
+                      dangerouslySetInnerHTML={{
+                        __html: rewriteBrowserMediaHtml(reply.sanitizedHtml ?? ""),
+                      }}
                     />
                   )}
                   {reply.author?.signatureHtml && (
                     <div
                       className="mt-3 border-t border-dashed border-[#c5d3e3] pt-2 text-[11px] text-[#444]"
-                      dangerouslySetInnerHTML={{ __html: reply.author.signatureHtml }}
+                      dangerouslySetInnerHTML={{
+                        __html: rewriteBrowserMediaHtml(reply.author.signatureHtml),
+                      }}
                     />
                   )}
                 </div>

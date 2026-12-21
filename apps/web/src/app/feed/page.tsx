@@ -51,12 +51,14 @@ export default function SocialFeedPage() {
         await loadFeed(initialTab);
         if (res.data.authenticated) {
           const draftRes = await socialApi.getPostDraft();
+          if (!active) return;
           if (draftRes.ok && draftRes.data.draft) {
-            setBodyText(draftRes.data.draft.bodyText);
-            setMoodText(draftRes.data.draft.moodText ?? "");
-            setVisibility(draftRes.data.draft.visibility);
-            setCommentsEnabled(draftRes.data.draft.commentsEnabled);
-            setDraftNotice("Loaded your saved draft.");
+            const draft = draftRes.data.draft;
+            setBodyText((current) => current || draft.bodyText);
+            setMoodText((current) => current || (draft.moodText ?? ""));
+            setVisibility((current) => (current === "public" ? draft.visibility : current));
+            setCommentsEnabled(draft.commentsEnabled);
+            setDraftNotice((current) => current ?? "Loaded your saved draft.");
           }
         }
       } else {

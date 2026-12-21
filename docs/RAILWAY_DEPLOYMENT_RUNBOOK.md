@@ -18,7 +18,7 @@
 
 | Component | Host | Notes |
 |---|---|---|
-| Next.js web (`apps/web`) | **Vercel** | See `VERCEL_DEPLOYMENT_RUNBOOK.md`; `/api` rewrite → `space-api` |
+| Next.js web (`apps/web`) | **Vercel** | See `VERCEL_DEPLOYMENT_RUNBOOK.md`; `/api` server-only proxy → `space-api` |
 | NestJS API + Socket.IO | Railway **`space-api`** | Public HTTPS; `API_HOST=0.0.0.0`; private Redis |
 | Background worker | Railway **`space-worker`** | **No** public domain; single replica initially |
 | Sandbox renderer | Railway **`space-sandbox`** | Public only on **separate eTLD+1**; credential-free |
@@ -30,7 +30,7 @@
 
 ```text
 Users → Vercel (web)
-         └─ same-origin rewrite /api → space-api (Railway, public HTTPS)
+         └─ same-origin /api proxy → space-api (Railway, public HTTPS)
 Users → space-sandbox (Railway, separate eTLD+1 only)
 space-api / space-worker → Supabase Postgres + space-redis (private)
 space-api ── signed render only ──► space-sandbox
@@ -52,6 +52,8 @@ Region: prefer **EU** near the existing Supabase region.
 
 Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sandbox`**.
 
+Access apps and policies must exist before public DNS or public Railway HTTPS. Confirm the owner-confirmed private API hostname and `PORT`, then set `SANDBOX_API_INTERNAL_ORIGIN` **before** deploying the new sandbox image and **before** protecting or exposing the public API origin. The HMAC bundle fetch skips Access; the sandbox must not use `https://api.weblune.space`. Canonical sequence: `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9.
+
 ### 2.1 `space-redis` (plugin)
 
 - [ ] Add Railway Redis plugin named exactly `space-redis` in the **staging** environment.
@@ -67,7 +69,7 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 - [ ] **Root Directory** = empty (monorepo root = build context). Do **not** set Root Directory to `apps/api`.
 - [ ] Confirm the image builds without BuildKit cache-mount validation errors (repo Dockerfiles avoid non-portable `id=pnpm-store` mounts).
 - [ ] Watch paths / auto-deploy: **OFF** until owner authorizes (prefer **manual** first staging deploy).
-- [ ] Generate domain (HTTPS). Record origin for Vercel `API_INTERNAL_ORIGIN`.
+- [ ] Keep public HTTPS disabled until Access is in place. Vercel `API_INTERNAL_ORIGIN` must be `https://api.weblune.space`, not a generated Railway hostname.
 - [ ] Health check path: `/v1/health` (liveness). After boot, verify `/v1/health/ready` manually.
 - [ ] Variables: copy checklist from `deploy/railway/space-api.env.sample` (no secret values in git).
   - Required bind: `API_HOST=0.0.0.0`; rely on Railway `PORT`.
@@ -91,7 +93,8 @@ Deploy order: **`space-redis` → `space-api` → `space-worker` → `space-sand
 
 - [ ] Create service named exactly `space-sandbox`.
 - [ ] Dockerfile path = `apps/sandbox-renderer/Dockerfile`; Root Directory empty.
-- [ ] Public hostname **only** after `SANDBOX-DOMAIN` is decided — must be a **different registrable domain** than the app (`packages/config` eTLD+1 check).
+- [ ] Public hostname **only** after `SANDBOX-DOMAIN` is decided — must be a **different registrable domain** than the app (`packages/config` eTLD+1 check). Keep that hostname unpublished until Access App B exists.
+- [ ] Set `SANDBOX_API_INTERNAL_ORIGIN` to the owner-confirmed private API origin **before** deploying this image. Do not deploy the Access-aware sandbox while that value is unset or still points at `https://api.weblune.space`.
 - [ ] Variables from `deploy/railway/space-sandbox.env.sample` — **signing secret only**.
 - [ ] Confirm **absent**: database/redis URLs, session HMAC material, object-storage credentials, messaging/MFA/outbox key rings, Resend and payment credentials.
 - [ ] Health: `/health`.
@@ -135,6 +138,8 @@ Full templates: `deploy/railway/*.env.sample` and repo `.env.example` / `package
 | `PUBLIC_REGISTRATION_ENABLED` | `false` | `false` | n/a | n/a |
 | `PUBLIC_ORIGIN` / `SANDBOX_ORIGIN` / `CORS_ORIGINS` | `https://weblune.space` / `https://weblune.me` / `https://weblune.space` | same origins required by shared config | `https://weblune.space` / `https://weblune.me` | n/a |
 | `API_PUBLIC_ORIGIN` | **required:** `https://api.weblune.space` | **required** (shared fail-closed config) | n/a | n/a |
+| `STAGING_ACCESS_*` placeholders | required in staging | required in staging (shared config) | n/a | n/a |
+| `SANDBOX_API_INTERNAL_ORIGIN` | n/a | n/a | `http://<owner-confirmed-private-hostname>:<PORT>` | n/a |
 | `BRAND_DISPLAY_NAME` | `Weblune` | `Weblune` | n/a | n/a |
 | S3 / Resend / payments | only when separately activated | only when separately activated | **forbidden** | n/a |
 

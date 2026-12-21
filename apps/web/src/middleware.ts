@@ -8,13 +8,17 @@ import { NextResponse, type NextRequest } from "next/server";
 export function middleware(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-ps-pathname", request.nextUrl.pathname);
-  return NextResponse.next({
+  const response = NextResponse.next({
     request: {
       headers: requestHeaders,
     },
   });
+  if ((process.env.APP_ENV ?? "local") === "staging") {
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  }
+  return response;
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|theme-assets/|api/).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|theme-assets/).*)"],
 };

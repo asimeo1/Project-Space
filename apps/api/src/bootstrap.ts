@@ -8,6 +8,7 @@ import {
   createAuthBodyLimitAndHeadersMiddleware,
 } from "./auth/auth.http.js";
 import { RequestIdMiddleware } from "./request-id.middleware.js";
+import { createStagingAccessMiddleware } from "./staging/access.middleware.js";
 
 /**
  * Shared HTTP security configuration applied identically in production bootstrap (`main.ts`)
@@ -30,6 +31,7 @@ export function configureApiApp(app: INestApplication, config: ServerConfig): vo
 
   const requestIdMiddleware = new RequestIdMiddleware();
   app.use(requestIdMiddleware.use.bind(requestIdMiddleware));
+  app.use(createStagingAccessMiddleware(config));
   app.use(createAuthBodyLimitAndHeadersMiddleware());
 
   app.useGlobalFilters(new AuthHttpExceptionFilter());

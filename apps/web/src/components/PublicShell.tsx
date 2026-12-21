@@ -253,11 +253,20 @@ export function PublicShell({
           <div>
             <h1 className="retro-brand-title">
               <Link href="/">
-                <BrandMark
-                  themeKey={effectivePreferences.themeKey}
-                  role="headerDesktop"
-                  viewport="desktop"
-                />
+                <span className="ps-brand-desktop">
+                  <BrandMark
+                    themeKey={effectivePreferences.themeKey}
+                    role="headerDesktop"
+                    viewport="desktop"
+                  />
+                </span>
+                <span className="ps-brand-compact">
+                  <BrandMark
+                    themeKey={effectivePreferences.themeKey}
+                    role="headerCompact"
+                    viewport="compact"
+                  />
+                </span>
               </Link>
             </h1>
             <p className="retro-brand-slogan">{slogan}</p>

@@ -2,10 +2,11 @@ import type { NextConfig } from "next";
 import { buildWebSecurityHeaderRules } from "./src/lib/security-headers";
 
 /**
- * Same-origin API preference: browser calls /api/* on the web origin;
- * Next rewrites to NestJS. Auth cookies can remain host-only on the app host.
+ * Same-origin API preference: browser calls /api/* on the web origin.
+ * The App Router `/api/[...path]` handler proxies to NestJS so staging can
+ * attach a server-only Cloudflare Access service token. Auth cookies remain
+ * host-only on the app host. Local development uses the same handler without Access.
  */
-const apiOrigin = process.env.API_INTERNAL_ORIGIN ?? "http://127.0.0.1:3001";
 const sandboxOrigin = (
   process.env.SANDBOX_ORIGIN ??
   process.env.NEXT_PUBLIC_SANDBOX_ORIGIN ??
@@ -30,15 +31,7 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     // Phase 13 SA-001: global baseline + no-store on sensitive routes (unit-tested).
-    return buildWebSecurityHeaderRules(sandboxOrigin);
-  },
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${apiOrigin}/v1/:path*`,
-      },
-    ];
+    return buildWebSecurityHeaderRules(sandboxOrigin, process.env.APP_ENV ?? "local");
   },
 };
 

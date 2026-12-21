@@ -2719,9 +2719,9 @@ html[data-ambient-motion="off"] .ps-stage-overlay {
 
 .ps-theme-card-top {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 6px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 
 .ps-theme-card-era {
@@ -3567,6 +3567,9 @@ html[data-theme="terminal-86"] .retro-nav-classic {
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link {
   color: #82d996;
+  padding: 6px 2px;
+  font-size: 11px;
+  letter-spacing: -0.01em;
 }
 html[data-theme="terminal-86"] .retro-nav-classic-link::before {
   content: "[";
@@ -7824,5 +7827,185 @@ html[data-motion="reduced"] .ps-profile-canvas-isolated *,
   }
   .ps-hide-mobile {
     display: none !important;
+  }
+}
+
+/* ==========================================================================
+   Weblune twelve-theme overhaul: decoration architecture, headers, badges
+   Artwork remains approvedForProduction: false. Classic stays restrained.
+   ========================================================================== */
+.ps-brand-desktop {
+  display: inline;
+}
+.ps-brand-compact {
+  display: none;
+}
+.ps-theme-card-top strong {
+  min-width: 0;
+  line-height: 1.25;
+}
+.ps-theme-card-era {
+  white-space: normal;
+}
+.retro-topbar-links a,
+.retro-topbar a {
+  white-space: nowrap;
+}
+.ps-notice-banner {
+  border: 1px solid var(--ps-badge-border, #8fa1ba);
+  background: var(--ps-panel-muted, #f8fafd);
+  color: var(--color-text);
+}
+.ps-badge,
+.ps-pill,
+.retro-badge {
+  background: var(--ps-badge-bg, #e8eff9);
+  color: var(--ps-badge-text, #16315e);
+  border-color: var(--ps-badge-border, #8fa1ba);
+}
+
+/* Integrate existing backdrop art at restrained opacity instead of hiding it. */
+html[data-theme]:not([data-theme="classic"]) .ps-stage-backdrop-art {
+  display: block !important;
+}
+html[data-theme]:not([data-theme="classic"]) .ps-stage-backdrop-img {
+  opacity: 0.28;
+}
+html[data-deco="full"]:not([data-theme="classic"]) .ps-stage-backdrop-img {
+  opacity: 0.42;
+}
+html[data-theme="classic"] .ps-stage-backdrop-art {
+  display: none !important;
+}
+html[data-theme="terminal-86"] .ps-stage-backdrop-img,
+html[data-theme="midnight-scene"] .ps-stage-backdrop-img {
+  opacity: 0.18;
+}
+
+/* Retire viewport gutters; keep panel/header ornaments. */
+.ps-ornament-margin,
+.ps-ornament-mascot,
+.ps-ornament-layer {
+  display: none !important;
+}
+html[data-theme="tokyo-pocket"] .ps-panel-ornament {
+  display: block !important;
+}
+.ps-panel-ornament,
+.ps-header-artwork,
+.ps-header-artwork-img,
+.ps-header-integrated-img {
+  pointer-events: none;
+}
+.retro-header {
+  min-height: 72px;
+}
+.retro-header-inner {
+  padding-right: 18px;
+}
+html[data-theme="midnight-scene"] .ps-ornament-panel-top-right {
+  top: -18px;
+  right: -6px;
+  max-height: 92px;
+}
+html[data-theme="midnight-scene"] .retro-nav-classic-link {
+  letter-spacing: 0.02em;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+html[data-theme="midnight-scene"] .ps-badge,
+html[data-theme="midnight-scene"] .ps-pill {
+  background: #2a1018;
+  color: #ffe4ea;
+  border-color: #ff7a96;
+}
+
+/* Distinct theme identities without flattening restrained themes. */
+html[data-theme="jelly-hardware"] .retro-header {
+  box-shadow:
+    inset 0 1px 0 #c8fbff,
+    inset 0 -8px 16px rgba(0, 40, 48, 0.28);
+}
+html[data-theme="jelly-hardware"] .retro-panel {
+  border: 2px solid #7fd0da;
+  box-shadow: inset 0 1px 0 #ffffff;
+}
+html[data-theme="virtual-sunset"] .retro-header {
+  background: linear-gradient(90deg, #9a3412 0%, #be123c 42%, #5b21b6 100%);
+  color: #fff7ed;
+}
+html[data-theme="virtual-sunset"] .retro-header a,
+html[data-theme="virtual-sunset"] .retro-brand-title,
+html[data-theme="virtual-sunset"] .retro-brand-title a,
+html[data-theme="virtual-sunset"] .retro-brand-slogan {
+  color: #fff7ed !important;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm {
+  background: linear-gradient(180deg, #9a3412 0%, #9d174d 100%);
+  color: #fff7ed;
+}
+html[data-theme="virtual-sunset"] .retro-panel-header h1,
+html[data-theme="virtual-sunset"] .retro-panel-header h2,
+html[data-theme="virtual-sunset"] .retro-panel-header h3,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm h2,
+html[data-theme="virtual-sunset"] .retro-panel-header-warm h3,
+html[data-theme="virtual-sunset"] .retro-panel-header a:not(.retro-btn) {
+  color: #fff7ed;
+}
+html[data-theme="virtual-sunset"] .retro-panel-body h1,
+html[data-theme="virtual-sunset"] .retro-panel-body h2,
+html[data-theme="virtual-sunset"] .retro-panel-body h3,
+html[data-theme="virtual-sunset"] main h2,
+html[data-theme="virtual-sunset"] main h3 {
+  color: #1f1636;
+}
+html[data-theme="tokyo-pocket"] .retro-header {
+  border-bottom: 4px solid #d93829;
+}
+html[data-theme="tokyo-pocket"] .retro-panel {
+  border: 2px solid #2b313c;
+  box-shadow: 3px 3px 0 #d93829;
+}
+html[data-theme="cyberwave"] .retro-header {
+  background-image:
+    linear-gradient(180deg, rgba(90, 180, 220, 0.18), transparent 42%), var(--ps-header-bg);
+}
+html[data-theme="aero-paradise"] .retro-panel {
+  border-color: #7ec8e3;
+}
+html[data-theme="metro-pulse"] .retro-nav-classic {
+  box-shadow: inset 0 -3px 0 #39ff14;
+}
+html[data-theme="soft-club-99"] .retro-panel {
+  border-width: 1px;
+}
+html[data-theme="sugar-exe"] .retro-header {
+  box-shadow: inset 0 -6px 0 rgba(255, 255, 255, 0.35);
+}
+html[data-theme="liquid-chrome"] .retro-panel-header {
+  background: linear-gradient(180deg, #4a5562 0%, #1c232b 48%, #2c353f 100%);
+}
+html[data-theme="terminal-86"] .retro-header,
+html[data-theme="terminal-86"] .retro-panel {
+  box-shadow: inset 0 0 0 1px #1f6b32;
+}
+
+@media (max-width: 720px) {
+  .ps-brand-desktop {
+    display: none;
+  }
+  .ps-brand-compact {
+    display: inline;
+  }
+  .retro-header {
+    min-height: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-stage-backdrop-img,
+  .ps-panel-ornament {
+    animation: none !important;
   }
 }

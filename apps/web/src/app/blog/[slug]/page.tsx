@@ -7,6 +7,7 @@ import { PublicShell } from "../../../components/PublicShell";
 import { CommentThreadPanel } from "../../../components/social/CommentThreadPanel";
 import { authApiRequest, type AuthSessionResponse } from "../../../lib/auth-api";
 import { socialApi, type BlogDetailDto } from "../../../lib/social-api";
+import { rewriteBrowserMediaHtml, toBrowserApiUrl } from "../../../lib/browser-media-url";
 
 export default function BlogReaderPage() {
   const params = useParams<{ slug: string }>();
@@ -204,7 +205,7 @@ export default function BlogReaderPage() {
               {blog.coverUrl && (
                 <div style={{ marginBottom: "12px" }}>
                   <img
-                    src={blog.coverUrl}
+                    src={toBrowserApiUrl(blog.coverUrl) ?? blog.coverUrl}
                     alt={blog.title}
                     style={{ maxWidth: "100%", maxHeight: "360px", border: "1px solid #b5c6e0" }}
                   />
@@ -215,7 +216,7 @@ export default function BlogReaderPage() {
               <div
                 className="retro-blog-prose"
                 data-testid="blog-sanitized-body"
-                dangerouslySetInnerHTML={{ __html: blog.sanitizedHtml }}
+                dangerouslySetInnerHTML={{ __html: rewriteBrowserMediaHtml(blog.sanitizedHtml) }}
               />
 
               {/* 7. Hashtags Strip */}

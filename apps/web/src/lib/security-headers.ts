@@ -13,7 +13,10 @@ export type SecurityHeaderRule = {
 export const NO_STORE_ROUTE_SOURCE =
   "/(login|register|invite|verify-email|forgot-password|reset-password|account/:path*|settings/:path*|mfa/:path*|staff-invite/:path*|checkout/:path*|admin|admin/:path*|appeals|appeals/:path*|age-assurance/:path*)";
 
-export function buildWebSecurityHeaderRules(sandboxOrigin: string): SecurityHeaderRule[] {
+export function buildWebSecurityHeaderRules(
+  sandboxOrigin: string,
+  appEnv = "local",
+): SecurityHeaderRule[] {
   const origin = sandboxOrigin.replace(/\/+$/, "");
   const hostCspFrameLock = `frame-src ${origin}; frame-ancestors 'none'; object-src 'none'; base-uri 'self'`;
   const baselineHeaders: SecurityHeader[] = [
@@ -26,6 +29,9 @@ export function buildWebSecurityHeaderRules(sandboxOrigin: string): SecurityHead
       value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
     },
   ];
+  if (appEnv === "staging") {
+    baselineHeaders.push({ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" });
+  }
   return [
     { source: "/:path*", headers: baselineHeaders },
     {
