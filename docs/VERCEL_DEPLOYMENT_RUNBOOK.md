@@ -120,12 +120,17 @@ Until this is proven, **do not enable registration** on any hosted environment.
 
 ## 9. Deployment procedure (staging only, owner-run)
 
+Follow `WEBLUNE_STAGING_PROTECTION_REPORT.md` §9. Do not deploy the frontend before Access apps/policies exist, and do not treat an unprotected API or sandbox origin as ready.
+
 1. Confirm the commit SHA to deploy and that CI is green on it. CI green is **not** a readiness claim.
-2. Confirm the Fly.io staging API and sandbox are up (`/v1/health`).
-3. Trigger a **staging** deployment (Git integration or CLI). Record deployment URL, SHA, time.
-4. Smoke checks (manual): home renders; `/api/health` via the server-only proxy returns reduced API health; login page loads; sandbox iframe loads from the separate origin; response headers (§7); no `NEXT_PUBLIC_` secret in the built client bundle (`rg` the `.next/static` output for known secret prefixes).
-5. Verify `PUBLIC_REGISTRATION_ENABLED` is `false` on the API and that `/register` does not accept public signups.
-6. Record results in the activation matrix; do **not** promote to production.
+2. Confirm Cloudflare Access App A and App B, tester and service-token policies, and the `/render/*` plus liveness bypasses are prepared **before** public DNS or public service exposure.
+3. Confirm Railway `space-api` and `space-sandbox` private health. Confirm `SANDBOX_API_INTERNAL_ORIGIN` is already the owner-confirmed private API origin.
+4. If custom domains are already attached, confirm Access challenges on `weblune.space`, `api.weblune.space`, and `weblune.me`, and that generated Railway/Vercel hostnames are not Access bypasses.
+5. Confirm the staging SEO override is active before any crawlable host is public.
+6. Trigger a **staging** Vercel deployment (Git integration or CLI). Record deployment URL, SHA, time.
+7. Smoke checks (manual): home renders behind Access; `/api/health` via the server-only proxy returns reduced API health; login page loads; sandbox iframe loads from the separate origin; response headers (§7); no `NEXT_PUBLIC_` secret in the built client bundle (`rg` the `.next/static` output for known secret prefixes).
+8. Verify `PUBLIC_REGISTRATION_ENABLED` is `false` on the API and that `/register` does not accept public signups.
+9. Record results in the activation matrix; do **not** promote to production.
 
 ## 10. Rollback
 
