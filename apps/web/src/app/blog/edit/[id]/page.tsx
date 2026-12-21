@@ -13,6 +13,7 @@ import {
   type BlogDetailDto,
   type SocialVisibility,
 } from "../../../../lib/social-api";
+import { rewriteBrowserMediaHtml } from "../../../../lib/browser-media-url";
 
 export default function BlogEditPage() {
   const params = useParams<{ id: string }>();
@@ -301,7 +302,7 @@ export default function BlogEditPage() {
                     {coverMediaId && (
                       <>
                         <img
-                          src={`/v1/media/${coverMediaId}/file?variant=thumb`}
+                          src={`/api/media/${coverMediaId}/file?variant=thumb`}
                           alt="Cover preview"
                           style={{ maxHeight: "48px", border: "1px solid #b5c6e0" }}
                         />
@@ -346,7 +347,7 @@ export default function BlogEditPage() {
                         background: "#ffffff",
                         padding: "12px",
                       }}
-                      dangerouslySetInnerHTML={{ __html: bodyHtml }}
+                      dangerouslySetInnerHTML={{ __html: rewriteBrowserMediaHtml(bodyHtml) }}
                     />
                   ) : (
                     <BlogTipTapEditor

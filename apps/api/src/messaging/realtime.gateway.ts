@@ -41,6 +41,7 @@ import {
   type TypingUpdateEvent,
 } from "@retro-social/shared";
 import { AUTH_DB_HANDLE, AUTH_SESSION_SERVICE } from "../auth/auth.tokens.js";
+import { assertStagingAccessOnUpgrade } from "../staging/access.middleware.js";
 import { SessionService } from "../auth/session.service.js";
 import { AccountEnforcementService } from "../safety/account-enforcement.service.js";
 import { SAFETY_ACCOUNT_ENFORCEMENT_SERVICE } from "../safety/safety.tokens.js";
@@ -138,7 +139,9 @@ export class RealtimeGateway
         callback("ORIGIN_NOT_ALLOWED", false);
         return;
       }
-      callback(null, true);
+      void assertStagingAccessOnUpgrade(req.headers, this.config)
+        .then(() => callback(null, true))
+        .catch(() => callback("STAGING_ACCESS_DENIED", false));
     };
 
     // Pre-connection authentication middleware: rejects invalid/replayed tickets BEFORE connect

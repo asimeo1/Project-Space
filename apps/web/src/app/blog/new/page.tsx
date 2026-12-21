@@ -12,6 +12,7 @@ import {
   type BlogCommentPolicy,
   type SocialVisibility,
 } from "../../../lib/social-api";
+import { rewriteBrowserMediaHtml } from "../../../lib/browser-media-url";
 
 function BlogNewForm() {
   const router = useRouter();
@@ -422,7 +423,7 @@ function BlogNewForm() {
                   {coverMediaId && (
                     <>
                       <img
-                        src={`/v1/media/${coverMediaId}/file?variant=thumb`}
+                        src={`/api/media/${coverMediaId}/file?variant=thumb`}
                         alt="Blog cover preview"
                         style={{ maxHeight: "48px", border: "1px solid #b5c6e0" }}
                       />
@@ -456,12 +457,12 @@ function BlogNewForm() {
                     <h2 style={{ marginTop: 0 }}>{title || "(Untitled Entry)"}</h2>
                     {coverMediaId && (
                       <img
-                        src={`/v1/media/${coverMediaId}/file`}
+                        src={`/api/media/${coverMediaId}/file`}
                         alt="Cover preview"
                         style={{ maxWidth: "100%", maxHeight: "260px", marginBottom: "10px" }}
                       />
                     )}
-                    <div dangerouslySetInnerHTML={{ __html: bodyHtml }} />
+                    <div dangerouslySetInnerHTML={{ __html: rewriteBrowserMediaHtml(bodyHtml) }} />
                   </div>
                 ) : (
                   <BlogTipTapEditor

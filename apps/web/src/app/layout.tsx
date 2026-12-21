@@ -44,10 +44,16 @@ import {
   isPersonalProfilePathname,
 } from "../lib/profile-theme-suspension";
 
-export const metadata: Metadata = {
-  title: getDisplayTitle(),
-  description: getMetadataDescription(),
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const metadata: Metadata = {
+    title: getDisplayTitle(),
+    description: getMetadataDescription(),
+  };
+  if ((process.env.APP_ENV ?? "local") === "staging") {
+    metadata.robots = { index: false, follow: false, nocache: true };
+  }
+  return metadata;
+}
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [cookieStore, headerStore] = await Promise.all([cookies(), headers()]);

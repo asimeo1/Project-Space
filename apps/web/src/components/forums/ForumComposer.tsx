@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { forumsApi, type ForumEmoticon } from "@/lib/forums-api";
+import { rewriteBrowserMediaHtml } from "@/lib/browser-media-url";
 
 interface ForumComposerProps {
   mode: "topic" | "reply" | "signature";
@@ -311,7 +312,7 @@ export function ForumComposer({
           )}
           <div
             className="prose prose-sm max-w-none font-mono"
-            dangerouslySetInnerHTML={{ __html: previewHtml }}
+            dangerouslySetInnerHTML={{ __html: rewriteBrowserMediaHtml(previewHtml) }}
           />
         </div>
       )}

@@ -10,6 +10,7 @@ import {
   type ForumSignatureData,
   type ForumTopicSummary,
 } from "@/lib/forums-api";
+import { rewriteBrowserMediaHtml } from "@/lib/browser-media-url";
 
 export default function MyForumTopicsPage() {
   const { user, csrfToken } = useAuth();
@@ -117,7 +118,7 @@ export default function MyForumTopicsPage() {
               </div>
               <div
                 className="prose prose-sm max-w-none font-mono"
-                dangerouslySetInnerHTML={{ __html: sig.sanitizedHtml }}
+                dangerouslySetInnerHTML={{ __html: rewriteBrowserMediaHtml(sig.sanitizedHtml) }}
               />
             </div>
           )}

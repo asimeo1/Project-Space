@@ -37,6 +37,9 @@ export class HealthController {
   @Header("Cache-Control", "no-store")
   @Header("X-Content-Type-Options", "nosniff")
   getHealth() {
+    if (this.config.public.appEnv !== "local") {
+      return { status: "ok" };
+    }
     return {
       status: "ok",
       service: "api",

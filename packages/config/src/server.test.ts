@@ -416,7 +416,14 @@ describe("Phase 12 Workstream B: staging/production fail-closed hardening", () =
     S3_ACCESS_KEY_ID: "AKIA_PROD_EXAMPLE",
     S3_SECRET_ACCESS_KEY: "prod_not_dev_secret_value",
   };
-  const hostedStaging = { ...hostedProd, APP_ENV: "staging" };
+  const hostedStaging = {
+    ...hostedProd,
+    APP_ENV: "staging",
+    STAGING_ACCESS_TEAM_DOMAIN: "example.cloudflareaccess.com",
+    STAGING_ACCESS_AUD: "staging-access-aud-placeholder",
+    STAGING_ACCESS_ALLOWED_EMAILS: "tester@example.com",
+    STAGING_ACCESS_SERVICE_TOKEN_IDS: "vercel-proxy.access",
+  };
 
   it("accepts a fully hardened production and staging baseline", () => {
     expect(loadServerConfig(hostedProd).public.appEnv).toBe("production");
@@ -679,5 +686,25 @@ describe("Phase 12 Workstream B: staging/production fail-closed hardening", () =
       expect(err).toBeInstanceOf(ConfigValidationError);
       expect(String(err)).not.toContain(leak);
     }
+  });
+
+  it("fails closed when staging Access protection config is missing and forbids production Access enablement", () => {
+    expect(() =>
+      loadServerConfig({
+        ...hostedStaging,
+        STAGING_ACCESS_TEAM_DOMAIN: "",
+        STAGING_ACCESS_AUD: "",
+        STAGING_ACCESS_ALLOWED_EMAILS: "",
+        STAGING_ACCESS_SERVICE_TOKEN_IDS: "",
+      }),
+    ).toThrow(/STAGING_ACCESS_TEAM_DOMAIN/i);
+    expect(() =>
+      loadServerConfig({ ...hostedStaging, STAGING_ACCESS_PROTECTION_ENABLED: "false" }),
+    ).toThrow(/cannot be disabled in staging/i);
+    expect(() =>
+      loadServerConfig({ ...hostedProd, STAGING_ACCESS_PROTECTION_ENABLED: "true" }),
+    ).toThrow(/forbidden in production/i);
+    expect(loadServerConfig(hostedStaging).stagingAccess.enabled).toBe(true);
+    expect(loadServerConfig(hostedProd).stagingAccess.enabled).toBe(false);
   });
 });

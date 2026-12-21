@@ -35,6 +35,15 @@ describe("SA-001 web security header matrix", () => {
     expect(noStore.headers).toEqual([{ key: "Cache-Control", value: "no-store" }]);
   });
 
+  it("adds staging noindex headers without changing the local baseline", () => {
+    const staging = buildWebSecurityHeaderRules("https://weblune.me", "staging");
+    expect(staging[0]!.headers.find((h) => h.key === "X-Robots-Tag")?.value).toBe(
+      "noindex, nofollow, noarchive",
+    );
+    const local = buildWebSecurityHeaderRules("https://weblune.me", "local");
+    expect(local[0]!.headers.find((h) => h.key === "X-Robots-Tag")).toBeUndefined();
+  });
+
   it("strips trailing slashes from sandbox origin in CSP", () => {
     const rules = buildWebSecurityHeaderRules("https://sandbox.example.com/");
     const csp = rules[0]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
